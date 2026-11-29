@@ -1246,12 +1246,14 @@ def _join(*parts, sep=" "):
 # the buyer's door. The real value on a shipped order is unknown (masked in the log):
 # matched as substrings of the lowercased type, anything else is accepted.
 _NOT_BUYER_TYPE_PARTS = ("branch", "merchant", "store", "warehouse", "pickup")
-# The only ship_to keys the webhook keeps on the queue row: what shipping_address reads.
-# No email/phone/coordinates (customer.* already carries the contact data), nothing else
-# of the body. Values are flattened to strings and capped: a queue row is not an archive.
+# The only ship_to keys the webhook keeps on the queue row: what shipping_address reads,
+# plus the receiver's phone/email (v17.0.5.1.2: the delivery contact gets them; the API
+# detail has no receiver, so the webhook is the only source). No coordinates, nothing
+# else of the body. Values are flattened to strings and capped: a queue row is not an
+# archive. The row is admin-only, never logged, and deleted when the order is imported.
 SHIP_TO_KEYS = ("type", "name", "city", "district", "address_line", "address_line_two",
                 "street_number", "building_number", "block", "subblock", "postal_code",
-                "short_address")
+                "short_address", "phone", "email")
 _SHIP_TO_MAX_LEN = 256
 # order.status.updated carries a status change, not the order: no address in it.
 ADDRESS_EVENTS = {"order.created", "order.updated"}
@@ -1430,6 +1432,10 @@ def buyer(order):
             if phone:
                 break
     address = shipping_address(order)
+    # The receiver (shipments[].ship_to.phone / .email, validated paths): only for the
+    # delivery contact, never for the customer. Pickup -> none (its ship_to is a branch).
+    receiver = (_ship_to(order) if isinstance(order, dict)
+                and delivery_method(order) != "pickup" else None) or {}
     return {
         "ref": base["ref"],
         "name": base["name"],
@@ -1441,7 +1447,31 @@ def buyer(order):
         # Shipped order but no address anywhere (webhook lost or without it): the
         # caller alerts so Ops adds it by hand. Pickup / unknown method: nothing to say.
         "address_missing": not address and delivery_method(order) == "shipping",
+        "receiver_phone": e164_ksa(receiver.get("phone")),
+        "receiver_email": clean_email(receiver.get("email")),
     }
+
+
+def first_email(*values):
+    """The first value that clean_email() accepts, cleaned; "" when none."""
+    return next((e for e in map(clean_email, values) if e), "")
+
+
+def contact_fill(current, contact):
+    """phone/email of `contact` ({"phone", "email"}, already clean) to write on a
+    delivery contact whose values are `current` ({"phone", "mobile", "email"}).
+    Only empty fields: email when the contact has none; phone when it has neither
+    phone nor mobile (a hand-typed number always wins, and two numbers on one contact
+    would disagree), the same condition _salla_partner uses for the customer. Only
+    `phone` is written here (the customer gets phone AND mobile: WhatsApp templates read
+    the customer, never the delivery contact)."""
+    cur, new = current or {}, contact or {}
+    vals = {}
+    if new.get("phone") and not cur.get("phone") and not cur.get("mobile"):
+        vals["phone"] = new["phone"]
+    if new.get("email") and not cur.get("email"):
+        vals["email"] = new["email"]
+    return vals
 
 
 def fill_empty(current, incoming):

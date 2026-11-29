@@ -746,8 +746,8 @@ class SallaBackend(models.Model):
                 _logger.warning("Salla backend %s: %s without a readable order id; payload "
                                 "keys: %s", self.name, event, mapping.payload_keys(payload))
                 return "ignored:no-order-id"
-            # Only the address leaves the body (whitelisted keys): the API detail the
-            # import reads has none since 2026-09-01.
+            # Only the address and the receiver's phone/email leave the body (whitelisted
+            # keys): the API detail the import reads has none since 2026-09-01.
             self._enqueue_order(order_id, event, ship_to=mapping.webhook_ship_to(payload))
             return "queued"
         return "ignored:%s" % (event or "?")

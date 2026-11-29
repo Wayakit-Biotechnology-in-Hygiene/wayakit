@@ -7,7 +7,7 @@
                "uploaded to Salla, bulk product upload from a master sheet + images ZIP "
                "(hidden, upsert by SKU, dry-run first).",
     "category": "Sales",
-    "version": "17.0.5.0.3",
+    "version": "17.0.5.0.4",
     "author": "Wayakit",
     "website": "https://wayakit.com",
     "license": "LGPL-3",
@@ -30,6 +30,7 @@
         "views/sale_order_views.xml",
         "views/account_move_views.xml",
         "data/salla_cron.xml",
+        "data/salla_server_actions.xml",
     ],
     "application": False,
     "installable": True,
