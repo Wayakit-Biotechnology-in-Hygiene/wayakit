@@ -263,7 +263,10 @@ class SaleOrder(models.Model):
             partner = self._salla_pick(self._salla_match_ids(backend, email=email), ref,
                                        guest, _("email"), notes)
         if not partner and not (ref or phone or email):
-            return guest, self._salla_delivery(guest, addr, code, country), notes
+            # The shared guest has no phone/email to fall back on (and must never get one).
+            return guest, self._salla_delivery(
+                guest, addr, code, country, self._salla_delivery_contact(buyer, Partner),
+                shared=True), notes
 
         addr_vals = {k: addr.get(k) or False for k in ("street", "street2", "city", "zip")}
         if not partner:
@@ -304,20 +307,47 @@ class SaleOrder(models.Model):
                 incoming["x_national_short_code"] = code
                 current["x_national_short_code"] = partner.x_national_short_code
         else:
-            shipping = self._salla_delivery(partner, addr, code, country)
+            shipping = self._salla_delivery(partner, addr, code, country,
+                                            self._salla_delivery_contact(buyer, partner))
         vals = mapping.fill_empty(current, incoming)
         if vals:
             partner.write(vals)
         return partner, shipping, notes
 
     @api.model
-    def _salla_delivery(self, partner, addr, code, country):
+    def _salla_first_phone(self, *numbers):
+        """The first of `numbers` (any format: "05...", "+966 5...", E.164) that is a
+        Saudi mobile Odoo's WhatsApp validator accepts, as E.164; "" when none."""
+        for number in numbers:
+            phone = self._salla_usable_phone(mapping.e164_ksa(number))
+            if phone:
+                return phone
+        return ""
+
+    @api.model
+    def _salla_delivery_contact(self, buyer, partner):
+        """{"phone", "email"} for the delivery contact of an order: the receiver's
+        (webhook ship_to) when usable, else the Salla customer's (customer.mobile /
+        customer.email), else the Odoo customer `partner`'s. Phone always E.164."""
+        return {
+            "phone": self._salla_first_phone(buyer.get("receiver_phone"), buyer.get("phone"),
+                                             partner.phone, partner.mobile),
+            "email": mapping.first_email(buyer.get("receiver_email"), buyer.get("email"),
+                                         partner.email),
+        }
+
+    @api.model
+    def _salla_delivery(self, partner, addr, code, country, contact=None, shared=False):
         """Delivery child of `partner` for `addr` (empty recordset when there is no
         address): an existing child with the same street/city is reused and only gets
-        empty fields filled, else one is created."""
+        empty fields filled, else one is created. `contact` = _salla_delivery_contact():
+        written on a new child, and on a reused one only where empty (mapping.contact_fill).
+        `shared` (the shared guest): two strangers can ship to the same street, so a child
+        already holding ANOTHER phone is not reused (the courier would call the wrong one)."""
         Partner = self.env["res.partner"].with_context(active_test=False)
         if not addr:
             return Partner.browse()
+        contact = contact or {}
         vals = {k: addr.get(k) or False for k in ("street", "street2", "city", "zip")}
         vals["country_id"] = country.id if country else False
         if code:
@@ -326,15 +356,65 @@ class SaleOrder(models.Model):
         for child in self.env["res.partner"].search([("parent_id", "=", partner.id),
                                                      ("type", "=", "delivery")], order="id"):
             if mapping.same_address({"street": child.street, "city": child.city}, addr):
+                if shared and contact.get("phone") and (child.phone or child.mobile) and \
+                        contact["phone"] not in (mapping.e164_ksa(child.phone),
+                                                 mapping.e164_ksa(child.mobile)):
+                    continue
                 current = {k: child[k] for k in vals if k != "country_id"}
                 current["country_id"] = child.country_id.id
                 fill = mapping.fill_empty(current, vals)
+                fill.update(mapping.contact_fill(
+                    {"phone": child.phone, "mobile": child.mobile, "email": child.email},
+                    contact))
                 if fill:
                     child.write(fill)
                 return child
         vals.update(type="delivery", parent_id=partner.id, name=addr.get("name") or False,
-                    company_id=partner.company_id.id)
+                    company_id=partner.company_id.id,
+                    phone=contact.get("phone") or False, email=contact.get("email") or False)
         return Partner.create(vals)
+
+    @api.model
+    def _salla_backfill_delivery_contacts(self):
+        """One-off fix for delivery contacts created before v17.0.5.1.2 without phone/
+        email: for every Salla order (origin ilike "Salla", company of a Salla backend)
+        whose delivery contact is a child of the order's customer and has no phone, copy
+        the customer's phone (E.164 Saudi mobile only) and email where the child's are
+        empty (mapping.contact_fill: a hand-typed value is never overwritten).
+        Idempotent: a second run finds nothing left to fill. -> counts dict, also logged.
+        No phone or email in the log, only counts. sudo: the server action is admin-only
+        (groups_id, checked by ir.actions.server.run), and without it the company switcher
+        would silently hide KSA orders from an admin who has only Mexico selected."""
+        companies = self.env["salla.backend"].sudo().with_context(
+            active_test=False).search([]).company_id
+        orders = self.sudo().with_context(active_test=False).search([
+            ("origin", "ilike", "Salla"), ("company_id", "in", companies.ids),
+            ("partner_shipping_id.type", "=", "delivery"),
+            ("partner_shipping_id.phone", "in", [False, ""])], order="id")
+        counts = {"orders": len(orders), "updated": 0, "no_data": 0, "not_child": 0}
+        seen = set()
+        for order in orders:
+            ship, customer = order.partner_shipping_id, order.partner_id
+            if ship.id in seen:
+                continue
+            seen.add(ship.id)
+            if ship == customer or ship.parent_id != customer:
+                counts["not_child"] += 1
+                continue
+            vals = mapping.contact_fill(
+                {"phone": ship.phone, "mobile": ship.mobile, "email": ship.email},
+                {"phone": self._salla_first_phone(customer.phone, customer.mobile),
+                 "email": mapping.first_email(customer.email)})
+            if not vals:
+                counts["no_data"] += 1
+                continue
+            ship.write(vals)
+            counts["updated"] += 1
+        _logger.info("Salla delivery contacts backfill: %(orders)s orders checked, "
+                     "%(updated)s contacts updated, %(no_data)s without usable customer "
+                     "data (or a mobile already set), %(not_child)s skipped (not a child of "
+                     "the order's customer)", counts)
+        return counts
 
     def _salla_line_vals(self, product, name, qty, price_unit, line_id=False, delivery=False):
         vals = {

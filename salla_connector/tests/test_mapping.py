@@ -1795,7 +1795,8 @@ def test_buyer_full():
     b = mapping.buyer(order)
     assert b == {"ref": "7700001", "name": "Fake Buyer", "phone": E164, "phone_state": "ok",
                  "email": "fake@example.invalid", "city": "FakeCity",
-                 "address": mapping.shipping_address(order), "address_missing": False}, b
+                 "address": mapping.shipping_address(order), "address_missing": False,
+                 "receiver_phone": "", "receiver_email": ""}, b
     assert b["address"]["short_code"] == "ABCD1234"
     # The payload country (a real test customer said "MX") is NOT carried at all:
     # the partner is always SA.
@@ -1839,7 +1840,8 @@ def test_buyer_email_and_name_fallbacks():
 
 def test_buyer_garbage_and_guest():
     empty = {"ref": "", "name": "", "phone": "", "phone_state": "missing", "email": "",
-             "city": "", "address": {}, "address_missing": False}
+             "city": "", "address": {}, "address_missing": False,
+             "receiver_phone": "", "receiver_email": ""}
     for order in ({}, None, [], {"customer": None}, {"customer": "x"}, {"customer": []}):
         assert mapping.buyer(order) == empty, order
     # No customer id (guest order) -> ref "": the backend must route it to the shared
@@ -2212,14 +2214,18 @@ def test_webhook_ship_to_keeps_only_address_keys():
                   "district": "Fake District", "address_line": "Fake Line 1",
                   "address_line_two": "Fake Line 2", "street_number": "Fake St",
                   "building_number": "1234", "block": "B7", "subblock": "S3",
-                  "postal_code": "12345", "short_address": "abcd 1234"}, st
-    for forbidden in ("email", "phone", "latitude", "longitude", "region", "country",
+                  "postal_code": "12345", "short_address": "abcd 1234",
+                  "phone": "+966500000009", "email": "r@example.invalid"}, st
+    for forbidden in ("latitude", "longitude", "region", "country",
                       "country_code", "additional_number", "branch_id", "city_id",
                       "customer", "amounts", "items", "ship_from", "shipping"):
         assert forbidden not in st, forbidden
     stored = mapping.dump_ship_to(st)
     assert isinstance(stored, str)
-    for value in _SHIP_FROM_VALUES + _NOT_ADDRESS_VALUES:
+    # The receiver's phone/email are kept (v17.0.5.1.2); the rest never.
+    receiver = ("r@example.invalid", "+966500000009")
+    for value in _SHIP_FROM_VALUES + tuple(v for v in _NOT_ADDRESS_VALUES
+                                           if v not in receiver):
         assert value not in stored, value
     # Every value is a flat string (no nested dict/list ends up in the row).
     assert all(isinstance(v, str) for v in st.values())
@@ -2270,7 +2276,9 @@ def test_load_ship_to_never_raises():
                                            "phone": "+966500000009", "evil": "x",
                                            "district": {"name": "D"}, "block": ["B"],
                                            "address_line": "y" * 999}))
-    assert out == {"city": "C", "address_line": "y" * 256}, out
+    # phone/email are row keys since v17.0.5.1.2 (the receiver's, for the delivery contact).
+    assert out == {"city": "C", "address_line": "y" * 256, "phone": "+966500000009",
+                   "email": "e@example.invalid"}, out
     assert mapping.load_ship_to(b'{"city": "C"}') == {"city": "C"}
 
 
@@ -5929,6 +5937,66 @@ def test_wizard_option_images_static():
     handlers = [h for n in ast.walk(outer) if isinstance(n, ast.Try) for h in n.handlers]
     assert any(isinstance(h.type, ast.Name) and h.type.id == "Exception" for h in handlers)
 
+def test_buyer_receiver_contact():
+    """v17.0.5.1.2: shipments[].ship_to.phone/email -> receiver_phone/receiver_email."""
+    data = _real_webhook_body(_real_ship_to(phone="0551112222", email=" R@Example.Invalid "))["data"]
+    b = mapping.buyer(data)
+    assert b["receiver_phone"] == "+966551112222", b
+    assert b["receiver_email"] == "r@example.invalid", b
+    # The customer's own data is untouched by the receiver's.
+    assert b["phone"] == "+966500000001" and b["email"] == "fake.buyer@example.invalid", b
+    # Any phone format the customer field accepts.
+    for raw in ("+966551112222", "966551112222", "00966551112222", "551112222",
+                "+966 55 111 2222", "٠٥٥١١١٢٢٢٢"):
+        assert mapping.buyer(_real_webhook_body(_real_ship_to(phone=raw))["data"])[
+            "receiver_phone"] == "+966551112222", raw
+    # Unusable or missing -> "" (the caller falls back to the customer).
+    for raw in ("0112345678", "+15551234567", "garbage", "", None, 551112222.5):
+        assert mapping.buyer(_real_webhook_body(_real_ship_to(phone=raw))["data"])[
+            "receiver_phone"] == "", raw
+    assert mapping.buyer(_real_webhook_body(_real_ship_to(email="nope"))["data"])[
+        "receiver_email"] == ""
+    # Pickup: the ship_to is a branch, never the receiver.
+    b = mapping.buyer(_real_webhook_body(_real_ship_to(), delivery="pickup")["data"])
+    assert b["receiver_phone"] == "" and b["receiver_email"] == "", b
+    # ship_from is never read as the receiver.
+    b = mapping.buyer(_real_webhook_body(None)["data"])
+    assert b["receiver_phone"] == "" and b["receiver_email"] == "", b
+    # Through the queue row (webhook -> row -> API detail without shipments).
+    body = _real_webhook_body(_real_ship_to(phone="0551112222"))
+    merged = mapping.with_ship_to({"id": 900002, "delivery_method": "shipping"},
+                                  mapping.load_ship_to(mapping.dump_ship_to(
+                                      mapping.webhook_ship_to(body))))
+    b = mapping.buyer(merged)
+    assert b["receiver_phone"] == "+966551112222" and b["receiver_email"] == "r@example.invalid"
+
+
+def test_first_email():
+    assert mapping.first_email("", None, " A@B.Invalid ", "c@d.invalid") == "a@b.invalid"
+    assert mapping.first_email("bad", "x@") == ""
+    assert mapping.first_email() == ""
+
+
+def test_contact_fill():
+    new = {"phone": "+966551112222", "email": "r@example.invalid"}
+    # Empty contact -> both.
+    assert mapping.contact_fill({"phone": False, "mobile": False, "email": False}, new) == new
+    # Hand-typed values always win.
+    assert mapping.contact_fill({"phone": "0500000000", "mobile": False, "email": False},
+                                new) == {"email": "r@example.invalid"}
+    assert mapping.contact_fill({"phone": "", "mobile": "0500000000", "email": "x@y.invalid"},
+                                new) == {}
+    assert mapping.contact_fill({"phone": False, "mobile": False, "email": "x@y.invalid"},
+                                new) == {"phone": "+966551112222"}
+    # Nothing to write -> nothing.
+    assert mapping.contact_fill({}, {"phone": "", "email": ""}) == {}
+    assert mapping.contact_fill(None, None) == {}
+    # Idempotent: once written, a second pass writes nothing.
+    cur = {"phone": False, "mobile": False, "email": False}
+    cur.update(mapping.contact_fill(cur, new))
+    assert mapping.contact_fill(cur, new) == {}
+
+
 if __name__ == "__main__":
     for fn in [test_signature_valid, test_signature_wrong_secret,
                test_signature_tampered_one_byte, test_signature_missing_or_empty_header,
@@ -6128,7 +6196,8 @@ if __name__ == "__main__":
                test_option_english_lost_unknown,
                test_option_english_lost_no_english_before, test_option_image_lost,
                test_option_display_type,
-               test_wizard_option_images_static]:
+               test_wizard_option_images_static,
+               test_buyer_receiver_contact, test_first_email, test_contact_fill]:
         fn()
         print(fn.__name__, "OK")
     print("all passed")

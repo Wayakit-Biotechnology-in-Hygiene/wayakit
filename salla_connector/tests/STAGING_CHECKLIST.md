@@ -483,7 +483,7 @@ GUEST = env.ref("salla_connector.partner_salla_guest")
         d = json.loads(q.ship_to_json) if q.ship_to_json else None
         print(q.id, q.event, q.state, "ship_to_json:", sorted(d) if isinstance(d, dict) else d)
     ```
-    Expected: at least one `order.created` (and maybe `order.updated`) row whose `ship_to_json` key list is **only** address keys (a subset of `name, address_line, address_line_two, street_number, building_number, additional_number, district, block, subblock, city, postal_code, short_address, ...` as the dev documented): **no** `customer`, `amounts`, `items`, `total`, `payment_method`, `ship_from` or anything else of the order body. A `order.status.updated` row has `ship_to_json` empty/None. Do not print `q.ship_to_json` itself.
+    Expected: at least one `order.created` (and maybe `order.updated`) row whose `ship_to_json` key list is **only** address keys (a subset of `name, address_line, address_line_two, street_number, building_number, additional_number, district, block, subblock, city, postal_code, short_address, ...` as the dev documented; since 17.0.5.1.2 also the receiver's `phone` and `email`, see section V): **no** `customer`, `amounts`, `items`, `total`, `payment_method`, `ship_from` or anything else of the order body. A `order.status.updated` row has `ship_to_json` empty/None. Do not print `q.ship_to_json` itself.
     **Field access (server side, rolls back):** with the non-admin sale manager of step 3,
     ```python
     from odoo.exceptions import AccessError
@@ -1382,3 +1382,33 @@ def sl_oi(pid):  # gallery (id, sort, main) + each option's display_type and its
     - If the sorts read **1, 2** (Salla renumbered after the delete): the dry run cannot see the delete (doc §8, "Not detectable") and may say *would link size photos*: write that down, **do not Apply**, and tell the developer (it means a hand delete can make the uploader link the wrong photo).
     - Leave `stg-u-gap` hidden (delete it by hand if wanted).
 202. **Clean-up and record.** `stg-u-sizes`, `stg-u-gap` and `glass-cleaner` stay **hidden** on the demo store (the uploader never deletes or publishes). Ticket: the dry-run and error texts (198), the spy lists and `sl_oi` before/after (199-201), the dashboard and storefront result (199), the English line of 201, the sorts and dry-run result of 201a, and which steps passed / failed / were not run. No tokens, no URLs with tokens, no customer data.
+
+## V. Phone and email on the delivery contact (17.0.5.1.2)
+
+**DEMO STORE ONLY (`461067869`).** Bug seen in production (Salla 301578515 = S02622): when the
+customer already had another address, the order shipped to a new `type=delivery` child that had
+**no phone and no email**; Ops looks for the phone there. Now the child gets the **receiver's**
+phone/email from the webhook (`data.shipments[0].ship_to.phone` / `.email`, kept on the queue row
+until import), else the Salla customer's (`customer.mobile` + `mobile_code`, `customer.email`),
+else the Odoo customer's. Phone always E.164 `+9665XXXXXXXX`. A reused child only gets **empty**
+fields (phone only when phone **and** mobile are empty). Nothing else of the import changes.
+Print ids and True/False only, never the numbers or emails themselves.
+
+203. **Build.** Build green; `salla_connector` upgrades to **17.0.5.1.2** (Apps > Salla Connector > Upgrade if the build did not do it). `python3 salla_connector/tests/test_mapping.py` ended `all passed` before the push. Webhook URL in the Partners Portal = this build's (step 37) and Test Connection green.
+204. **Customer with another address.** In Odoo staging, pick (or create) a contact `C` that Salla will match (same mobile as the demo customer you will use), with an address in a **different** city/street than the one you will type in Salla. Write down its id and whether `phone` is set.
+205. **Order shipped to a receiver with its own phone.** Dashboard order **3 x P1**, paid shipping, receiver name + **receiver phone typed as `05XXXXXXXX`** (a made-up number) + email if the form asks for it, street/city different from `C`'s. After the queue imports it:
+    ```python
+    o = env["sale.order"].search([("salla_order_id", "=", "<ORD>")])
+    s, c = o.partner_shipping_id, o.partner_id
+    import re
+    print(o.name, c.id, s.id, s.type, s.parent_id == c,
+          bool(re.fullmatch(r"\+9665\d{8}", s.phone or "")), bool(s.email),
+          s.phone == c.phone, s.email == c.email)
+    ```
+    Expected: `s.type == "delivery"`, child of `C`, phone E.164 **True**, email **True**. If the receiver phone differs from the customer's: `s.phone == c.phone` **False** (receiver's number, not the buyer's). `C` itself unchanged (its phone/email as in 204). Order confirmed, totals and lines as before.
+    Not E.164 / empty phone: look at the build log line `Salla webhook order.created ...` (masked, Log Full Webhook Payloads on) and write in the ticket whether `shipments[0].ship_to` has the keys `phone` / `email` (key names only). If Salla puts the receiver's number under another key, **STOP V**, developer.
+206. **Fallback to the customer.** Same as 205 but leave the receiver phone/email empty (or use the customer's own), different street again. Expected: new child with phone = the Salla customer's mobile in E.164 and email = the customer's email.
+207. **Reused child keeps hand-typed data.** On the child of 205, type a phone by hand (e.g. `0500000000`) and empty its email. New dashboard order to the **same** street + city, receiver phone different. Expected: same child reused (same id), phone still `0500000000`, email filled.
+208. **Backfill server action.** Pick one Salla order in staging whose delivery child has no phone (or empty the phone/email of the child of 206 by hand). As admin: Sales > Orders (list) > select any order > **Action > "Salla: Fill Delivery Contacts Phone/Email (all Salla orders)"**. Expected: sticky notification "Updated: N ..." with N >= 1; the child now has the customer's phone in E.164 and the email; the build log has one line `Salla delivery contacts backfill: ...` with counts only. **Run it again:** "Updated: 0". It works whatever company is selected in the switcher (it runs as superuser). Access: Settings > Technical > Server Actions > that action > **Groups** = Settings (Administration) only; do not create a user to test it.
+208a. **Guest order.** Dashboard order without a customer account if the demo allows it (no customer id, phone or email) with paid shipping and a receiver phone. Expected: the order goes to "Salla Guest Customer"; its delivery child has the receiver's phone in E.164; the guest contact itself still has **empty** `phone`, `mobile` and `email`. A second guest order to the same street + city with a **different** receiver phone gets a **new** child (never the first receiver's number). If the demo cannot create a guest order, skip and write so.
+209. **Record.** Ticket: order names, the True/False lines of 205-208a, the notification texts of 208, and the `ship_to` key names seen in 205. No phone numbers, emails or addresses.

@@ -29,7 +29,8 @@ class SallaOrderQueue(models.Model):
     attempts = fields.Integer(readonly=True)
     last_try = fields.Datetime(readonly=True)
     last_error = fields.Char(readonly=True)
-    # The buyer's shipping address from the webhook body (mapping.webhook_ship_to, JSON):
+    # The buyer's shipping address and the receiver's phone/email (for the delivery
+    # contact, v17.0.5.1.2) from the webhook body (mapping.webhook_ship_to, JSON):
     # the API's order detail no longer carries it, so this row is the only copy until
     # the import. Customer PII: system-only in Python (salesmen read this model over
     # RPC), in no view, never logged; it leaves the DB with the row once imported.
