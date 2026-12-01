@@ -65,5 +65,21 @@
             <field name="interval_type">minutes</field>
             <field name="numbercall">-1</field>
         </record>
+
+        <!-- Review rewards: woken by every review.added webhook through _trigger(); the
+             30 min interval runs the backup poll (Salla drops a webhook after 3
+             retries), the retries (order not imported yet, Salla errors) and the resend
+             of coupons stored but never sent. Nothing for a backend with Review Rewards
+             off. -->
+        <record id="ir_cron_salla_review_rewards" model="ir.cron">
+            <field name="name">Salla: Review Rewards</field>
+            <field name="model_id" ref="model_salla_backend"/>
+            <field name="state">code</field>
+            <field name="code">model._cron_salla_review_rewards()</field>
+            <field name="user_id" ref="base.user_root"/>
+            <field name="interval_number">30</field>
+            <field name="interval_type">minutes</field>
+            <field name="numbercall">-1</field>
+        </record>
     </data>
 </odoo>

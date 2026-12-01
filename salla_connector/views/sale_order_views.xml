@@ -26,6 +26,26 @@
                     <field name="salla_alerted_status" readonly="1" invisible="not salla_alerted_status"/>
                     <field name="salla_invoice_failed" readonly="1" invisible="not salla_invoice_failed"/>
                 </xpath>
+                <!-- Review rewards: the order's single coupon, read-only. -->
+                <xpath expr="//page[@name='other_information']" position="inside">
+                    <group string="Salla review" name="salla_review"
+                           groups="sales_team.group_sale_salesman"
+                           invisible="not salla_order_id">
+                        <group>
+                            <field name="salla_review_id" readonly="1"/>
+                            <field name="salla_review_coupon_state" readonly="1"/>
+                            <field name="salla_review_coupon_sent_at" readonly="1"/>
+                            <field name="salla_review_coupon_attempted" readonly="1"/>
+                        </group>
+                        <group>
+                            <field name="salla_review_coupon_code" readonly="1"/>
+                            <field name="salla_review_coupon_salla_id" readonly="1"/>
+                            <field name="salla_review_coupon_percent" readonly="1"/>
+                            <field name="salla_review_coupon_expiry" readonly="1"/>
+                            <field name="salla_review_coupon_created_at" readonly="1"/>
+                        </group>
+                    </group>
+                </xpath>
                 <!-- Ops retry after a failed push. Rights are re-checked in Python. -->
                 <xpath expr="//header" position="inside">
                     <button name="action_salla_push_status" type="object" string="Push Status to Salla"

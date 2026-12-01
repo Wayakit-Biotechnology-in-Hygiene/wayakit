@@ -5296,6 +5296,559 @@ def test_contact_fill():
     assert mapping.contact_fill(cur, new) == {}
 
 
+# --- Review rewards (v17.0.5.2.0) ---------------------------------------------
+# Real GET /reviews/{id} shape (review 342879629, demo store, 2026-11-30), values fake.
+REAL_REVIEW = {"status": 200, "success": True, "data": {
+    "id": 342879629, "type": "rating", "rating": 5, "content": "fake review text",
+    "order_id": 189352102, "is_published": True, "created_at": "2026-11-30 17:15:16",
+    "customer": {"id": 555000111, "name": "Fake Name", "mobile": 551112222,
+                 "email": "fake@example.invalid", "avatart": "https://x.invalid/a.png",
+                 "country": "SA", "city": "Fake City"}}}
+
+
+def test_parse_review_real_shape():
+    r = mapping.parse_review(REAL_REVIEW)
+    assert r == {"id": "342879629", "type": "rating", "rating": 5, "order_id": "189352102",
+                 "created_at": datetime(2026, 11, 30, 14, 15, 16),   # Riyadh -> UTC
+                 "customer_id": "555000111"}
+    # No PII may leave parse_review (its output reaches logs / queue rows).
+    flat = json.dumps(r, default=str)
+    for pii in ("Fake Name", "551112222", "fake@example.invalid", "Fake City", "avatart"):
+        assert pii not in flat
+    # A listing item (no {"data": ...} wrapper) parses the same.
+    assert mapping.parse_review(REAL_REVIEW["data"]) == r
+
+
+def test_parse_review_tolerant():
+    assert mapping.parse_review(None) is None
+    assert mapping.parse_review({"data": []}) is None
+    assert mapping.parse_review({"data": {"type": "rating"}}) is None      # no id
+    r = mapping.parse_review({"id": "7", "type": "Rating", "rating": "4.0",
+                              "order_id": {"id": 99}, "created_at": None})
+    assert r["type"] == "rating" and r["rating"] == 4 and r["order_id"] == "99"
+    assert r["created_at"] is None and r["customer_id"] == ""
+    for bad in (True, "x", 4.5, float("nan"), None, [5]):
+        assert mapping.parse_review({"id": 1, "rating": bad})["rating"] is None
+    for empty in (None, "null", "None", 0, "0", ""):
+        assert mapping.parse_review({"id": 1, "order_id": empty})["order_id"] == ""
+
+
+def test_review_decision():
+    ok = mapping.parse_review(REAL_REVIEW)
+    assert mapping.review_decision(ok) == (True, "")
+    # Any star counts, 1 included.
+    assert mapping.review_decision(dict(ok, rating=1))[0]
+    # A question from the product page: type ask, no order -> never rewarded.
+    ask = mapping.parse_review({"id": 2, "type": "ask", "order_id": None})
+    assert mapping.review_decision(ask) == (False, "type ask, not a rating")
+    assert not mapping.review_decision(dict(ok, order_id=""))[0]
+    assert not mapping.review_decision(dict(ok, rating=0))[0]
+    assert not mapping.review_decision(dict(ok, rating=None))[0]
+    assert not mapping.review_decision(dict(ok, type=""))[0]
+    assert mapping.review_decision(None) == (False, "review not readable")
+
+
+def test_review_webhook_shapes_unknown():
+    # The review.added body was never seen: every plausible shape, and junk.
+    assert mapping.review_id_from_webhook(
+        {"event": "review.added", "data": {"id": 11, "order_id": 22}}) == "11"
+    assert mapping.review_id_from_webhook({"data": {"review": {"id": 12}, "id": 99}}) == "12"
+    assert mapping.review_id_from_webhook({"data": {"review_id": "13"}}) == "13"
+    for junk in (None, [], {}, {"data": None}, {"data": {"id": None}}, {"data": "x"},
+                 {"data": {"id": "null"}}, {"id": 5}):
+        assert mapping.review_id_from_webhook(junk) == ""
+    assert mapping.review_webhook_order_hint({"data": {"order_id": 22}}) == "22"
+    assert mapping.review_webhook_order_hint({"data": {"order": {"id": 23}}}) == "23"
+    assert mapping.review_webhook_order_hint({"data": {"review": {"order_id": 24}}}) == "24"
+    assert mapping.review_webhook_order_hint({"data": {"order_id": {"x": 1}}}) == ""
+    assert mapping.review_webhook_order_hint({"data": {"order_id": None}}) == ""
+    assert mapping.review_webhook_order_hint(None) == ""
+    assert mapping.REVIEW_EVENT == "review.added"
+    assert mapping.event_name({"event": "review.added"}) == mapping.REVIEW_EVENT
+
+
+def test_review_order_decision():
+    assert mapping.review_order_decision("sale", "delivered") == "ok"
+    assert mapping.review_order_decision("sale", "") == "ok"
+    assert mapping.review_order_decision("sale", None) == "ok"
+    for status in ("canceled", "cancelled", "Refunded", "restored", "restoring", "deleted"):
+        assert mapping.review_order_decision("sale", status) == "never"
+    assert mapping.review_order_decision("cancel", "shipped") == "never"
+    assert mapping.review_order_decision("draft", "under_review") == "wait"
+    assert mapping.review_order_decision("sent", "") == "wait"
+
+
+def test_review_wait_expired():
+    seen = NOW - timedelta(days=7)
+    assert mapping.review_wait_expired(seen, NOW)
+    assert not mapping.review_wait_expired(seen + timedelta(seconds=1), NOW)
+    assert not mapping.review_wait_expired(None, NOW)
+    assert mapping.review_wait_expired(NOW - timedelta(days=2), NOW, days=2)
+
+
+def test_new_coupon_code():
+    code = mapping.new_coupon_code()
+    assert code.startswith("WK") and len(code) == 10
+    assert all(c in mapping.COUPON_CODE_ALPHABET for c in code[2:])
+    for ambiguous in "0O1I":
+        assert ambiguous not in mapping.COUPON_CODE_ALPHABET
+    assert len(set(mapping.COUPON_CODE_ALPHABET)) == len(mapping.COUPON_CODE_ALPHABET) == 32
+    assert mapping.new_coupon_code(choice=lambda alphabet: alphabet[0]) == "WKAAAAAAAA"
+    assert len({mapping.new_coupon_code() for _i in range(200)}) == 200
+
+
+def test_coupon_dates():
+    from datetime import date
+    today = date(2026, 12, 1)
+    # 60 days from the review date, starting today.
+    assert mapping.coupon_dates(today, date(2026, 11, 30), 60) == (today, date(2027, 1, 29))
+    assert mapping.coupon_dates(today, None, 60) == (today, date(2027, 1, 30))
+    # Never expires before tomorrow, never 0 days.
+    assert mapping.coupon_dates(today, date(2026, 1, 1), 60) == (today, date(2026, 12, 2))
+    assert mapping.coupon_dates(today, today, 0) == (today, date(2026, 12, 2))
+    assert mapping.coupon_dates(today, today, None) == (today, date(2026, 12, 2))
+
+
+def test_riyadh_and_plain_date():
+    from datetime import date
+    assert mapping.riyadh_date(datetime(2026, 11, 30, 21, 0)) == date(2026, 12, 1)
+    assert mapping.riyadh_date(datetime(2026, 11, 30, 20, 59)) == date(2026, 11, 30)
+    assert mapping.plain_date("2027-01-29") == date(2027, 1, 29)
+    assert mapping.plain_date("2027-01-29 23:59:59") == date(2027, 1, 29)
+    assert mapping.plain_date({"date": "2027-01-29 00:00:00.000000"}) == date(2027, 1, 29)
+    for junk in (None, "", "29/01/2027", 5, [], {}):
+        assert mapping.plain_date(junk) is None
+
+
+def test_coupon_payload_exact():
+    from datetime import date
+    body = mapping.coupon_payload("WKABCD2345", 10.0, date(2026, 12, 1), date(2027, 1, 29))
+    # Exactly the verified body: nothing more (no include_customer_ids, no maximum_amount).
+    assert body == {"code": "WKABCD2345", "type": "percentage", "amount": 10,
+                    "free_shipping": False, "exclude_sale_products": False,
+                    "start_date": "2026-12-01", "expiry_date": "2027-01-29",
+                    "usage_limit": 1, "usage_limit_per_user": 1}
+    assert isinstance(body["amount"], int)
+    assert mapping.coupon_payload("X", 12.5, date(2026, 12, 1), date(2027, 1, 1))["amount"] == 12.5
+    assert mapping.coupon_payload("X", None, date(2026, 12, 1), date(2027, 1, 1))["amount"] == 0
+
+
+def test_coupon_result_and_find():
+    from datetime import date
+    res = {"status": 200, "data": {"id": 1274737822, "code": "WKREV9VEM0",
+                                   "status": "active", "expiry_date": "2027-01-29"}}
+    assert mapping.coupon_result(res) == {"id": "1274737822", "code": "WKREV9VEM0",
+                                          "expiry": date(2027, 1, 29)}
+    assert mapping.coupon_result({"data": None})["id"] == ""
+    assert mapping.coupon_result("text")["id"] == ""
+    listing = {"data": [{"id": 1, "code": "WKREV9VEM"}, {"id": 2, "code": "wkrev9vem0x"},
+                        {"id": 3, "code": "wkrev9vem0", "expiry_date": "2027-01-29"}]}
+    # keyword is a search: only the exact code (any case) is ours.
+    assert mapping.find_coupon(listing, "WKREV9VEM0")["id"] == "3"
+    assert mapping.find_coupon(listing, "WKNOTTHERE") is None
+    assert mapping.find_coupon({"data": [{"code": "WKA", "id": None}]}, "WKA") is None
+    assert mapping.find_coupon({"data": {"id": 9, "code": "WKA"}}, "WKA")["id"] == "9"
+    assert mapping.find_coupon({"data": []}, "WKA") is None
+    assert mapping.find_coupon(listing, "") is None
+    assert mapping.find_coupon(None, "WKA") is None
+
+
+def test_is_coupon_code_conflict():
+    body = ('Salla API error 422 on /coupons: {"status":422,"success":false,"error":'
+            '{"code":"error","message":"x","fields":{"code":["The code has already been '
+            'taken."]}}}')
+    assert mapping.is_coupon_code_conflict(422, body)
+    # 422 on another field: not a code conflict (error.code is NOT error.fields.code).
+    other = ('Salla API error 422 on /coupons: {"status":422,"error":{"code":"error",'
+             '"fields":{"expiry_date":["bad"]}}}')
+    assert not mapping.is_coupon_code_conflict(422, other)
+    assert not mapping.is_coupon_code_conflict(400, body)
+    assert not mapping.is_coupon_code_conflict(None, body)
+    # Truncated body (_request keeps 500 chars): falls back to the field pattern.
+    assert mapping.is_coupon_code_conflict(422, body[:120])
+    assert not mapping.is_coupon_code_conflict(422, "Salla API error 422: plain text")
+
+
+def test_first_name():
+    assert mapping.first_name("Mohammed Ali") == "Mohammed"
+    assert mapping.first_name("Abdul Rahman Ali") == "Abdul Rahman"
+    assert mapping.first_name("عبد الله محمد") == "عبد الله"
+    assert mapping.first_name("سارة") == "سارة"
+    assert mapping.first_name("  ") == "" and mapping.first_name(None) == ""
+    assert mapping.first_name("Al") == "Al"
+
+
+def test_review_number_and_date_format():
+    from datetime import date
+    assert mapping.fmt_number(10.0) == "10" and mapping.fmt_number(12.5) == "12.5"
+    assert mapping.fmt_number(60) == "60" and mapping.fmt_number(None) == ""
+    assert mapping.fmt_number(float("inf")) == ""
+    assert mapping.arabic_digits("10") == "١٠"
+    assert mapping.fmt_date(date(2027, 1, 29)) == "29/01/2027"
+    assert mapping.fmt_date(date(2027, 1, 29), arabic=True) == "٢٩/٠١/٢٠٢٧"
+    assert mapping.fmt_date(None) == "" and mapping.fmt_date(False, arabic=True) == ""
+
+
+def test_wa_free_texts():
+    values = {1: "Sara", 2: "WKABCD2345"}
+    assert mapping.wa_free_texts(["{{1}}", "{{2}}"], values) == (["Sara", "WKABCD2345"], [])
+    # Composer order = sorted {{n}}, whatever order the variables come in.
+    assert mapping.wa_free_texts(["{{2}}", "{{1}}"], values)[0] == ["Sara", "WKABCD2345"]
+    # {{1}} is a field variable (Odoo fills it): only {{2}} is free text -> free_text_1.
+    assert mapping.wa_free_texts(["{{2}}"], values) == (["WKABCD2345"], [])
+    # A variable Odoo cannot fill is reported, never sent with its demo value.
+    assert mapping.wa_free_texts(["{{1}}", "{{3}}"], values) == (["Sara"], [3])
+    assert mapping.wa_free_texts(["{{1}}"], {1: ""}) == ([], [1])
+    assert mapping.wa_free_texts([], values) == ([], [])
+    assert mapping.wa_free_texts(["junk", "{{ 2 }}"], values) == (["WKABCD2345"], [])
+    assert mapping.wa_index("{{10}}") == 10 and mapping.wa_index("{1}") is None
+
+
+def test_redact_review_payload():
+    out = mapping.redact(REAL_REVIEW)
+    d = out["data"]
+    # The review text and every customer field that identifies someone are masked; the
+    # ids and the structure stay readable for checking field names.
+    assert d["content"] == "***"
+    for key in ("name", "mobile", "email", "avatart", "city"):
+        assert d["customer"][key] == "***"
+    assert d["id"] == 342879629 and d["order_id"] == 189352102 and d["rating"] == 5
+    assert d["customer"]["id"] == 555000111
+
+
+def test_review_page_is_old():
+    since = datetime(2026, 11, 27, 12, 0)
+    old = [{"created_at": "2026-11-20 10:00:00"}, {"created_at": "2026-11-27 14:59:00"}]
+    assert mapping.review_page_is_old(old, since)          # 14:59 Riyadh = 11:59 UTC
+    assert not mapping.review_page_is_old(old + [{"created_at": "2026-11-27 15:01:00"}],
+                                          since)
+    assert not mapping.review_page_is_old([{"created_at": None}, {}], since)
+    assert not mapping.review_page_is_old([], since)
+
+
+# --- Review rewards, tester pass 2 (Rewards From, config bounds, real %/days) --------
+
+def test_review_reward_window():
+    start = datetime(2026, 12, 1, 9, 0, 0)                 # Rewards From, naive UTC
+    # Empty Rewards From = nothing rewarded, whatever the review date.
+    for empty in (None, False, ""):
+        assert mapping.review_reward_window(start, empty) == (False, "Rewards From not set")
+    # Rewards From checked first: an unreadable date with no start still says "not set".
+    assert mapping.review_reward_window(None, None) == (False, "Rewards From not set")
+    # Unreadable review date is never rewarded (the poll reaches 3 days back).
+    for unreadable in (None, False, ""):
+        assert mapping.review_reward_window(unreadable, start) == \
+            (False, "review date unreadable")
+    # One second before the switch: not rewarded.
+    assert mapping.review_reward_window(start - timedelta(seconds=1), start) == \
+        (False, "before rewards start")
+    # Exactly at Rewards From: rewarded ("at or after").
+    assert mapping.review_reward_window(start, start) == (True, "")
+    assert mapping.review_reward_window(start + timedelta(seconds=1), start) == (True, "")
+    # A real review: parse_review gives naive UTC (17:15 Riyadh = 14:15 UTC), so a
+    # Rewards From of 14:15:17 UTC excludes it and 14:15:16 includes it.
+    created = mapping.parse_review(REAL_REVIEW)["created_at"]
+    assert not mapping.review_reward_window(created, datetime(2026, 11, 30, 14, 15, 17))[0]
+    assert mapping.review_reward_window(created, datetime(2026, 11, 30, 14, 15, 16))[0]
+
+
+def test_review_config_problems():
+    good_url = "https://demostore.salla.sa/dev-fake"
+    start = datetime(2026, 12, 1, 9, 0)
+    pct_msg = "Coupon % must be more than 0 and at most 100."
+    days_msg = "Coupon Valid (days) must be at least 1."
+
+    def probs(active=True, percent=10.0, days=60, url=good_url, since=start):
+        return mapping.review_config_problems(active, percent, days, url, since)
+
+    # Defaults (feature off) are valid; on with every field set is valid.
+    assert probs(active=False, url=False, since=False) == []
+    assert probs() == []
+    # Percent: bounds 0 < % <= 100, strings accepted, junk / non-finite refused.
+    for ok in (0.01, 1, 10, "10", "12.5", 100, 100.0):
+        assert probs(percent=ok) == [], ok
+    for bad in (0, 0.0, -10, 100.01, 150, None, False, "", "x", [10],
+                float("nan"), float("inf"), float("-inf"), "nan"):
+        assert pct_msg in probs(percent=bad), bad
+    # Days: integral >= 1 ("60", 60.0 accepted); 0, negatives, fractions, junk refused.
+    for ok in (1, 60, "60", 60.0, "60.0"):
+        assert probs(days=ok) == [], ok
+    for bad in (0, -1, None, False, True, "", "x", 1.5, "1.5", float("nan")):
+        assert days_msg in probs(days=bad), bad
+    # Bounds apply with the feature OFF too (the defaults are valid, junk is not).
+    assert probs(active=False, percent=0, days=0, url=False, since=False) == \
+        [pct_msg, days_msg]
+    # Feature off: Store URL and Rewards From are not required.
+    assert probs(active=False, url="", since=None) == []
+    # Feature on: Store URL must be http(s) and at least 12 characters.
+    for bad_url in (False, None, "", "   ", "demostore.salla.sa", "ftp://demostore.sa",
+                    "https://a.b", "javascript:alert(1)//https://"):
+        found = probs(url=bad_url)
+        assert len(found) == 1 and found[0].startswith("Store URL is required"), bad_url
+    for ok_url in ("https://ab.c", "HTTPS://DEMOSTORE.SALLA.SA", "http://demo.example",
+                   "  https://demostore.salla.sa  "):
+        assert probs(url=ok_url) == [], ok_url
+    # Feature on: Rewards From required.
+    for empty in (None, False, ""):
+        found = probs(since=empty)
+        assert len(found) == 1 and found[0].startswith("Rewards From is required"), empty
+    # Every problem at once, in a stable order (percent, days, URL, Rewards From).
+    found = probs(percent=150, days=0, url="", since=None)
+    assert len(found) == 4
+    assert found[0] == pct_msg and found[1] == days_msg
+    assert found[2].startswith("Store URL") and found[3].startswith("Rewards From")
+    # Truthy "active" values behave like True (Odoo gives a bool, be tolerant anyway).
+    assert len(mapping.review_config_problems(1, 10, 60, "", None)) == 2
+
+
+def test_coupon_amount():
+    # POST /coupons answer (under "data") and a listing item (bare): the stored %.
+    assert mapping.coupon_amount({"status": 200, "data": {"id": 1, "amount": 10}}) == 10.0
+    assert mapping.coupon_amount({"id": 1, "code": "WKA", "amount": "12.50"}) == 12.5
+    # Salla's money object and thousands separators go through money().
+    assert mapping.coupon_amount({"data": {"amount": {"amount": "10.00",
+                                                      "currency": "SAR"}}}) == 10.0
+    # The bounds: 100 is a valid percentage, 0 / negative / > 100 are not readable as one.
+    assert mapping.coupon_amount({"amount": 100}) == 100.0
+    assert mapping.coupon_amount({"amount": 0.01}) == 0.01
+    for bad in (0, -5, 100.01, 150, "1,000", None, "", "x", True, "nan", "inf", [10]):
+        assert mapping.coupon_amount({"data": {"amount": bad}}) is None, bad
+        assert mapping.coupon_amount({"amount": bad}) is None, bad
+    # "data" that is not a dict (a listing): read the top level, which has no amount.
+    assert mapping.coupon_amount({"data": [{"amount": 10}]}) is None
+    assert mapping.coupon_amount({"data": None, "amount": 10}) == 10.0
+    # The data wrapper wins over a top-level amount (the coupon is in data).
+    assert mapping.coupon_amount({"amount": 50, "data": {"amount": 10}}) == 10.0
+    assert mapping.coupon_amount({"amount": 50, "data": {"id": 1}}) is None
+    # Not a dict at all.
+    for junk in (None, "", "10", 10, [], [{"amount": 10}]):
+        assert mapping.coupon_amount(junk) is None, junk
+
+
+def test_coupon_days():
+    from datetime import date
+    start = date(2026, 12, 1)
+    assert mapping.coupon_days(start, date(2027, 1, 30)) == 60
+    assert mapping.coupon_days(start, date(2026, 12, 2)) == 1        # never-before-tomorrow
+    # Zero or negative spans are not shown as a number of days.
+    assert mapping.coupon_days(start, start) is None
+    assert mapping.coupon_days(start, date(2026, 11, 30)) is None
+    # Missing / not a date (Odoo gives False for an empty Date field).
+    for a, b in ((None, start), (start, None), (False, start), (start, False),
+                 ("2026-12-01", date(2027, 1, 30)), (start, "2027-01-30")):
+        assert mapping.coupon_days(a, b) is None, (a, b)
+    # What the e-mail shows after a late run: the coupon expires review date + 60, so a
+    # coupon stored 10 days after the review is valid 50 days from the day it was sent.
+    today = date(2026, 12, 11)
+    s, e = mapping.coupon_dates(today, date(2026, 12, 1), 60)
+    assert mapping.coupon_days(s, e) == 50
+    # Review too old: clamped to tomorrow -> the e-mail says 1 day, not 0 or negative.
+    s, e = mapping.coupon_dates(today, date(2026, 1, 1), 60)
+    assert mapping.coupon_days(s, e) == 1
+
+
+def test_coupon_dates_lands_on_today_or_tomorrow():
+    from datetime import date
+    today = date(2026, 12, 1)
+    # review date + days == today exactly -> pushed to tomorrow (never expires today).
+    assert date(2026, 10, 2) + timedelta(days=60) == today
+    assert mapping.coupon_dates(today, date(2026, 10, 2), 60) == (today, date(2026, 12, 2))
+    # review date + days == tomorrow exactly -> kept as is.
+    assert mapping.coupon_dates(today, date(2026, 10, 3), 60) == (today, date(2026, 12, 2))
+    # The day after tomorrow -> kept.
+    assert mapping.coupon_dates(today, date(2026, 10, 4), 60) == (today, date(2026, 12, 3))
+    # Same rules with days = 1 (smallest valid setting): yesterday's review lands on
+    # today -> tomorrow; today's review lands on tomorrow.
+    assert mapping.coupon_dates(today, date(2026, 11, 30), 1) == (today, date(2026, 12, 2))
+    assert mapping.coupon_dates(today, today, 1) == (today, date(2026, 12, 2))
+    # Negative days (a bad config that slipped past the constraint) count as 1.
+    assert mapping.coupon_dates(today, today, -5) == (today, date(2026, 12, 2))
+    # Start is always today (Riyadh), even for an old review.
+    assert mapping.coupon_dates(today, date(2026, 10, 2), 60)[0] == today
+
+
+def test_new_coupon_code_uses_secrets():
+    import random
+    import secrets as real_secrets
+    assert mapping.secrets is real_secrets
+    seen = []
+    original = real_secrets.choice
+    original_random = random.choice
+
+    def fake_choice(alphabet):
+        seen.append(alphabet)
+        return alphabet[-1]
+
+    def no_random(_seq):
+        raise AssertionError("new_coupon_code must not use random.choice")
+
+    real_secrets.choice = fake_choice
+    random.choice = no_random
+    try:
+        code = mapping.new_coupon_code()
+    finally:
+        real_secrets.choice = original
+        random.choice = original_random
+    # Default path calls secrets.choice once per character, on the safe alphabet.
+    assert code == "WK" + "9" * 8, code
+    assert seen == [mapping.COUPON_CODE_ALPHABET] * mapping.COUPON_CODE_LENGTH
+    # Restored: a normal call works and is random again.
+    assert real_secrets.choice is original
+    assert len({mapping.new_coupon_code() for _i in range(50)}) == 50
+
+
+def test_redact_review_listing():
+    # GET /reviews?type=rating: data is a LIST of reviews (+ pagination). Each item is
+    # masked like a single review; ids, ratings and pagination stay readable.
+    ask = {"id": 342879630, "type": "ask", "rating": None, "content": "fake question",
+           "order_id": None, "customer": {"id": 555000112, "name": "Fake Other",
+                                          "mobile": 551113333,
+                                          "email": "other@example.invalid"}}
+    listing = {"status": 200, "success": True,
+               "data": [REAL_REVIEW["data"], ask],
+               "pagination": {"count": 2, "total": 2, "perPage": 60, "currentPage": 1,
+                              "totalPages": 1, "links": []}}
+    out = mapping.redact(listing)
+    assert isinstance(out["data"], list) and len(out["data"]) == 2
+    for item, src in zip(out["data"], listing["data"]):
+        assert item["content"] == "***"
+        for key in ("name", "mobile", "email"):
+            assert item["customer"][key] == "***"
+        assert item["id"] == src["id"] and item["type"] == src["type"]
+        assert item["rating"] == src["rating"] and item["order_id"] == src["order_id"]
+        assert item["customer"]["id"] == src["customer"]["id"]
+    assert out["data"][0]["customer"]["avatart"] == "***"
+    assert out["data"][0]["customer"]["city"] == "***"
+    assert out["pagination"] == listing["pagination"]
+    # No customer value anywhere in the masked listing.
+    flat = json.dumps(out, ensure_ascii=False)
+    for pii in ("Fake Name", "Fake Other", "551112222", "551113333", "fake@example.invalid",
+                "other@example.invalid", "fake review text", "fake question", "Fake City"):
+        assert pii not in flat, pii
+    # The input is not modified (redact is a deep copy).
+    assert listing["data"][0]["customer"]["name"] == "Fake Name"
+
+
+def test_review_id_from_webhook_precedence():
+    # Both data.review_id and data.id: review_id wins (data.id may be another entity).
+    assert mapping.review_id_from_webhook({"data": {"review_id": 13, "id": 99}}) == "13"
+    assert mapping.review_id_from_webhook({"data": {"id": 99, "review_id": "13"}}) == "13"
+    # data.review.id beats both.
+    assert mapping.review_id_from_webhook(
+        {"data": {"review": {"id": 12}, "review_id": 13, "id": 99}}) == "12"
+    # An empty review_id falls through to data.id.
+    assert mapping.review_id_from_webhook({"data": {"review_id": None, "id": 99}}) == "99"
+    assert mapping.review_id_from_webhook({"data": {"review_id": "", "id": 99}}) == "99"
+    assert mapping.review_id_from_webhook({"data": {"review": {}, "id": 99}}) == "99"
+    # The order hint never takes the review's own id.
+    assert mapping.review_webhook_order_hint({"data": {"review_id": 13, "id": 99}}) == ""
+
+
+def test_review_id_from_webhook_null_text_falls_through():
+    # Paths in order: data.review.id -> data.review_id -> data.id. A stringified null
+    # (any case), an empty value or a dict/list falls through to the next path.
+    rid = mapping.review_id_from_webhook
+    assert rid({"data": {"review": {"id": "null"}, "id": 11}}) == "11"
+    assert rid({"data": {"review_id": "None", "id": 11}}) == "11"
+    assert rid({"data": {"review": {"id": "NULL"}, "review_id": "", "id": 11}}) == "11"
+    assert rid({"data": {"review": {"id": None}, "review_id": 13, "id": 99}}) == "13"
+    # data.review is not a dict: its .id is unreadable, data.id is used.
+    assert rid({"data": {"review": "x", "id": 5}}) == "5"
+    assert rid({"data": {"review": {"id": 12}, "id": 99}}) == "12"
+    for null_text in ("null", "Null", "NULL", "none", "None", "NONE", "undefined",
+                      "Undefined", "UNDEFINED", "nan", "NaN", "NAN", " null ", "  None\n"):
+        assert rid({"data": {"review": {"id": null_text}, "review_id": null_text,
+                             "id": 77}}) == "77", null_text
+        assert rid({"data": {"id": null_text}}) == "", null_text
+    # Dict / list at an earlier path falls through.
+    assert rid({"data": {"review": {"id": {"x": 1}}, "review_id": [13], "id": 8}}) == "8"
+    assert rid({"data": {"review": {"id": []}, "review_id": {}, "id": 8}}) == "8"
+    # Nothing usable anywhere -> "".
+    for junk in ({"data": {"id": "none"}}, None, {"data": []}, {"data": None}, {},
+                 [], "x", {"data": {"review": {"id": "undefined"}, "review_id": "nan"}},
+                 {"data": {"id": {"x": 1}}}, {"data": {"id": [11]}}):
+        assert rid(junk) == "", junk
+
+
+def test_review_webhook_order_hint_null_text_falls_through():
+    # Paths in order: data.review.order_id -> data.order_id -> data.order.id.
+    hint = mapping.review_webhook_order_hint
+    assert hint({"data": {"review": {"order_id": "null"}, "order_id": 22}}) == "22"
+    assert hint({"data": {"order_id": "None", "order": {"id": 23}}}) == "23"
+    assert hint({"data": {"order_id": {"x": 1}, "order": {"id": 24}}}) == "24"
+    assert hint({"data": {"order_id": {"x": 1}}}) == ""
+    assert hint({"data": {"order_id": "NULL"}}) == ""
+    assert hint({"data": {"review": {"order_id": 21}, "order_id": 22}}) == "21"
+    for null_text in ("null", "NULL", "None", "none", "undefined", "UNDEFINED",
+                      "nan", "NaN", " null "):
+        assert hint({"data": {"review": {"order_id": null_text}, "order_id": null_text,
+                              "order": {"id": 25}}}) == "25", null_text
+        assert hint({"data": {"order": {"id": null_text}}}) == "", null_text
+    # Empty / list at earlier paths fall through too.
+    assert hint({"data": {"review": {"order_id": ""}, "order_id": [22],
+                          "order": {"id": 26}}}) == "26"
+    # data.order not a dict -> its .id unreadable.
+    assert hint({"data": {"order": "27"}}) == ""
+    for junk in (None, {"data": []}, {}, {"data": {"order": {"id": None}}}):
+        assert hint(junk) == "", junk
+
+
+def test_review_webhook_ids_bool_blank_and_numbers():
+    # Values text() turns into "" (bools, whitespace) fall through like a null; a
+    # number keeps its digits. The literal "0" is an id like any other (never seen,
+    # but not a null: it must not fall through to another entity's id).
+    rid, hint = mapping.review_id_from_webhook, mapping.review_webhook_order_hint
+    assert rid({"data": {"review": {"id": True}, "review_id": False, "id": 11}}) == "11"
+    assert rid({"data": {"review": {"id": "   "}, "review_id": "\t", "id": 11}}) == "11"
+    assert rid({"data": {"review": {"id": " 12 "}, "id": 99}}) == "12"
+    assert rid({"data": {"review_id": 0, "id": 99}}) == "0"
+    assert rid({"data": {"review": {"id": ("x",)}, "id": 7}}) == "7"
+    assert hint({"data": {"review": {"order_id": True}, "order_id": "  ",
+                          "order": {"id": 31}}}) == "31"
+    assert hint({"data": {"review": {"order_id": " 32 "}}}) == "32"
+    # The hint never reads the review's own ids, and the id never reads the order's.
+    assert hint({"data": {"review": {"id": 12}, "id": 99}}) == ""
+    assert rid({"data": {"order_id": 22, "order": {"id": 23}}}) == ""
+
+
+def test_is_coupon_code_conflict_shapes():
+    taken = ('Salla API error 422 on /coupons: {"status":422,"success":false,"error":'
+             '{"code":"error","message":"x","fields":{"code":["The code has already been '
+             'taken."]}}}')
+    # Status as text, as some callers / exceptions carry it.
+    assert mapping.is_coupon_code_conflict("422", taken)
+    assert mapping.is_coupon_code_conflict(" 422 ", taken)
+    assert not mapping.is_coupon_code_conflict("400", taken)
+    for junk in ("", "abc", "422.0", [], {}):
+        assert not mapping.is_coupon_code_conflict(junk, taken), junk
+    # error.fields as a LIST (shape not seen from Salla): no field-to-message mapping, so
+    # it is NOT read as a code conflict -> the 422 stays a refusal (failed + alert, a
+    # human checks) instead of a blind retry with another code.
+    as_list = ('Salla API error 422 on /coupons: {"status":422,"success":false,"error":'
+               '{"code":"error","message":"x","fields":["code"]}}')
+    assert not mapping.is_coupon_code_conflict(422, as_list)
+    as_list_msgs = ('Salla API error 422 on /coupons: {"status":422,"error":{"code":"error",'
+                    '"fields":["The code has already been taken."]}}')
+    assert not mapping.is_coupon_code_conflict(422, as_list_msgs)
+    # A body with only error.code (no fields at all): error.code is Salla's error kind,
+    # not the coupon's code field -> not a conflict.
+    only_code = ('Salla API error 422 on /coupons: {"status":422,"success":false,'
+                 '"error":{"code":"error","message":"alert.invalid_fields"}}')
+    assert not mapping.is_coupon_code_conflict(422, only_code)
+    assert not mapping.is_coupon_code_conflict(
+        "422", 'Salla API error 422: {"error":{"code":422}}')
+    # Other documented containers: top-level "fields" / "errors" dicts.
+    assert mapping.is_coupon_code_conflict(
+        422, 'Salla API error 422: {"errors":{"code":["taken"]}}')
+    assert mapping.is_coupon_code_conflict(
+        422, 'Salla API error 422: {"fields":{"code":["taken"]}}')
+    assert not mapping.is_coupon_code_conflict(
+        422, 'Salla API error 422: {"errors":{"amount":["bad"]}}')
+    # Non-dict JSON / garbage after the brace: falls back to the field pattern only.
+    assert not mapping.is_coupon_code_conflict(422, "Salla API error 422: {not json")
+    assert not mapping.is_coupon_code_conflict(422, None)
+
+
 if __name__ == "__main__":
     for fn in [test_signature_valid, test_signature_wrong_secret,
                test_signature_tampered_one_byte, test_signature_missing_or_empty_header,
@@ -5479,7 +6032,39 @@ if __name__ == "__main__":
                test_option_translation_payloads_two_options_share_a_value_name,
                test_option_translation_payloads_no_detail_or_no_options,
                test_option_english_names_order_and_dedup, test_detail_option_name,
-               test_buyer_receiver_contact, test_first_email, test_contact_fill]:
+               test_buyer_receiver_contact, test_first_email, test_contact_fill,
+               # Review rewards (v17.0.5.2.0)
+               test_parse_review_real_shape,
+               test_parse_review_tolerant,
+               test_review_decision,
+               test_review_webhook_shapes_unknown,
+               test_review_order_decision,
+               test_review_wait_expired,
+               test_new_coupon_code,
+               test_coupon_dates,
+               test_riyadh_and_plain_date,
+               test_coupon_payload_exact,
+               test_coupon_result_and_find,
+               test_is_coupon_code_conflict,
+               test_first_name,
+               test_review_number_and_date_format,
+               test_wa_free_texts,
+               test_review_page_is_old,
+               test_redact_review_payload,
+               # Review rewards, tester pass 2
+               test_review_reward_window,
+               test_review_config_problems,
+               test_coupon_amount,
+               test_coupon_days,
+               test_coupon_dates_lands_on_today_or_tomorrow,
+               test_new_coupon_code_uses_secrets,
+               test_redact_review_listing,
+               test_review_id_from_webhook_precedence,
+               test_is_coupon_code_conflict_shapes,
+               # Review rewards, tester pass 3 (stringified nulls fall through)
+               test_review_id_from_webhook_null_text_falls_through,
+               test_review_webhook_order_hint_null_text_falls_through,
+               test_review_webhook_ids_bool_blank_and_numbers]:
         fn()
         print(fn.__name__, "OK")
     print("all passed")

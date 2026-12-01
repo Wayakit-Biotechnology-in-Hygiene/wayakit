@@ -4,9 +4,16 @@ import logging
 from odoo import fields, models
 from odoo.exceptions import UserError
 
-from .review_text import DEFAULT_BASE_URL, REVIEW_ANCHOR, build_review_text
+from .review_text import (DEFAULT_BASE_URL, REVIEW_ANCHOR, build_review_text,
+                          build_salla_review_text, parse_template_id,
+                          salla_template_layout)
 
 _logger = logging.getLogger(__name__)
+
+# Campaign 16 widened to Salla orders: their review link and (optional) own template.
+# Set by hand in Settings > Technical > System Parameters (no salla_connector dependency).
+SALLA_REVIEW_URL_PARAM = 'wayakit.salla_review_orders_url'
+SALLA_REVIEW_TEMPLATE_PARAM = 'wayakit.salla_review_whatsapp_template_id'
 
 # "Car Wash Loyalty – Buy 4 Get 1 Free". Created in the UI, no xmlid, so
 # matched by ID (same in prod and staging copies)
@@ -81,29 +88,115 @@ class SaleOrder(models.Model):
             items.append((tmpl.name, '%s%s%s' % (base_url, tmpl.website_url, REVIEW_ANCHOR)))
         return build_review_text(items)
 
+    def _wayakit_is_salla_order(self):
+        """Imported by salla_connector. Checked through _fields: this module must work
+        (and install) without salla_connector."""
+        self.ensure_one()
+        return 'salla_order_id' in self._fields and bool(self.salla_order_id)
+
+    def _wayakit_salla_review_template(self, default):
+        """Template for a Salla order: the one in ir.config_parameter
+        SALLA_REVIEW_TEMPLATE_PARAM when it is usable, else `default` (38) with a WARNING.
+
+        Usable = exists, active, approved, applies to sale.order, sends from the same
+        WhatsApp account as 38 (or, without 38, an account allowed for the order's
+        company), and its layout is body-only with a single free text {{2}}
+        (review_text.salla_template_layout): anything else would put a demo value or
+        the wrong sender in front of the customer.
+
+        Resolved once per batch, on its first Salla order: the company check (only
+        used when 38 is missing) assumes one company per batch, true while Salla is
+        KSA-only."""
+        value = self.env['ir.config_parameter'].sudo().get_param(SALLA_REVIEW_TEMPLATE_PARAM)
+        template_id = parse_template_id(value)
+        if not template_id:
+            return default
+        template = self.env['whatsapp.template'].sudo().with_context(
+            active_test=False).browse(template_id).exists()
+        reason = ''
+        if not template:
+            reason = 'not found'
+        elif not template.active:
+            reason = 'archived'
+        elif template.status != 'approved':
+            reason = 'status %s' % template.status
+        elif template.model != self._name:
+            reason = 'applies to %s' % template.model
+        elif default and template.wa_account_id != default.wa_account_id:
+            reason = 'another WhatsApp account than %s' % default.template_name
+        elif not default and self.company_id not in template.wa_account_id.allowed_company_ids:
+            reason = 'its WhatsApp account is not allowed for %s' % self.company_id.name
+        else:
+            ok, reason = salla_template_layout(
+                [(v.line_type, v.field_type, v.name) for v in template.variable_ids])
+            if ok:
+                return template
+        _logger.warning(
+            "Review WhatsApp: %s=%s not usable (%s), using %s", SALLA_REVIEW_TEMPLATE_PARAM,
+            template_id, reason, default.template_name if default else None)
+        return default
+
+    def _wayakit_salla_review_phone(self, template):
+        """Salla branch only: the customer's `phone` when the template's phone field
+        (38: partner_id.mobile) is empty and WhatsApp's own formatter accepts it. A Salla
+        buyer matched onto an existing contact may have only `phone` filled. None = let
+        the template's phone field decide."""
+        self.ensure_one()
+        try:
+            current = self._find_value_from_field_path(template.phone_field)
+        except Exception:  # noqa: BLE001
+            current = None
+        phone = self.partner_id.phone
+        if current or not phone:
+            return None
+        if self._whatsapp_phone_format(number=phone, raise_on_format_error=False):
+            return phone
+        return None
+
     def wayakit_send_review_whatsapp(self):
         """Server Action entry point: post-purchase review request over WhatsApp.
 
         Called from ir.actions.server `action_send_review_whatsapp` (marketing
-        campaign "Whatsapp Feedback + Coupon", ~14 days after the order). Runs in
+        campaign 16 "Whatsapp Feedback + Coupon", ~14 days after the order). Runs in
         parallel with the existing review email, it does not replace it.
+
+        Salla orders (campaign widened to them): {{2}} is the store's "My orders" link
+        (ir.config_parameter SALLA_REVIEW_URL_PARAM), never the Odoo product pages: a
+        Salla customer can only review from the order in Salla. No URL set -> nothing
+        sent for that order.
         """
-        template = self.env.ref(
+        default = self.env.ref(
             'wayakit_customization.whatsapp_template_review_feedback',
             raise_if_not_found=False,
         )
-        if not template:
+        if not default:
             _logger.warning(
-                "Review WhatsApp skipped: xmlid whatsapp_template_review_feedback not found")
-            return
+                "Review WhatsApp: xmlid whatsapp_template_review_feedback not found")
+        salla_url = self.env['ir.config_parameter'].sudo().get_param(SALLA_REVIEW_URL_PARAM)
+        salla_template = None
         for order in self:
-            text = order._wayakit_review_text()
-            if not text:
-                _logger.info("%s: no reviewable product, no WhatsApp sent", order.name)
+            if order._wayakit_is_salla_order():
+                text = build_salla_review_text(salla_url)
+                if not text:
+                    _logger.info("%s: Salla order but %s is not set, no review WhatsApp "
+                                 "sent", order.name, SALLA_REVIEW_URL_PARAM)
+                    continue
+                if salla_template is None:
+                    salla_template = order._wayakit_salla_review_template(default)
+                template = salla_template
+                phone = template and order._wayakit_salla_review_phone(template)
+            else:
+                text = order._wayakit_review_text()
+                if not text:
+                    _logger.info("%s: no reviewable product, no WhatsApp sent", order.name)
+                    continue
+                template, phone = default, None
+            if not template:
+                _logger.warning("%s: no review WhatsApp template, nothing sent", order.name)
                 continue
             # Template 38 applies to sale.order: send on the order itself, it is
             # what resolves phone_field 'partner_id.mobile' and {{1}} 'partner_id.name'.
-            order._wayakit_send_whatsapp(template, [text])
+            order._wayakit_send_whatsapp(template, [text], phone=phone or None)
 
     def _get_program_domain(self):
         """Al Khozama hotel bookings stay out of the car wash 4+1 loyalty.
