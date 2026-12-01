@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'models'))
 
 from review_text import (  # noqa: E402
-    build_review_text, build_salla_review_text, parse_template_id,
+    SALLA_REVIEW_HINT, build_review_text, build_salla_review_text, parse_template_id,
     salla_template_layout)
 
 
@@ -79,6 +79,64 @@ def test_salla_text_overlong():
     assert build_salla_review_text(long_url) == ''
     mid_url = 'https://x.sa/' + 'a' * 860          # fits alone, not with the hint
     assert build_salla_review_text(mid_url) == mid_url
+
+
+# --- Override template (v1.0.56): its body already says how to review, so {{2}} is
+# the bare link (hint=False); template 38 keeps the hint (default hint=True). --------
+def test_salla_text_no_hint_bare_url():
+    assert build_salla_review_text(SALLA_URL, hint=False) == SALLA_URL
+    # Same whitespace squashing as the hinted version.
+    assert build_salla_review_text('  https://s.com/ orders ', hint=False) \
+        == 'https://s.com/orders'
+    assert build_salla_review_text('\t%s\n' % SALLA_URL, hint=False) == SALLA_URL
+    assert build_salla_review_text('HTTP://x.sa/o', hint=False) == 'HTTP://x.sa/o'
+    text = build_salla_review_text(SALLA_URL, hint=False)
+    # The hint (EN or AR) must never show with hint=False.
+    assert SALLA_REVIEW_HINT not in text and 'Add your review' not in text, text
+    assert 'أضف' not in text and '(' not in text and ' ' not in text, text
+
+
+def test_salla_text_no_hint_bad_url_sends_nothing():
+    for bad in (None, '', '   ', 'False', False, 'demostore.salla.sa/orders',
+                'ftp://x.sa/o', 'https://', 'http://', ' https:// ',
+                'javascript:alert(1)'):
+        assert build_salla_review_text(bad, hint=False) == '', bad
+
+
+def test_salla_text_no_hint_overlong():
+    long_url = 'https://x.sa/' + 'a' * 950
+    assert build_salla_review_text(long_url, hint=False) == ''
+    # Boundary: exactly max_len fits, one more char does not.
+    exact = 'https://x.sa/' + 'a' * (900 - len('https://x.sa/'))
+    assert len(exact) == 900
+    assert build_salla_review_text(exact, hint=False) == exact
+    assert build_salla_review_text(exact + 'a', hint=False) == ''
+    assert build_salla_review_text('https://x.sa/abc', max_len=10, hint=False) == ''
+
+
+def test_salla_text_hint_default_unchanged():
+    hinted = '%s (%s)' % (SALLA_URL, SALLA_REVIEW_HINT)
+    assert build_salla_review_text(SALLA_URL) == hinted
+    assert build_salla_review_text(SALLA_URL, hint=True) == hinted
+    assert build_salla_review_text(SALLA_URL, 900, True) == hinted
+    # Positional max_len still means max_len (hint was appended, not inserted).
+    assert build_salla_review_text(SALLA_URL, len(SALLA_URL)) == SALLA_URL
+
+
+def test_salla_text_hint_and_no_hint_empty_in_same_cases():
+    # The sender checks emptiness with hint=False, then rebuilds with the hint for 38:
+    # if the hinted text could be '' where the bare one is not, 38 would go out with an
+    # empty {{2}}. Both must be '' for exactly the same URLs, at every length.
+    urls = [None, '', 'x', 'https://', 'ftp://a.sa/b', ' https://a.sa/ b ', SALLA_URL]
+    urls += ['https://x.sa/' + 'a' * n for n in range(0, 1000, 7)]
+    for max_len in (10, 20, 60, 100, 900):
+        for url in urls:
+            bare = build_salla_review_text(url, max_len=max_len, hint=False)
+            hinted = build_salla_review_text(url, max_len=max_len)
+            assert bool(bare) == bool(hinted), (url, max_len, bare, hinted)
+            if hinted:
+                assert hinted.startswith(bare), (url, max_len)
+                assert len(hinted) <= max_len and len(bare) <= max_len
 
 
 def test_parse_template_id():
