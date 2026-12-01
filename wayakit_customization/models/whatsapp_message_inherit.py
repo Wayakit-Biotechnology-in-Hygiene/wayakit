@@ -33,7 +33,10 @@ class WhatsappMessage(models.Model):
         A reply always reflects the customer's latest intent, so a new valid code
         overwrites whatever was stored before (this is how the customer corrects a
         wrong code). On every valid code we send an automatic WhatsApp confirmation
-        stating the stored value and how to correct it."""
+        stating the stored value and how to correct it, except when the
+        conversation comes from a Salla order: the code is still captured, but
+        Salla customers only get Salla templates and Salla already provides the
+        short code with the order address, so the auto-reply is skipped."""
         for msg in self:
             if msg.message_type != 'inbound':
                 continue
@@ -48,7 +51,8 @@ class WhatsappMessage(models.Model):
 
             short_code = match.group(1).upper()
 
-            partner = msg._wayakit_resolve_partner()
+            source = msg._wayakit_find_source_document()
+            partner = msg._wayakit_resolve_partner(source)
             if not partner:
                 _logger.info(
                     "WhatsApp short code %s found but no partner could be resolved (message %s)",
@@ -66,12 +70,33 @@ class WhatsappMessage(models.Model):
                     subtype_xmlid='mail.mt_note',
                 )
 
+            if self._wayakit_is_salla_order(source):
+                _logger.info(
+                    "WhatsApp short code: confirmation reply skipped for Salla order sale.order(%s) (message %s)",
+                    source.id, msg.id,
+                )
+                continue
+
             # Confirm back to the customer over WhatsApp (within the 24h window).
             msg._wayakit_send_short_code_confirmation(short_code)
+
+    @api.model
+    def _wayakit_is_salla_order(self, source):
+        """True when the source document is an order imported from Salla.
+
+        Checked by field presence because this module must not depend on
+        ``salla_connector``: without it installed no order is ever Salla."""
+        return bool(
+            source
+            and source._name == 'sale.order'
+            and 'salla_order_id' in source._fields
+            and source.salla_order_id
+        )
 
     def _wayakit_send_short_code_confirmation(self, short_code):
         """Send an automatic WhatsApp reply confirming the stored short code.
 
+        Not called for Salla orders (see ``_wayakit_capture_national_short_code``).
         Best-effort: a send failure must never break capture. Only valid inside
         WhatsApp's 24h customer-service window, which always holds here because the
         customer just messaged us. Posting to the channel with message_type
@@ -101,22 +126,20 @@ class WhatsappMessage(models.Model):
                 "Failed to send WhatsApp short code confirmation (message %s)", self.id,
             )
 
-    def _wayakit_resolve_partner(self):
-        """Resolve the customer this inbound message belongs to.
+    def _wayakit_find_source_document(self):
+        """Return the document (e.g. a sale order) this conversation was started
+        from, or ``False`` when none carrying a customer can be found.
 
-        Resolution order, most reliable first:
-          1. The customer of the order the conversation was started from. The
-             real WhatsApp flow does NOT anchor the channel to the source
+        Only documents with a ``partner_id`` count, so the record returned is
+        always one the customer can be resolved from:
+          1. The real WhatsApp flow does NOT anchor the channel to the source
              document, but the *outbound* message that "Send WhatsApp" creates
              from a sale order keeps ``mail_message_id.model == 'sale.order'``.
              Inbound replies share the same ``mobile_number_formatted``, so we
              walk the most recent outbound messages for that number and take
-             the customer of the originating document. This is the stable
-             account reused across orders, so the customer is not asked again.
+             the originating document.
           2. The originating document via the channel (kept for flows where the
              channel *is* anchored to the source record).
-          3. The WhatsApp contact tied to the channel (``author_id``).
-          4. A phone-number lookup as a last resort.
         """
         self.ensure_one()
         mail_msg = self.mail_message_id
@@ -138,7 +161,7 @@ class WhatsappMessage(models.Model):
                             "WhatsApp short code: resolved partner from outbound %s -> %s(%s) for message %s",
                             out.id, src_msg.model, src_msg.res_id, self.id,
                         )
-                        return source.partner_id
+                        return source
 
         # 2) Anchor on the originating document via the channel.
         if mail_msg and mail_msg.model == 'discuss.channel' and mail_msg.res_id:
@@ -147,7 +170,31 @@ class WhatsappMessage(models.Model):
             if source_msg and source_msg.model and source_msg.res_id:
                 source = self.env[source_msg.model].browse(source_msg.res_id).exists()
                 if source and 'partner_id' in source._fields and source.partner_id:
-                    return source.partner_id
+                    return source
+
+        return False
+
+    def _wayakit_resolve_partner(self, source=None):
+        """Resolve the customer this inbound message belongs to.
+
+        Resolution order, most reliable first:
+          1-2. The customer of the document the conversation was started from
+             (see ``_wayakit_find_source_document``). This is the stable
+             account reused across orders, so the customer is not asked again.
+          3. The WhatsApp contact tied to the channel (``author_id``).
+          4. A phone-number lookup as a last resort.
+
+        ``source`` is the result of ``_wayakit_find_source_document`` when the
+        caller already has it (``False`` = looked up, none found); ``None``
+        looks it up here.
+        """
+        self.ensure_one()
+        mail_msg = self.mail_message_id
+
+        if source is None:
+            source = self._wayakit_find_source_document()
+        if source:
+            return source.partner_id
 
         # 3) The WhatsApp contact for this conversation.
         if mail_msg and mail_msg.author_id:
