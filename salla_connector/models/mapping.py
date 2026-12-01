@@ -19,12 +19,13 @@ import json
 import math
 import posixpath
 import re
+import secrets
 import zipfile
 import zlib
 from urllib.parse import urlsplit
 from xml.etree import ElementTree
 from email.utils import parsedate_to_datetime
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 AUTHORIZE_EVENT = "app.store.authorize"
 # Both spellings appear in Salla's docs depending on the page; either one means the
@@ -50,7 +51,8 @@ _PII_KEYS = {"name", "city", "location", "ip", "user-agent", "user_agent", "user
              "lat", "lng", "lon"}
 # Free text the customer types (order notes, gift messages) routinely carries a phone
 # number or an address: masked as a substring so customer_note / notes are caught too.
-_FREE_TEXT_KEY_PARTS = ("note", "comment", "message", "gift")
+# "content": the text of a review (review.added, GET /reviews), typed by the customer.
+_FREE_TEXT_KEY_PARTS = ("note", "comment", "message", "gift", "content")
 # Payment/attachment data: bank transfer receipts, IBANs, avatar and signed file URLs
 # (a signed URL is a credential to the file it points at).
 _PAYMENT_KEY_PARTS = ("receipt", "avatar", "iban", "account", "url")
@@ -3474,3 +3476,352 @@ def _jpeg_size(data):
                                   int.from_bytes(data[i + 3:i + 5], "big"))
         i += length
     return None
+
+
+# ================================================================== review rewards
+# A star review of a Salla order earns the customer ONE coupon per order, created in
+# Salla by API and sent from Odoo (salla_review.py). Verified on the demo store
+# (CLAUDE.md §14): the GET /reviews/{id} shape and the POST /coupons body. NOT
+# verified: the review.added webhook body (never seen) -> read only through the
+# tolerant review_id_from_webhook / review_webhook_order_hint, and the review is
+# always re-read from the API before acting.
+REVIEW_EVENT = "review.added"
+# Only this type earns a coupon: the product-page box creates type "ask" questions
+# with order_id null (demo store, 2026-11-30).
+REVIEW_RATING_TYPE = "rating"
+# Unambiguous when a customer types it: no 0/O, no 1/I.
+COUPON_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+COUPON_CODE_PREFIX = "WK"
+COUPON_CODE_LENGTH = 8
+# Salla statuses whose order never earns a reward (cancelled, refunded, returned).
+REVIEW_BLOCKED_STATUSES = CANCEL_STATUSES | {"deleted"}
+# A review whose order is not in Odoo yet (or still a quotation) is retried this long
+# after it was first queued, then the queue row gives up.
+REVIEW_ORDER_WAIT_DAYS = 7
+_ARABIC_DIGITS = str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩")
+_WA_INDEX_RE = re.compile(r"\{\{\s*(\d+)\s*\}\}")
+# First words that are not a first name on their own: "Abdul Rahman", "عبد الله".
+_NAME_PREFIXES = {"عبد", "abd", "abdul", "abdel", "abdu", "al", "el", "bin", "ibn"}
+
+
+def _as_int(value):
+    """An int from 5, 5.0, "5", "5.0"; None for bools, junk or non-integral numbers."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        number = float(text(value)) if isinstance(value, str) else float(value)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(number) or number != int(number):
+        return None
+    return int(number)
+
+
+def riyadh_date(when_utc):
+    """Naive UTC datetime -> its calendar date in Riyadh."""
+    return (when_utc + SALLA_UTC_OFFSET).date()
+
+
+def plain_date(value):
+    """A date from "YYYY-MM-DD", "YYYY-MM-DD HH:MM:SS" or {"date": ...} (the coupon
+    expiry), taken as written, no zone shift. None if unreadable."""
+    if isinstance(value, dict):
+        value = value.get("date")
+    try:
+        return datetime.strptime(text(value)[:10], "%Y-%m-%d").date()
+    except ValueError:
+        return None
+
+
+def _first_id(payload, *paths):
+    """clean_id of the first path holding a usable id. Unlike _first, a stringified null
+    ("null", "None", any case), an empty value or a dict/list at an earlier path falls
+    through to the next path instead of ending the search."""
+    for path in paths:
+        value = _dig(payload, path)
+        if isinstance(value, (dict, list)):
+            continue
+        found = clean_id(value)
+        if found:
+            return found
+    return ""
+
+
+def review_id_from_webhook(payload):
+    """Review id of a review.added body, "" when none is readable. Shape unknown: the
+    review may be `data` itself, or nested under data.review."""
+    return _first_id(payload, "data.review.id", "data.review_id", "data.id")
+
+
+def review_webhook_order_hint(payload):
+    """Salla order id the webhook names, "" if none: shown on the queue row only, the
+    API answer decides."""
+    return _first_id(payload, "data.review.order_id", "data.order_id", "data.order.id")
+
+
+def parse_review(data):
+    """GET /reviews/{id} answer (or one listing item) -> PII-free dict, or None:
+    {id, type, rating, order_id, created_at (naive UTC), customer_id}.
+
+    The customer's name / mobile / email are never read: nothing here may carry PII to
+    a log or a queue row. order_id is Salla's internal id (= salla_order_id), not the
+    visible reference."""
+    if isinstance(data, dict) and isinstance(data.get("data"), dict):
+        data = data["data"]
+    if not isinstance(data, dict):
+        return None
+    review_id = clean_id(data.get("id"))
+    if not review_id:
+        return None
+    order = data.get("order_id")
+    if isinstance(order, dict):
+        order = order.get("id")
+    order = clean_id(order)
+    customer = data.get("customer")
+    return {
+        "id": review_id,
+        "type": text(data.get("type")).lower(),
+        "rating": _as_int(data.get("rating")),
+        "order_id": "" if order == "0" else order,
+        "created_at": salla_date(data.get("created_at")),
+        "customer_id": clean_id(customer.get("id")) if isinstance(customer, dict) else "",
+    }
+
+
+def review_decision(review):
+    """(eligible, reason). Any star counts (rating >= 1); only a "rating" review tied to
+    an order. Rewarding only good ratings would bias the public score (#2)."""
+    if not review:
+        return False, "review not readable"
+    if review["type"] != REVIEW_RATING_TYPE:
+        return False, "type %s, not a rating" % (review["type"] or "?")
+    if not review["order_id"]:
+        return False, "no order on the review"
+    if review["rating"] is None or review["rating"] < 1:
+        return False, "no star rating"
+    return True, ""
+
+
+def review_order_decision(state, salla_status):
+    """What a review does with the Odoo order it names: "ok" (reward), "never"
+    (cancelled in Odoo or Salla: done for good), "wait" (still a quotation: retried
+    until the REVIEW_ORDER_WAIT_DAYS give-up)."""
+    if state == "cancel" or _canon_status(salla_status) in REVIEW_BLOCKED_STATUSES:
+        return "never"
+    return "ok" if state == "sale" else "wait"
+
+
+def review_wait_expired(first_seen, now, days=REVIEW_ORDER_WAIT_DAYS):
+    """True once a queue row has waited `days` for its order since first queued."""
+    return bool(first_seen) and now - first_seen >= timedelta(days=days)
+
+
+def new_coupon_code(choice=None):
+    """"WK" + 8 chars of COUPON_CODE_ALPHABET. `choice` injectable for tests; secrets by
+    default so a code cannot be guessed from earlier ones."""
+    pick = choice or secrets.choice
+    return COUPON_CODE_PREFIX + "".join(pick(COUPON_CODE_ALPHABET)
+                                        for _i in range(COUPON_CODE_LENGTH))
+
+
+def coupon_dates(today, review_date, days):
+    """(start_date, expiry_date). Starts today (Riyadh): whether Salla takes a start in
+    the past is unverified and a late run (backup poll, retries) must not risk a 422.
+    Expires `days` after the review date, and never before tomorrow."""
+    days = max(int(days or 0), 1)
+    expiry = (review_date or today) + timedelta(days=days)
+    if expiry <= today:
+        expiry = today + timedelta(days=1)
+    return today, expiry
+
+
+def coupon_payload(code, percent, start, expiry):
+    """Body of POST /coupons exactly as verified on the demo store (coupon 1274737822).
+    No include_customer_ids (silently ignored) and no maximum_amount (not required)."""
+    amount = float(percent or 0)
+    return {
+        "code": code,
+        "type": "percentage",
+        "amount": int(amount) if amount == int(amount) else round(amount, 2),
+        "free_shipping": False,
+        "exclude_sale_products": False,
+        "start_date": start.isoformat(),
+        "expiry_date": expiry.isoformat(),
+        "usage_limit": 1,
+        "usage_limit_per_user": 1,
+    }
+
+
+def coupon_result(response):
+    """{id, code, expiry} of a POST /coupons answer; id "" when Salla did not say."""
+    data = response.get("data") if isinstance(response, dict) else None
+    if not isinstance(data, dict):
+        return {"id": "", "code": "", "expiry": None}
+    return {"id": clean_id(data.get("id")), "code": text(data.get("code")),
+            "expiry": plain_date(data.get("expiry_date"))}
+
+
+def coupon_amount(response):
+    """The percentage Salla stored on a coupon (POST answer or listing item, bare or
+    under "data"), None if unreadable: the e-mail shows what the coupon really gives."""
+    data = response.get("data") if isinstance(response, dict) \
+        and isinstance(response.get("data"), dict) else response
+    if not isinstance(data, dict):
+        return None
+    amount = money(data.get("amount"))
+    return amount if amount is not None and 0 < amount <= 100 else None
+
+
+def find_coupon(response, code):
+    """The coupon of GET /coupons?keyword=<code> whose code is exactly `code` (case
+    insensitive), as coupon_result() gives it, or None. keyword is a search: other
+    coupons may come back, only the exact code is ours."""
+    items = response.get("data") if isinstance(response, dict) else response
+    if isinstance(items, dict):
+        items = [items]
+    if not isinstance(items, list) or not code:
+        return None
+    for item in items:
+        if isinstance(item, dict) and text(item.get("code")).upper() == code.upper() \
+                and clean_id(item.get("id")):
+            return coupon_result({"data": item})
+    return None
+
+
+def review_reward_window(created_at, rewards_from):
+    """(ok, reason): a review is rewarded only if written at or after the backend's
+    "Rewards From" (both naive UTC). Empty Rewards From = nothing is rewarded; an
+    unreadable review date is not rewarded either (the backup poll reaches 3 days back:
+    switching the feature on must never reward older reviews)."""
+    if not rewards_from:
+        return False, "Rewards From not set"
+    if not created_at:
+        return False, "review date unreadable"
+    if created_at < rewards_from:
+        return False, "before rewards start"
+    return True, ""
+
+
+def review_config_problems(active, percent, days, shop_url, rewards_from):
+    """Why a backend's review reward settings cannot be saved, [] if fine. Percent and
+    days are bounded always (the defaults are valid); the store URL (the e-mail's
+    buttons) and Rewards From are required once the feature is on."""
+    problems = []
+    try:
+        pct = float(percent)
+    except (TypeError, ValueError):
+        pct = None
+    if pct is None or not math.isfinite(pct) or not 0 < pct <= 100:
+        problems.append("Coupon % must be more than 0 and at most 100.")
+    if _as_int(days) is None or _as_int(days) < 1:
+        problems.append("Coupon Valid (days) must be at least 1.")
+    if active:
+        url = text(shop_url)
+        if not url.lower().startswith(("https://", "http://")) or len(url) < 12:
+            problems.append("Store URL is required (an http(s) link) while Review Rewards "
+                            "is on: the coupon e-mail's buttons open it.")
+        if not rewards_from:
+            problems.append("Rewards From is required while Review Rewards is on: only "
+                            "reviews written from then on earn a coupon.")
+    return problems
+
+
+def coupon_days(start, expiry):
+    """Days between the coupon's start and its expiry, as the customer sees it; None if
+    either is missing or the span is not positive."""
+    if not isinstance(start, date) or not isinstance(expiry, date):
+        return None
+    days = (expiry - start).days
+    return days if days > 0 else None
+
+
+def is_coupon_code_conflict(http_status, message):
+    """True for a 422 whose error names the `code` field (taken / invalid). Salla lists
+    the bad fields of a 422 under error.fields: {"code": ["..."]}. `message` is the
+    SallaApiError text, which ends with Salla's body."""
+    try:
+        if int(http_status) != 422:
+            return False
+    except (TypeError, ValueError):
+        return False
+    body = text(message)
+    start = body.find("{")
+    if start >= 0:
+        try:
+            parsed = json.loads(body[start:])
+        except ValueError:
+            parsed = None
+        if isinstance(parsed, dict):
+            fields = _first(parsed, "error.fields", "fields", "errors")
+            if isinstance(fields, dict):
+                return "code" in fields
+    return bool(re.search(r"""["']code["']\s*:\s*\[""", body))
+
+
+def first_name(name):
+    """First name for a greeting: "Abdul Rahman Ali" -> "Abdul Rahman",
+    "عبد الله محمد" -> "عبد الله", "" for no name."""
+    words = text(name).split()
+    if not words:
+        return ""
+    if len(words) > 1 and words[0].lower() in _NAME_PREFIXES:
+        return " ".join(words[:2])
+    return words[0]
+
+
+def arabic_digits(value):
+    """Western digits -> Eastern Arabic (٠-٩), for the Arabic block of the e-mail."""
+    return text(value).translate(_ARABIC_DIGITS)
+
+
+def fmt_number(value):
+    """10.0 -> "10", 12.5 -> "12.5", "" for junk."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return ""
+    if not math.isfinite(number):
+        return ""
+    return "%d" % number if number == int(number) else ("%.2f" % number).rstrip("0")
+
+
+def fmt_date(value, arabic=False):
+    """date -> "DD/MM/YYYY" (Eastern Arabic digits when `arabic`), "" if none."""
+    if not isinstance(value, date):
+        return ""
+    out = value.strftime("%d/%m/%Y")
+    return arabic_digits(out) if arabic else out
+
+
+def wa_index(placeholder):
+    """2 for "{{2}}", None otherwise."""
+    found = _WA_INDEX_RE.fullmatch(text(placeholder))
+    return int(found.group(1)) if found else None
+
+
+def wa_free_texts(placeholders, values):
+    """Values for a WhatsApp template's BODY free-text variables, positionally.
+
+    Odoo's composer maps free_text_1..n over the body free-text variables sorted by
+    their {{n}} index (whatsapp_composer._compute_free_text), so free_text_1 is the
+    LOWEST index, not necessarily {{1}}. `placeholders`: names of those variables
+    ("{{1}}"); `values`: {index: text}. -> (texts, missing indexes). A variable Odoo
+    cannot fill would go out with its demo value: the caller skips the message."""
+    indexes = sorted(i for i in (wa_index(p) for p in placeholders) if i is not None)
+    texts, missing = [], []
+    for index in indexes:
+        value = text(values.get(index))
+        if value:
+            texts.append(value)
+        else:
+            missing.append(index)
+    return texts, missing
+
+
+def review_page_is_old(items, since):
+    """True when every review of a listing page with a readable date is older than
+    `since` (naive UTC): the backup poll stops there (start_date is unverified, Salla
+    may ignore it). A page without readable dates never stops it (the page cap does)."""
+    dates = [salla_date(i.get("created_at")) for i in items if isinstance(i, dict)]
+    dates = [d for d in dates if d]
+    return bool(dates) and all(d < since for d in dates)

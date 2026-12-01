@@ -18,12 +18,19 @@
                         <button name="action_refresh_token" type="object" string="Refresh Token Now"
                                 groups="base.group_system"
                                 confirm="Refresh the Salla token now? Only needed if the daily cron is failing."/>
+                        <!-- Only wakes the cron: it is the only path that creates coupons. -->
+                        <button name="action_run_review_rewards" type="object"
+                                string="Run Review Rewards Now" groups="base.group_system"/>
                     </header>
                     <sheet>
                         <div class="oe_button_box" name="button_box">
                             <button name="action_view_order_queue" type="object" class="oe_stat_button"
                                     icon="fa-list">
                                 <field name="order_queue_count" widget="statinfo" string="Queued Orders"/>
+                            </button>
+                            <button name="action_view_review_queue" type="object" class="oe_stat_button"
+                                    icon="fa-star" groups="sales_team.group_sale_manager">
+                                <field name="review_queue_count" widget="statinfo" string="Review Queue"/>
                             </button>
                         </div>
                         <widget name="web_ribbon" title="Archived" bg_color="bg-danger" invisible="active"/>
@@ -120,6 +127,36 @@
                                 <field name="payment_method_overrides" placeholder="stc_pay = salla_payments"/>
                             </group>
                         </group>
+                        <notebook>
+                            <!-- Review rewards: one coupon per order for a star review.
+                                 Admin only, like the fields (groups= in Python). The
+                                 invitation is Marketing Automation, not configured here. -->
+                            <page string="Review Rewards" name="review_rewards" groups="base.group_system">
+                                <group>
+                                    <group string="Coupon">
+                                        <field name="review_reward_active"/>
+                                        <field name="review_coupon_percent"/>
+                                        <field name="review_coupon_days"/>
+                                        <field name="review_rewards_from"/>
+                                        <field name="review_shop_url" widget="url" placeholder="https://…"/>
+                                    </group>
+                                    <group string="Messages">
+                                        <field name="review_coupon_mail_template_id"
+                                               placeholder="Salla Review: coupon code"/>
+                                        <field name="review_coupon_wa_template_id"/>
+                                        <field name="review_alert_user_ids" widget="many2many_tags"
+                                               placeholder="Empty = Notify on New Order"/>
+                                    </group>
+                                </group>
+                                <!-- The backup poll looks 3 days back; this queues every review
+                                     since Rewards From. Only records the request: the cron pages
+                                     the API under its lock. -->
+                                <button name="action_queue_past_reviews" type="object"
+                                        string="Queue Past Reviews" class="btn-secondary"
+                                        invisible="not review_reward_active or not review_rewards_from"
+                                        confirm="Queue every Salla review since Rewards From? Reviews already queued or rewarded are skipped; eligible ones get their coupon on the next runs."/>
+                            </page>
+                        </notebook>
                     </sheet>
                 </form>
             </field>

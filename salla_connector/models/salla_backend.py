@@ -267,6 +267,45 @@ class SallaBackend(models.Model):
              "(missing SKU, error, recent payment_pending). Editable: it is the recovery "
              "lever when orders fall behind the window.")
     order_queue_count = fields.Integer(compute="_compute_order_queue_count")
+    # --- Review rewards (salla_review.py): admin-only IN PYTHON, like the secrets: the
+    # switch decides who gets a discount, the URL and templates reach every customer.
+    review_reward_active = fields.Boolean(
+        string="Review Rewards", default=False, groups=SECRET_GROUP,
+        help="On: a star review of a Salla order earns the customer ONE coupon per "
+             "order, created in Salla and sent by e-mail and WhatsApp from Odoo. The "
+             "review invitation is not sent from here (Marketing Automation).")
+    review_coupon_percent = fields.Float(string="Coupon %", default=10.0,
+                                         groups=SECRET_GROUP)
+    review_coupon_days = fields.Integer(
+        string="Coupon Valid (days)", default=60, groups=SECRET_GROUP,
+        help="Counted from the review date. Single use.")
+    review_rewards_from = fields.Datetime(
+        string="Rewards From", copy=False, groups=SECRET_GROUP,
+        help="Only reviews written from this moment earn a coupon (like Invoice "
+             "Orders Confirmed From): the backup poll reaches 3 days back, so switching "
+             "the feature on must not reward older reviews. Required while Review "
+             "Rewards is on; empty = nothing is rewarded. Shown and typed in your own "
+             "timezone (stored as UTC).")
+    review_shop_url = fields.Char(
+        string="Store URL", groups=SECRET_GROUP,
+        help="Store home page, for the \"Shop now\" button of the coupon e-mail.")
+    review_coupon_mail_template_id = fields.Many2one(
+        "mail.template", string="Coupon E-mail", groups=SECRET_GROUP,
+        domain=[("model", "=", "sale.order")],
+        help="Empty = the module's \"Salla Review: coupon code\" template.")
+    review_coupon_wa_template_id = fields.Many2one(
+        "whatsapp.template", string="Coupon WhatsApp", groups=SECRET_GROUP,
+        domain=[("model", "=", "sale.order")],
+        help="Approved template on Sale Order, body variables {{1}} first name and {{2}} "
+             "coupon code (free text). Empty = no WhatsApp (noted on the order).")
+    review_alert_user_ids = fields.Many2many(
+        "res.users", "salla_backend_review_alert_user_rel", "backend_id", "user_id",
+        string="Review Alerts", groups=SECRET_GROUP, domain=[("share", "=", False)],
+        help="Pinged when a review reward needs a human: Salla refused the coupon, an "
+             "order was never confirmed in time, reviews gave up without an order. Empty "
+             "= the Notify on New Order users. Kept apart so the new-order notifications "
+             "do not change.")
+    review_queue_count = fields.Integer(compute="_compute_review_queue_count")
 
     def _compute_order_queue_count(self):
         Queue = self.env["salla.order.queue"]
@@ -700,7 +739,8 @@ class SallaBackend(models.Model):
         """Handle one verified webhook. Returns a short status for the HTTP answer.
         App lifecycle (authorize / revoke) is handled here; order events are queued for
         the import cron (no API call here), or ignored on a catalog-only backend
-        (Import Orders off); any other event is ignored."""
+        (Import Orders off); review.added is queued for the review rewards cron when
+        Review Rewards is on; any other event is ignored."""
         self.ensure_one()
         event = mapping.event_name(payload)
         if event == mapping.AUTHORIZE_EVENT:
@@ -750,7 +790,41 @@ class SallaBackend(models.Model):
             # keys): the API detail the import reads has none since 2026-09-01.
             self._enqueue_order(order_id, event, ship_to=mapping.webhook_ship_to(payload))
             return "queued"
+        if event == mapping.REVIEW_EVENT:
+            # Structure only, no values: this body shape was never seen. The controller
+            # also logs it masked when an admin turned log_payloads on.
+            _logger.info("Salla backend %s: %s, payload keys: %s", self.name, event,
+                         mapping.payload_keys(payload))
+            if not self.sudo().review_reward_active:
+                return "ignored:review_reward_off"
+            review_id = mapping.review_id_from_webhook(payload)
+            if not review_id:
+                _logger.warning("Salla backend %s: %s without a readable review id",
+                                self.name, event)
+                return "ignored:no-review-id"
+            self._enqueue_review(review_id, event,
+                                 order_id=mapping.review_webhook_order_hint(payload))
+            return "queued:review"
         return "ignored:%s" % (event or "?")
+
+    def _enqueue_review(self, review_id, event, order_id="", trigger=True):
+        """Queue a Salla review id for the review rewards cron and wake it up. Same rules
+        as _enqueue_order: a plain INSERT, no API call, no write on salla_backend, and it
+        never conflicts with or waits on the cron working on the same review. No PII on
+        the row (ids only). trigger=False: the caller is the cron itself, which processes
+        the queue right after (one trigger row per review would pile up otherwise)."""
+        self.ensure_one()
+        self.env.cr.execute("""
+            INSERT INTO salla_review_queue
+                (backend_id, review_id, salla_order_id, event, state, attempts,
+                 create_uid, write_uid, create_date, write_date)
+            VALUES (%s, %s, %s, %s, 'pending', 0, %s, %s,
+                    now() at time zone 'UTC', now() at time zone 'UTC')
+        """, (self.id, review_id, order_id or None, event or "manual",
+              self.env.uid, self.env.uid))
+        if trigger:
+            self.env.ref("salla_connector.ir_cron_salla_review_rewards").sudo()._trigger()
+        return True
 
     def _enqueue_order(self, order_id, event, ship_to=None):
         """Queue a Salla order id for the import cron and wake it up. No API call and no

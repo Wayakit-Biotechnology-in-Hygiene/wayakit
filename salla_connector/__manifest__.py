@@ -5,9 +5,10 @@
                "(webhook queue + reconcile cron), \"shipped\" pushed back to Salla and "
                "Salla cancellations applied, ZATCA invoices/credit notes created, paid and "
                "uploaded to Salla, bulk product upload from a master sheet + images ZIP "
-               "(hidden, upsert by SKU, dry-run first).",
+               "(hidden, upsert by SKU, dry-run first), one coupon per order for a "
+               "star review (created in Salla, e-mail + WhatsApp from Odoo).",
     "category": "Sales",
-    "version": "17.0.5.1.2",
+    "version": "17.0.5.2.0",
     "author": "Wayakit",
     "website": "https://wayakit.com",
     "license": "LGPL-3",
@@ -18,7 +19,10 @@
     # 2.1.2, can still be set) and the website fields on imported orders.
     # account_edi (F5): edi_state = ZATCA acceptance, required before an upload to Salla
     # (installed in prod through l10n_sa_edi).
-    "depends": ["sale_management", "sale_stock", "website_sale", "account_edi"],
+    # whatsapp (Enterprise, installed in prod): review rewards send the coupon through
+    # the backend's WhatsApp template (whatsapp.composer).
+    "depends": ["sale_management", "sale_stock", "website_sale", "account_edi",
+                "whatsapp"],
     "external_dependencies": {"python": ["requests"]},
     "data": [
         "security/ir.model.access.csv",
@@ -29,6 +33,8 @@
         "views/salla_order_queue_views.xml",
         "views/sale_order_views.xml",
         "views/account_move_views.xml",
+        "views/salla_review_queue_views.xml",
+        "data/salla_review_data.xml",
         "data/salla_cron.xml",
         "data/salla_server_actions.xml",
     ],

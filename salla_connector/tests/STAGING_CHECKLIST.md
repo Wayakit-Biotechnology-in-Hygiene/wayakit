@@ -1,4 +1,4 @@
-# salla_connector: staging checklist (odoo.sh `mainTest` build): F1 (A-I), F2a (J-N), F2b (O), F2a post-meeting (P), F3 (Q), F5 (R), F8 (S), option images spike (T)
+# salla_connector: staging checklist (odoo.sh `mainTest` build): F1 (A-I), F2a (J-N), F2b (O), F2a post-meeting (P), F3 (Q), F5 (R), F8 (S), option images spike (T), photo per size (U), delivery contact phone/email (V), review rewards (W)
 
 Manual run by a human on the odoo.sh staging build. There is no local Odoo.
 Run the standalone suite first: `python3 salla_connector/tests/test_mapping.py` must end in `all passed`.
@@ -1412,3 +1412,496 @@ Print ids and True/False only, never the numbers or emails themselves.
 208. **Backfill server action.** Pick one Salla order in staging whose delivery child has no phone (or empty the phone/email of the child of 206 by hand). As admin: Sales > Orders (list) > select any order > **Action > "Salla: Fill Delivery Contacts Phone/Email (all Salla orders)"**. Expected: sticky notification "Updated: N ..." with N >= 1; the child now has the customer's phone in E.164 and the email; the build log has one line `Salla delivery contacts backfill: ...` with counts only. **Run it again:** "Updated: 0". It works whatever company is selected in the switcher (it runs as superuser). Access: Settings > Technical > Server Actions > that action > **Groups** = Settings (Administration) only; do not create a user to test it.
 208a. **Guest order.** Dashboard order without a customer account if the demo allows it (no customer id, phone or email) with paid shipping and a receiver phone. Expected: the order goes to "Salla Guest Customer"; its delivery child has the receiver's phone in E.164; the guest contact itself still has **empty** `phone`, `mobile` and `email`. A second guest order to the same street + city with a **different** receiver phone gets a **new** child (never the first receiver's number). If the demo cannot create a guest order, skip and write so.
 209. **Record.** Ticket: order names, the True/False lines of 205-208a, the notification texts of 208, and the `ship_to` key names seen in 205. No phone numbers, emails or addresses.
+
+
+## W. Review rewards: one coupon per order for a star review (17.0.5.2.0)
+
+**DEMO STORE ONLY (`461067869`).** Staging backend id **1** ("Salla KSA") is bound to the demo
+store since 2026-11-30. A star review of a Salla order earns ONE coupon per order: Odoo creates it
+in Salla (`POST /coupons`: 10 %, single use, valid until review date + 60 days) and sends the coupon
+e-mail (Arabic on top, English below) and, if a template is set, the coupon WhatsApp. Webhook
+`review.added` only queues (Sales > Configuration > **Salla Review Queue**); the cron
+"Salla: Review Rewards" does the rest, plus a backup poll of the last 3 days. Only reviews written
+at or after the backend's **Rewards From** earn a coupon. The review invitation is NOT part of this
+(Marketing Automation, by hand). A review whose order stays a quotation, or is never imported, gives up
+after 7 days (Failed): with an order, an alert note on it pings the **Review Alerts** users; with no order,
+a WARNING and one OdooBot chat message per run to the Review Alerts users.
+
+**Who is alerted (since this round):** every review-reward alert (refused coupon 219, 7-day "not
+confirmed" note 213a, OdooBot give-up digest 218a) goes to the backend's **Review Alerts** users
+(admin-only field on the Review Rewards page); only when Review Alerts is **empty** does it fall back to
+**Notify on New Order**. New-order notifications (the "New Salla order ..." note, the total-mismatch
+alert) still go to Notify on New Order only. To tell them apart, this section runs with the two lists
+**disjoint** (210b, 211): Review Alerts = you, Notify on New Order = other existing users.
+**Queue Past Reviews** (button on the Review Rewards page) asks the next run to list every rating since
+Rewards From (all pages) and queue the never-seen ones with event `backfill` (218b); the backup poll
+only looks 3 days back. **Re-open (since this round):** a review whose rows were all closed Done only
+because of the Rewards From window ("not rewarded: before rewards start" / "not rewarded: Rewards From
+not set", plus any "already processed" redeliveries) and that rewarded no order is re-opened by the
+backfill or the backup poll once Rewards From moves earlier and the review falls inside it (218c-218e):
+its Done rows are **replaced by ONE fresh Pending row** (new row id, attempts 0, Result empty, event
+`backfill` or `poll` = who re-opened it; a fresh creation date restarts the 7-day wait and the 30-day
+clean-up).
+A row closed for any other reason (order cancelled, already has its coupon, not eligible) is never
+re-opened. Log lines: `review backfill since ... queued N new + R re-opened of M eligible review(s)` and
+`review poll queued N new + R re-opened review(s)` (the poll line only when N or R is not 0).
+
+Ground rules for this section:
+- **Reviews are left only from the customer account:** demo storefront > My orders >
+  **"بانتظار تقييمك"** > **"أضف تقييمك"** (the tab shows orders that are **Shipped** or later). Never
+  from the product page box "Share your comment or question": that creates a **question**
+  (`type: ask`), which earns nothing (step 217 only).
+- **Orders are created from the Salla dashboard**, not the storefront (the demo checkout does not
+  load while the demo is in maintenance mode): Orders > **New order**, customer **Maria Fernanda
+  Morales Aguilar**, product **Air freshener dispenser `FP-ACC-00004`**, **"No shipping required"**,
+  payment **fully paid / external payment**. Such orders show **0 % tax**, so the connector's VAT
+  rule imports them as **quotations** with "Salla Total Mismatch" and an alert to the notify users.
+  That is expected here: each step says whether to **confirm the order by hand in Odoo** (Confirm
+  button) or to use it as the "still a quotation" case.
+- **Salla ids:** the dashboard shows the order **reference** (e.g. 303221009); the review and Odoo
+  use the **internal** Salla order id (`salla_order_id`, e.g. 810536372). `w_ref()` below maps one
+  to the other.
+- Staging mails go to the build's **Mails** tab (mailcatcher). WhatsApp is neutralized on staging:
+  a WhatsApp "failed" there is expected.
+- Print ids, states and True/False only; never paste customer names, phones or e-mails in the
+  ticket. Coupon codes of the demo store may go in the ticket.
+- Never create Odoo users for this section.
+
+**Orders needed (create them in 211b, before the reviews):**
+
+| Order | Lines (dashboard) | Odoo state before its review | Used in |
+|---|---|---|---|
+| R0 | existing: review **342879629** on Salla order **189352102** (ref 295017475), 2026-11-30 | whatever it is in staging (may not exist) | 218 |
+| A | `FP-ACC-00004` x 2 **and** a second product whose SKU exists in Odoo (e.g. `FP-ACC-00003`) x 2 | quotation (left as is until 213a) | 212-216a, 220a |
+| B | `FP-ACC-00004` x 3 | confirmed by hand | 219 |
+| C | `FP-ACC-00004` x 2 | confirmed by hand | 220, 220b |
+| D | `FP-ACC-00004` x 2 | confirmed by hand | 221 (or 222a if no WhatsApp template) |
+| E | `FP-ACC-00004` x 2, customer switched in Odoo to a contact **without e-mail** | confirmed by hand after the switch | 222 |
+| F | `FP-ACC-00004` x 2 (created in 218c, not 211b) | confirmed by hand | 218c (re-open by backfill -> coupon) |
+| G | `FP-ACC-00004` x 2 (created in 218c) | confirmed by hand, then **cancelled** in Odoo | 218d (re-open -> "order cancelled", never again) |
+| H | `FP-ACC-00004` x 2 (created in 218c) | confirmed by hand | 218e (re-open by the backup poll -> coupon) |
+
+A SKU that does not exist in Odoo holds the order in the import queue: pick another product.
+
+Odoo shell helpers (odoo.sh web shell > `odoo-bin shell`; paste once per shell). They print ids,
+states, codes and booleans, never customer data:
+```python
+from datetime import timedelta
+from odoo import fields
+from odoo.addons.salla_connector.models import mapping
+BID = 1
+b = env["salla.backend"].browse(BID)
+assert b.store_id == "461067869", "STOP W: backend 1 is not bound to the demo store"
+SO, Q = env["sale.order"], env["salla.review.queue"]
+
+def w_ref(ref):      # dashboard reference -> (odoo id, name, internal salla id, state, mismatch)
+    return [(o.id, o.name, o.salla_order_id, o.state, o.salla_total_mismatch)
+            for o in SO.search([("salla_reference", "=", str(ref)), ("salla_backend_id", "=", BID)])]
+
+def w_order(salla_id):   # the order's review fields (internal salla id)
+    o = SO.search([("salla_order_id", "=", str(salla_id)), ("salla_backend_id", "=", BID)])
+    if not o:
+        return "not in Odoo"
+    return dict(id=o.id, name=o.name, state=o.state, salla_status=o.salla_status,
+                has_email=bool(o.partner_id.email), review=o.salla_review_id,
+                coupon=o.salla_review_coupon_state, code=o.salla_review_coupon_code,
+                salla_coupon_id=o.salla_review_coupon_salla_id, pct=o.salla_review_coupon_percent,
+                expiry=str(o.salla_review_coupon_expiry or ""),
+                attempted=o.salla_review_coupon_attempted,
+                stored=str(o.salla_review_coupon_created_at or ""),
+                sent=str(o.salla_review_coupon_sent_at or ""))
+
+def w_reviews():     # GET /reviews?type=rating, first page: ids only (parse_review drops PII)
+    res = b._request("GET", "/reviews", params={"type": "rating", "per_page": 60})
+    for item in (res.get("data") or []) if isinstance(res, dict) else []:
+        r = mapping.parse_review(item)
+        if r:
+            print(r["id"], r["type"], r["rating"], "order", r["order_id"], r["created_at"], "UTC")
+
+def w_review(review_id):  # one review, ids only
+    print(mapping.parse_review(b._request("GET", "/reviews/%s" % review_id)))
+
+def w_queue(review_id=None):  # every row (done ones too) of a review, oldest first
+    dom = [("backend_id", "=", BID)] + ([("review_id", "=", str(review_id))] if review_id else [])
+    for q in Q.search(dom, order="id"):
+        print(q.id, q.review_id, q.salla_order_id, q.sale_order_id.name, q.event, q.state,
+              q.attempts, q.last_try, q.last_error)
+
+def w_coupons(keyword):  # coupons Salla returns for a keyword: no customer fields
+    res = b._request("GET", "/coupons", params={"keyword": keyword})
+    items = res.get("data") if isinstance(res, dict) else res
+    items = items if isinstance(items, list) else [items] if isinstance(items, dict) else []
+    for c in items:
+        print(c.get("id"), c.get("code"), c.get("type"), c.get("amount"), c.get("status"),
+              c.get("usage_limit"), c.get("usage_limit_per_user"), c.get("start_date"),
+              c.get("expiry_date"))
+    print(len(items), "coupon(s)")
+
+def w_due(review_id):    # make a waiting row due now (a row is retried only 25 min after its last try)
+    Q.search([("backend_id", "=", BID), ("review_id", "=", str(review_id)),
+              ("state", "=", "pending")]).write({"last_try": False})
+    env.cr.commit()
+
+def w_age(review_id, days=8):   # make a review's queue rows look `days` older (staging only: the 7-day give-up)
+    env.cr.execute("UPDATE salla_review_queue SET create_date = create_date - %s * interval '1 day' "
+                   "WHERE backend_id = %s AND review_id = %s", (days, BID, str(review_id)))
+    env.invalidate_all(); env.cr.commit()
+
+def w_run():  # one run of the cron in this shell (same code as Run Manually); commits
+    env["salla.backend"].sudo()._cron_salla_review_rewards()
+    env.cr.commit()
+
+from odoo.tools import html2plaintext
+U = env["res.users"].with_context(active_test=False)
+def w_uids(partners):   # partners -> user ids (ids only, never names)
+    return set(U.search([("partner_id", "in", partners.ids)]).ids)
+
+def w_pinged(order_id, last=6):   # who the last chatter messages of an order notified (user ids only)
+    ra, nn = set(b.review_alert_user_ids.ids), set(b.notify_user_ids.ids)
+    print("Review Alerts", sorted(ra), "| Notify on New Order", sorted(nn))
+    for m in env["mail.message"].search([("model", "=", "sale.order"), ("res_id", "=", order_id)],
+                                        order="id desc", limit=last):
+        txt = html2plaintext(m.body or "").replace("\n", " ")
+        txt = txt[:40] if txt.startswith(("Salla", "New Salla order")) else "(other message)"
+        uids = w_uids(m.notification_ids.res_partner_id)
+        print(m.id, txt, "| pinged", sorted(uids), "| Review Alerts hit", bool(uids & ra),
+              "| Notify-only hit", bool(uids & (nn - ra)))
+
+def w_digests(since):   # OdooBot chat messages about review give-ups since `since` (UTC "YYYY-MM-DD HH:MM:SS")
+    bot = env.ref("base.partner_root")
+    for m in env["mail.message"].search([("model", "=", "discuss.channel"), ("author_id", "=", bot.id),
+                                         ("body", "ilike", "Salla review reward ("),
+                                         ("create_date", ">=", since)], order="id"):
+        members = env["discuss.channel"].browse(m.res_id).channel_member_ids.partner_id - bot
+        print(m.id, m.create_date, "to users", sorted(w_uids(members)))
+
+P = env["ir.config_parameter"].sudo()
+KEY = "salla_connector.review_backfill_requested.%s" % BID
+def w_param():   # the pending "Queue Past Reviews" request (None/False = none). Fresh read:
+    env.cr.rollback(); env.registry.clear_cache(); env.invalidate_all()   # call it only after a commit
+    print(KEY, "=", P.get_param(KEY))
+
+def w_unseen():   # what a backfill would queue now: ratings since Rewards From with no queue row and no rewarded order
+    cands, complete = b._review_collect(b.review_rewards_from, 200)   # GET only, writes nothing
+    seen = set(Q.search([("backend_id", "=", BID), ("review_id", "in", list(cands))]).mapped("review_id")) \
+        | set(SO.search([("salla_review_id", "in", list(cands))]).mapped("salla_review_id"))
+    print("eligible", len(cands), sorted(cands), "| unseen", sorted(set(cands) - seen), "| complete", complete)
+
+CRON = env.ref("salla_connector.ir_cron_salla_review_rewards")
+def w_triggers():   # pending wake-ups of the review rewards cron
+    return env["ir.cron.trigger"].search_count([("cron_id", "=", CRON.id)])
+
+def w_local(dt, uid):   # a UTC datetime as user `uid` sees it (his Preferences timezone; none = UTC)
+    u = env["res.users"].browse(uid)
+    print(u.tz or "no timezone (UTC)", fields.Datetime.context_timestamp(
+        b.with_context(tz=u.tz), fields.Datetime.to_datetime(dt)).strftime("%Y-%m-%d %H:%M"))
+
+def w_rf_future():   # Rewards From = tomorrow: a review written now is "before rewards start" (218c-218e)
+    b.write({"review_rewards_from": fields.Datetime.now() + timedelta(days=1)}); env.cr.commit()
+    b.invalidate_recordset(); print("Rewards From (UTC)", b.review_rewards_from)
+```
+Everywhere below, "**run**" means: backend > **Run Review Rewards Now** and wait 1-2 minutes, or
+`w_run()` in the shell. A row that already ran and is waiting (Pending) is picked up again only
+after 25 minutes: call `w_due("<REVIEW_ID>")` first.
+
+**Shell cache trap (Queue Past Reviews only):** the shell process caches `ir.config_parameter`. After a
+click on **Queue Past Reviews** in the browser, a bare `w_run()` in an old shell can miss the request.
+Either wait for the run the click triggers (1-2 minutes, the normal path) or call `w_param()` first
+(it clears the cache) and then `w_run()`.
+
+### W.1 Build, webhook URL, configuration
+
+210. **Build.** Build green; `salla_connector` upgrades to **17.0.5.2.0** (Apps > Salla Connector > Upgrade if the build did not do it); no error or warning about the module in the build log. It now depends on `whatsapp` (installed in prod and staging). `python3 salla_connector/tests/test_mapping.py` ended `all passed` before the push. Backend id 1: Store ID `461067869`, **Test Connection** green, Granted Scopes include `marketing.read_write` and `reviews.read`. If the backend lost its Store ID or tokens (the staging DB normally persists across pushes): **STOP W**, reinstall the app on the demo first (210a, last bullet).
+210a. **Webhook URL of the new build.** The build URL changes on every push (`...-maintest-<build number>.dev.odoo.com`).
+    - Partners Portal > the app > webhook settings: **Webhook URL** = `https://<this build host>/sl/webhook`; event **Review Added** ticked (with the order events). **Save. NEVER click "Publish updates"**: it would publish the staging URL to the real store.
+    - Terminal (header helpers, `WEBHOOK_URL` = the new URL): `post '{}'` -> `HTTP 401` (the route answers on this build; unsigned = refused). Any other code or an HTML page: wrong URL, fix it before going on.
+    - If no webhook reaches the build later (212 shows no `Salla webhook review.added` line within 5 minutes): Partners Portal > the app > **App Testing** > demo store card > ⋮ > **Install App**, then Test Connection green again. Still never "Publish updates".
+210b. **Safety settings for this section (write down the old values, 224a restores them).** Backend id 1:
+    - **Invoice Confirmed Orders** **off** (the orders of this section are confirmed by hand; with it on, F5 would invoice them).
+    - **Log Full Webhook Payloads** **on** (212 needs the first real `review.added` body, masked).
+    - **Notify on New Order** and **Review Alerts** (new field, Review Rewards page; empty right after the upgrade): write down both as user ids (`print(sorted(b.notify_user_ids.ids), sorted(b.review_alert_user_ids.ids))`). Then make Notify on New Order **not** contain the user you are logged in as and contain **at least one other existing internal user** (remove yourself; if nobody is left, add an existing internal user, e.g. Ghanimah's if she exists in staging). **Never create a user.** Your own user goes in Review Alerts in 211. Write down your user id (`<UID_ME>`).
+211. **Review Rewards page and its constraints (admin).** Backend > page **Review Rewards** (only visible to administrators). Each bad value below must be refused on **Save** with the message shown; discard after each.
+    - Review Rewards **off**, Coupon % **0** -> "Coupon % must be more than 0 and at most 100." Same for **150** and **-5**. **100** saves (then put 10 back).
+    - Coupon Valid (days) **0** -> "Coupon Valid (days) must be at least 1."
+    - Review Rewards **on** with Store URL empty and Rewards From empty -> one error with both lines "Store URL is required (an http(s) link) while Review Rewards is on: ..." and "Rewards From is required while Review Rewards is on: ...". With Rewards From filled, Store URL `demostore.salla.sa` (no `https://`) -> only the Store URL line.
+    - **Final values (Save):** Review Rewards **off**, Coupon % **10**, Coupon Valid (days) **60**, **Rewards From = now** (hover the field: its help ends "Shown and typed in your own timezone (stored as UTC)." Type your local time; the shell below prints it in UTC), Store URL = the demo store home page (open it once to check it loads), Coupon E-mail empty (= "Salla Review: coupon code"), Coupon WhatsApp empty, **Review Alerts = only the user you are logged in as** (existing users only; the field's placeholder reads "Empty = Notify on New Order"; its dropdown offers internal users only). Write down Rewards From as the shell prints it in UTC: `b.invalidate_recordset(); print(b.review_rewards_from)` (`<RF_211>`, used again in 218, 218b, 218c-218e and 224a). Also write down the local time you typed: 218c types it again.
+    - Shell: `b.invalidate_recordset(); print(sorted(b.review_alert_user_ids.ids), sorted(b.notify_user_ids.ids), sorted(b._review_alert_users().ids))` -> `[<UID_ME>]`, a list **without** `<UID_ME>`, `[<UID_ME>]`. The two lists overlap: fix 210b before going on (219a depends on it).
+    - **Production (go-live, not here):** Review Alerts = Luisa, Ghanimah and Dalal.
+    - Any bad value that saves: **STOP W**, developer.
+211a. **Pieces installed.** Settings > Technical > Scheduled Actions > **"Salla: Review Rewards"**: active, every 30 minutes, user OdooBot. Sales > Configuration > **Salla Review Queue** opens (filter "To Do"). Backend form: header button **Run Review Rewards Now**, smart button **Review Queue**; page Review Rewards: field **Review Alerts** (group Messages) and, below the groups, button **Queue Past Reviews** (visible now only if Review Rewards is on and Rewards From is set: with the 211 final values it is **hidden**). Settings > Technical > Email Templates > **"Salla Review: coupon code"** exists (model Sales Order). Paste the shell helpers: the `assert` passes.
+211b. **Create orders A-E** in the Salla dashboard as described above the table (A with 2 products, every line quantity 2 or 3). For each one, wait for the import (~1 minute, Sales > Quotations) and run `w_ref("<reference>")`. Expected: one Odoo order per reference, state `draft`, mismatch `True` (0 % tax). Write down for each: reference, internal Salla id, Odoo name. Then:
+    - In Odoo, **confirm B, C and D by hand** (Confirm). Leave **A** as a quotation.
+    - **E:** in Odoo, Contacts > New: a company-less contact named `W TEST no email`, **no e-mail, no phone** (a contact, not a user). Open quotation E, set **Customer** = `W TEST no email`, Save, **Confirm**. `w_order("<E id>")["has_email"]` -> `False`.
+    - In the Salla dashboard, set **A, B, C, D, E** to **Shipped** (or a later status such as Delivered / Completed if Salla does not offer Shipped for a "No shipping required" order), so "أضف تقييمك" appears in the customer account. The status webhooks only refresh `salla_status` in Odoo: A stays a quotation.
+    - Not imported after 5 minutes: Sales > Configuration > Salla Order Queue shows why (usually a SKU not in Odoo). Fix or recreate the order with another product.
+    - **New-order notifications unchanged (first half of 219a).** For each of A-E: `w_pinged(<odoo id>)`. Expected: the "New Salla order ..." note and the total-mismatch alert ("Salla ...") each show `Review Alerts hit False | Notify-only hit True` and `pinged` = the Notify on New Order ids of 210b. You (Review Alerts only) get **no** inbox notification for them. A new-order note that pings Review Alerts, or does not ping the Notify users: **STOP W**, developer. Write the result in the ticket.
+211c. **Coupon WhatsApp template refused on Save when Odoo cannot fill it.** The backend refuses (on Save, not later at send time) a template that is not on Sale Order, that has a free-text variable in its header or button, or whose body has free-text variables other than {{1}} (first name) and {{2}} (code). The form's dropdown only offers Sale Order templates, so this is checked in the shell against the templates that already exist in staging (nothing is created, nothing is saved: each try is rolled back):
+    ```python
+    from odoo.exceptions import ValidationError
+    def w_wa_expect(t):   # what the rule says for this template
+        free = t.variable_ids.filtered(lambda v: v.field_type == "free_text")
+        if t.model != "sale.order":
+            return "refused: must apply to Sale Order"
+        if free.filtered(lambda v: v.line_type != "body"):
+            return "refused: header or button free text"
+        extra = [n for n in free.mapped("name") if n.replace(" ", "") not in ("{{1}}", "{{2}}")]
+        return "refused: body also has %s" % extra if extra else "accepted"
+    for t in env["whatsapp.template"].search([]):
+        expect = w_wa_expect(t)
+        try:
+            b.write({"review_coupon_wa_template_id": t.id}); b.flush_recordset()
+            got = "accepted"
+        except ValidationError as e:
+            got = "refused: " + str(e.args[0])[:90]
+        env.cr.rollback()
+        print(t.id, t.name, t.model, t.status, "| expect", expect, "| got", got)
+    b.invalidate_recordset(); print(b.review_coupon_wa_template_id)   # -> whatsapp.template()
+    ```
+    Expected: on every line, "got" agrees with "expect" (accepted/refused, and the refusal text names the same reason: "must apply to Sale Order", "free-text variables in its header or button ... use a static button URL", or "may only be {{1}} (first name) and {{2}} (coupon code); it also has {{3}}"). The last line prints an empty `whatsapp.template()`. Write in the ticket how many templates fell in each case; a case with no template in staging is "not covered". A template accepted where the rule says refused (or the opposite): **STOP W**, developer. In the UI: picking a refused Sale Order template in **Coupon WhatsApp** and clicking Save shows the same message; discard.
+
+### W.2 First review, poll, coupon
+
+212. **First real `review.added` body (Review Rewards OFF).** Customer account > My orders > "بانتظار تقييمك" > order A > "أضف تقييمك": review the **first** product, **4 stars**, any text. Expected within a minute:
+    - Build log: `Salla webhook review.added (store 461067869): {...}` (masked body; ids are not masked) and `Salla backend Salla KSA: review.added, payload keys: [...]`.
+    - **No row** in the Salla Review Queue (`w_queue()` prints nothing new); nothing on order A. (The webhook answered `ok:ignored:review_reward_off`; if the Partners Portal shows webhook delivery logs, check it there.)
+    - Shell `w_reviews()`: a line `<A1> rating 4 order <A internal id> ...`. Write down **A1** (the review id).
+    - **Copy the key names of the `payload keys` line into the ticket** (first real body of this event), and where A1 appears in the masked body.
+    - **STOP W** (developer) if A1 is not the value of `data.id`, `data.review.id` or `data.review_id` in the masked body: the webhook would never queue a review (`ignored:no-review-id`); the backup poll (213) is then the only path.
+    - No `Salla webhook review.added` line at all after 5 minutes: redo 210a (URL / reinstall), write it in the ticket, and go on (213 does not need the webhook).
+213. **Rewards From + backup poll -> "still a quotation".** Backend: Review Rewards **on** (Rewards From as in 211, i.e. before A1), Save, then **run**. Expected:
+    - `w_queue("<A1>")`: one row, event `poll`, state **Pending**, Result "order S0xxxx is not confirmed yet", attempts **0** (waiting for the order never counts as an attempt).
+    - `w_queue("342879629")` prints nothing: review R0 (2026-11-30) is older than Rewards From, so the poll does not queue it even when it is in the 3-day window.
+    - Build log of this run: **no** `review backfill` line (nobody pressed Queue Past Reviews); `w_param()` -> `None` (or `False`).
+    - Nothing created in Salla, nothing on order A yet.
+    - **If A1 has no row** (poll failed or skipped it): build log, search `review backup poll failed`. If present, paste the last line of its traceback (Salla's error text; it carries no token) into the ticket for the developer. If absent, run `w_reviews()`: when A1 is listed with a time after Rewards From and still was not queued, write it down (the `start_date` filter of the poll is unverified) and tell the developer. In both cases queue it by hand to go on: `b._enqueue_review("<A1>", "manual"); env.cr.commit()`, then **run**: same expected row, event `manual`.
+    - If A was already confirmed (Salla sent a 15 % tax and it imported as a sale order), the row ends Done "coupon created in Salla" right away: write so and go to 214.
+213a. **Still a quotation after 7 days -> Failed + alert on the order; then confirmed by hand -> Retry -> coupon.** (Skip the first two bullets if 213 already ended Done because A was confirmed.)
+    - Age the A1 row by 8 days (the 7 days count from the row's creation): `w_age("<A1>")`, then `w_due("<A1>")` and **run**.
+    - Expected: `w_queue("<A1>")` -> **Failed**, Result "gave up after 7 days: order S0xxxx is not confirmed yet", attempts **0**, Order = A. Order A chatter: **one** note "Salla review reward: the customer reviewed this order but it was not confirmed within 7 days, so no coupon was created. Once it is confirmed, use Retry on the review's row in Sales > Configuration > Salla Review Queue." that **pings the Review Alerts users** (you: it lands in your Discuss inbox). `w_pinged(<A odoo id>)`: that note shows `pinged [<UID_ME>] | Review Alerts hit True | Notify-only hit False` (the Notify on New Order users are **not** pinged, even though they follow order A since its import). `w_order("<A id>")`: coupon empty, attempted `False`, code empty (nothing was sent to Salla). **No** OdooBot chat message (that digest is only for reviews with no order, 218a) and no `gave up with no order in Odoo` line in the build log. **Run** again (or wait for the next run): no second note (a Failed row is not processed). Row still Pending, no note on A, or a note that pings a Notify on New Order user instead of (or besides) Review Alerts: **STOP W**, developer.
+    - Confirm order **A** by hand in Odoo. Salla Review Queue > filter **Failed** > the A1 row > **Retry** (it becomes Pending and wakes the cron), then **run** if it has not run yet. Expected: `w_queue("<A1>")` -> **Done** "coupon created in Salla", Order = A.
+214. **Coupon in Salla and on the order.** `w_order("<A id>")`: coupon `created`, code `WK` + 8 characters (letters and digits, none of `0 O 1 I`), salla_coupon_id set, pct `10.0`, review = A1, attempted `True`, stored and sent set, expiry = the review's Riyadh date + 60 days (`w_review("<A1>")` gives `created_at` in UTC: add 3 h for the Riyadh date). Also on the form: Other Info > group **Salla review**, all read-only. `w_coupons("<CODE_A>")`: exactly **1** coupon, type `percentage`, amount 10, usage_limit 1, usage_limit_per_user 1, start date = today (Riyadh), expiry as in Odoo. Demo dashboard > Marketing > Coupons shows the same, no maximum amount. Order A chatter: one note "Salla review reward: 10% coupon created in Salla (Salla id ...), valid until DD/MM/YYYY, single use." with "E-mail: queued (Salla Review: coupon code)." and "WhatsApp: skipped, no template set on the Salla backend."; nobody pinged. Build log: `review coupon created in Salla (Salla id ...)` and the **code itself appears nowhere in the build log** (search it). The code in the log: **STOP W**, developer.
+215. **The e-mail.** Build > **Mails**: one mail for order A's customer. If it is not there after a few minutes: Settings > Technical > Emails (state Outgoing) > Send Now, or run the scheduled action "Mail: Email Queue Manager". Expected: subject Arabic + English with 10 % (Arabic numerals in the Arabic part); no grey Odoo frame and no "Powered by Odoo" footer; Arabic block on top, right-aligned; the code in both blocks; "صالح لمدة ٦٠ يومًا (حتى <date in Arabic numerals>)" and "Valid for 60 days (until DD/MM/YYYY)" with the same date as the order (if the review is from an earlier day, the days count down from today: e.g. 59); both "Shop now" buttons open the Store URL. A broken logo on staging is expected (absolute production URL, #2 §2.7).
+216. **Webhook path + one coupon per order.** Customer account > order A > review the **second** product (any stars). Expected within a minute: build log `Salla backend Salla KSA: review.added, payload keys: ...`; `w_reviews()` shows **A2**; `w_queue("<A2>")` -> one row, event `review.added`, **Done** "order already has its coupon". `w_order("<A id>")` identical to 214 (same code, same sent time), `w_coupons("<CODE_A>")` still 1, no second mail in Mails. If Salla lets the customer edit the first review, edit it: no new coupon, no mail (if a `review.added` webhook arrives for A1, its new row ends Done "already processed"). Row ends `ignored`/no row at all while the log shows the event: copy the payload keys, **STOP W**, developer.
+216a. **Duplicate webhook delivery.** Terminal (header helpers; `WEBHOOK_SECRET` = the app's webhook secret from the Partners Portal or the backend's Webhook Secret field; never paste it anywhere):
+    ```sh
+    B='{"event":"review.added","merchant":461067869,"data":{"id":<A2>}}'
+    post "$B" "$(sig "$B")"; post "$B" "$(sig "$B")"
+    ```
+    Expected: `ok:queued:review | HTTP 200` **twice**, each in well under 1 s. After the run(s) they trigger: `w_queue("<A2>")` shows the Done row of 216 plus one or two new rows, all **Done** "already processed" (one row when both deliveries were in the same run: the duplicate is merged and deleted); build log `review rewards -> {'done': 1}`; order A unchanged, `w_coupons("<CODE_A>")` still 1, no mail. A new row Pending or Failed, or a second coupon: **STOP W**, developer. `HTTP 401`: wrong secret or URL (210a). `ok:ignored:review_reward_off`: Review Rewards is off.
+217. **Question = nothing.** Demo storefront, a product page > "Share your comment or question", type something. If a `review.added` webhook arrives, its row ends **Done** "not eligible: type ask, not a rating". No coupon, no mail. If no webhook arrives (Salla may not send one for questions), write so.
+218. **R0: Rewards From, duplicate rows, order not in Odoo.** Shell: `w_order("189352102")`.
+    - Queue R0 twice by hand: `b._enqueue_review("342879629", "manual"); b._enqueue_review("342879629", "manual"); env.cr.commit()`, then **run**. Expected: `w_queue("342879629")` shows **one** row (the duplicate was deleted), **Done** "not rewarded: before rewards start". This holds whether or not order 189352102 is in staging (Rewards From is checked before the order).
+    - Move **Rewards From** to 16 s before R0 (17:15:16 Riyadh = 14:15:16 UTC), in the shell so no time zone gets in the way: `b.write({"review_rewards_from": "2026-11-30 14:15:00"}); env.cr.commit()`. A Done row closes every later delivery of the same review without asking Salla, so delete it first: Salla Review Queue > remove the "To Do" filter > select the 342879629 row > Action > Delete (or shell `Q.search([("review_id", "=", "342879629")]).unlink(); env.cr.commit()`). Queue it again (`b._enqueue_review("342879629", "manual"); env.cr.commit()`) and **run**. Expected:
+        - order **not in staging** (`"not in Odoo"`): row **Pending** "order 189352102 not in Odoo yet", attempts 0. Go on with 218a before putting Rewards From back.
+        - order in staging and a **quotation**: row **Pending** "order S0xxxx is not confirmed yet" (its 7-day give-up is the one of 213a). Optional: confirm it by hand, `w_due("342879629")`, run -> Done "coupon created in Salla", as in 213a-214.
+        - order in staging and **confirmed**: row **Done** "coupon created in Salla"; check it as in 214.
+        - order **cancelled** in Odoo or Salla: row **Done** "order cancelled: no reward".
+    - While Rewards From is that early, the backup poll may also queue other demo reviews written since 2026-11-30 (earlier test passes): `w_queue()` and write down any row you did not create; their orders are rarely in staging (row Pending "not in Odoo yet", deleted in 224a). Then (after 218a when it applies) put Rewards From back at once: `b.write({"review_rewards_from": "<RF_211>"}); env.cr.commit()`.
+218a. **Give-up with no order: WARNING + one OdooBot digest (only when 218 left R0 Pending "not in Odoo yet").** Note the time in UTC (`print(fields.Datetime.now())`). `w_age("342879629")`, `w_due("342879629")`, **run**. Expected:
+    - `w_queue("342879629")`: **Failed**, Result "gave up after 7 days: order 189352102 not in Odoo yet", attempts 0, no Order.
+    - Build log, one WARNING `Salla backend Salla KSA: review 342879629 gave up with no order in Odoo: gave up after 7 days: ...`.
+    - Each **Review Alerts** user (active, internal; here only you) gets **one** Discuss chat message from **OdooBot** (Discuss > the OdooBot chat): "Salla review reward (Salla KSA): 1 Salla review(s) gave up without a coupon because their order was never found in Odoo or Salla kept failing: 342879629. See Sales > Configuration > Salla Review Queue (filter Failed); Retry once the cause is fixed." Review ids only: no customer name, phone or e-mail in it. Shell `w_digests("<the time noted, UTC>")`: exactly one line, `to users [<UID_ME>]` (no Notify on New Order user got it). If other polled rows (218, last bullet) were also aged in this run, they are listed in the **same** message, never one message per review.
+    - No note on any order (there is none).
+    - **Run** again: no new OdooBot message (a Failed row is not processed again). A second message, a message per review, a message to a Notify on New Order user, or no message while the WARNING is there: **STOP W**, developer. (With Review Alerts empty it goes to the Notify on New Order users instead, 219a; with both empty the log says `no Review Alerts / Notify on New Order users, nobody alerted about 1 review(s) that gave up`.)
+    - Delete the Failed R0 row now (Salla Review Queue > remove the "To Do" filter > select it > Action > Delete), so 224a has nothing to Retry by mistake.
+218b. **Queue Past Reviews: backfill since Rewards From (admin).** Rewards From = `<RF_211>` again (218 put it back), Review Rewards **on**. A1 and A2 (216) were written after Rewards From; R0 before it. B-E are not reviewed yet (219+), so the only ratings since Rewards From are A1 and A2 (plus any other rating written on the demo since `<RF_211>`: write them down).
+    - **Button visibility.** Backend > Review Rewards page: **Queue Past Reviews** is visible. Untick **Review Rewards** (do not save): the button disappears. Tick it again and clear **Rewards From** (do not save): it disappears. **Discard**; after the reload it is visible again. (A non-administrator never sees it: 223a.)
+    - **Prepare (shell).** `w_param()` -> `None`/`False` (no request pending). Make A2 "never seen": A2 rewarded no order (order A holds A1), so deleting its rows is enough: `Q.search([("backend_id", "=", BID), ("review_id", "=", "<A2>")]).unlink(); env.cr.commit()`. `w_queue("342879629")` prints nothing (218a deleted R0's row; if a row is still there, leave it). Then `w_unseen()` -> `eligible 2 ['<A1>', '<A2>'] | unseen ['<A2>'] | complete True` (more ids only for the extra ratings written down above). Write down eligible (`<M>`) and unseen (`<N>`) counts. Go straight to the next bullet: a scheduled run in between would re-queue A2 through the 3-day poll (event `poll`); if that happens, delete A2's rows again and redo.
+    - **First click.** Queue Past Reviews > the dialog "Queue every Salla review since Rewards From? ..." > **OK**. Expected at once: a notification "Past reviews since YYYY-MM-DD HH:MM will be queued by the next Review Rewards run ..." with Rewards From in **your local time** (the same date and hour:minute the form shows in the Rewards From field, and what `w_local(b.review_rewards_from, <UID_ME>)` prints; **not** the UTC value `<RF_211>` unless your user has no timezone in Preferences). The UTC value there (3 h behind for Asia/Riyadh): **STOP W**, developer. `w_param()` -> a timestamp. Then **wait 1-2 minutes for the run the click triggered** (not `w_run()` in an old shell: shell cache trap above). Expected after the run:
+        - Build log, same run, in this order: `Salla backend Salla KSA: review backfill since <RF_211> queued <N> new + 0 re-opened of <M> eligible review(s)` (normally `queued 1 new + 0 re-opened of 2`; the log prints Rewards From in UTC), then `review rewards -> {...}`. No `review backfill stopped at the 200-page cap` WARNING, no `review poll queued` line for A2.
+        - `w_queue("<A2>")`: exactly **one** row, event **`backfill`**, **Done** "order already has its coupon", Order = A. `w_order("<A id>")` identical to 214 (same code, review = A1, same sent time); `w_coupons("<CODE_A>")` still 1; no new mail in Mails; no new note on A.
+        - `w_queue("342879629")` still prints nothing: R0 is before Rewards From and the backfill never queues it.
+        - `w_queue()`: no other new `backfill` row than the ids `w_unseen()` listed as unseen; none for the question of 217.
+        - `w_param()` -> `None`/`False`: the request was cleared by the run.
+        - A2's new row says `poll` (the backfill did not run before the poll, or did not list A2), two `backfill` rows for A2, or a coupon/mail for it: **STOP W**, developer, with the log lines of that run. No `review backfill since` line and `w_param()` still set: search the log for `review backfill failed, the request stays`, paste the last line of its traceback (Salla's text, no token) for the developer.
+    - **Second click = nothing new.** Queue Past Reviews > OK again, wait 1-2 minutes. Expected: `... review backfill since <RF_211> queued 0 new + 0 re-opened of <M> eligible review(s)`; `w_queue("<A1>")` and `w_queue("<A2>")` unchanged (no new row, no row back to Pending: A2's row is Done "order already has its coupon", not a Rewards From result); `w_param()` -> `None`/`False`. Any new or re-opened row: **STOP W**, developer.
+    - **A stale request is consumed once.** Shell, as if an old click had been left behind:
+    ```python
+    P.set_param(KEY, "2026-01-01 00:00:00"); env.cr.commit(); w_run(); w_param()
+    ```
+    Expected: the shell log shows `... queued 0 new + 0 re-opened of <M> eligible review(s)` and `w_param()` -> `None`/`False`. `w_run()` once more: no `review backfill` line at all (the request does not repeat every 30 minutes). Param still set after the run: **STOP W**, developer.
+    - **A second press while a backfill is running: no WARNING, the rows stay, the next run pages again.** The click only rewrites the request; the run that was already paging must keep what it queued, leave the newer request in place and not fail. On the demo the paging takes a second, so the second press is simulated in the shell: right after the run lists the reviews, a separate connection rewrites the request as a click would (shell process only, put back in `finally`). A2 is made "never seen" again so the run has a row to keep:
+    ```python
+    env.cr.rollback()
+    Q.search([("backend_id", "=", BID), ("review_id", "=", "<A2>")]).unlink()
+    P.set_param(KEY, "2026-01-01 00:00:00"); env.cr.commit()
+    Backend = type(b); w_orig_collect = Backend._review_collect
+    def w_press_during(self, since, max_pages):   # the button pressed again mid-run
+        res = w_orig_collect(self, since, max_pages)
+        with env.registry.cursor() as cr2:        # commits on exit, like the click's request
+            cr2.execute("UPDATE ir_config_parameter SET value = %s WHERE key = %s",
+                        ("2026-01-01 00:00:01", KEY))
+        return res
+    Backend._review_collect = w_press_during
+    try:
+        w_run()
+    finally:
+        Backend._review_collect = w_orig_collect
+    w_param(); w_queue("<A2>")
+    ```
+    Expected: the shell log shows `review backfill since <RF_211> queued 1 new + 0 re-opened of <M> eligible review(s)` and then `review rewards -> {...}`, and **no WARNING at all** (above all no `review backfill failed, the request stays for the next run` and no serialization error). `w_param()` -> `2026-01-01 00:00:01` (the second press is kept). `w_queue("<A2>")`: exactly **one** row, event **`backfill`** (not `poll`: the backfill's row was kept, not rolled back and re-queued by the poll), Done "order already has its coupon". Then `w_run(); w_param()`: the log shows a **second** `review backfill since ... queued 0 new + 0 re-opened of <M>` line (the kept request paged again) and `w_param()` -> `None`/`False`; `w_run()` once more: no `review backfill` line. A WARNING, A2's row with event `poll` or missing, `w_param()` -> `None` right after the first run, or no second backfill line: **STOP W**, developer, with the shell output. `w_unseen()` afterwards: `unseen []`.
+    - **For the record (expected, not a failure):** with Review Rewards **off** the run skips the backend, so a left-over request waits until it is on again:
+    ```python
+    b.write({"review_reward_active": False}); P.set_param(KEY, "2026-01-01 00:00:00"); env.cr.commit(); w_run(); w_param()   # -> still the timestamp
+    b.write({"review_reward_active": True}); env.cr.commit(); w_run(); w_param()   # -> "queued 0 new + 0 re-opened of <M>" in the log, then None/False
+    ```
+    - **Rows the cron queues itself no longer wake the cron one by one** (everything rolled back, nothing kept):
+    ```python
+    env.cr.rollback()
+    t0 = w_triggers()
+    b._review_enqueue_unseen({"W-FAKE-1": "1", "W-FAKE-2": "2", "W-FAKE-3": "3"}, "backfill")
+    t1 = w_triggers()
+    b._enqueue_review("W-FAKE-4", "manual")   # control: the webhook / manual path still wakes it
+    t2 = w_triggers()
+    env.cr.rollback(); print(t1 - t0, t2 - t1, Q.search_count([("review_id", "like", "W-FAKE")]))
+    ```
+    Expected `0 1 0`. `3 1 0` (one trigger per queued row): **STOP W**, developer. `0 0 0`: webhook rows no longer wake the cron: **STOP W**, developer.
+    - **Not covered on the demo:** the 200-page cap and its WARNING, and multi-page listing (the demo has a handful of reviews: one page). Write so in the ticket.
+218c. **Re-open by Queue Past Reviews: a review closed "before rewards start" earns its coupon once Rewards From moves earlier (order F).** Run 218c-218e right after 218b and before 220a (B-E are not reviewed yet, so the counts below stay small). Rewards From = `<RF_211>` and Review Rewards **on** at the start.
+    - **Orders F, G, H (all three now, used in 218c-218e).** In the Salla dashboard create F, G and H exactly as A-E in 211b (customer Maria Fernanda Morales Aguilar, `FP-ACC-00004` **x 2**, "No shipping required", fully paid / external payment). For each: wait for the import, `w_ref("<reference>")` -> one order, `draft`, mismatch `True`; write down reference, internal Salla id and Odoo name. In Odoo **confirm F, G and H by hand**. Then **cancel G** in Odoo (Cancel; in the cancel dialog choose the button that does not send an e-mail), `w_order("<G id>")["state"]` -> `cancel`. In the dashboard set F, G and H to **Shipped** (or a later status, as in 211b) so "أضف تقييمك" appears. `w_order("<F id>")`, `w_order("<H id>")`: state `sale`, review empty, coupon empty.
+    - **1. Rewards From after the review -> Done "not rewarded: before rewards start".** Shell: `w_rf_future()` (Rewards From = tomorrow, so a review written now is before it). Customer account > My orders > "بانتظار تقييمك" > order F > "أضف تقييمك": 4 stars. After the run the webhook triggers (no webhook within 5 minutes: `w_reviews()` for **F1**, then `b._enqueue_review("<F1>", "manual"); env.cr.commit()` and **run**). Write down **F1**. Expected: `w_queue("<F1>")` -> one row (more if Salla delivered the webhook twice: the extra ones are merged), **Done** "not rewarded: before rewards start", attempts 0; `w_order("<F id>")`: coupon empty, attempted `False`, review empty; no mail, no note on F. Any coupon here: **STOP W**, developer (Rewards From is not applied).
+    - **2. Move Rewards From earlier and press Queue Past Reviews -> re-opened -> coupon.** In the **form** (so the save and the click are one action and no scheduled run slips in between): backend > Review Rewards page > **Rewards From** = the same local date and time you typed in 211 (`w_local("<RF_211>", <UID_ME>)` prints it; any moment after R0, 2026-11-30 17:15:16 Riyadh, and before A1 gives the same counts) and, **without saving first**, click **Queue Past Reviews** > OK (Odoo saves the form, then runs the button). Expected at once: the notification "Past reviews since YYYY-MM-DD HH:MM ..." shows the time you just typed, in your local time (not UTC). Shell: `b.invalidate_recordset(); print(b.review_rewards_from)` -> `<RF_211>` (UTC). Wait 1-2 minutes for the run the click triggered, then `w_unseen()` -> `eligible <M>` (normally 3: A1, A2, F1; plus the extra ratings written down in 218b) and `unseen []`. Expected:
+        - Build log, same run, in this order: `review backfill since <RF_211> queued 0 new + 1 re-opened of <M> eligible review(s)` (normally `of 3`), then `review rewards -> {'done': 1}` (or with the counts of other rows due in that run). **No** `review poll queued` line in that run (the backfill runs first and re-opened it; the poll found nothing left to do).
+        - The Pending state lives only inside that run (the backfill deletes the Done row(s) of bullet 1 and queues one fresh **Pending** row, attempts **0**, event `backfill`; the same run processes it right after); the shell split of 218d shows that intermediate state. What you see now: `w_queue("<F1>")` -> exactly **one** row, a **new** row id (the row id(s) of bullet 1 are gone), event **`backfill`**, **Done** "coupon created in Salla", Order = F.
+        - `w_order("<F id>")`: coupon `created`, review = F1, code `WK` + 8 characters, pct `10.0`, attempted `True`, sent set, expiry = F1's Riyadh date + 60 days. `w_coupons("<CODE_F>")` -> exactly 1. One coupon mail in Mails; chatter note "Salla review reward: 10% coupon created in Salla ...". The code appears nowhere in the build log.
+        - The row says event `poll` and the log has `review poll queued 0 new + 1 re-opened` instead of the backfill's `1 re-opened` (a scheduled run came between the save and the click): write it down, it still proves the poll path of 218e; not a failure. Row still Done "before rewards start" with `queued 0 new + 0 re-opened`, the old row still there next to a new one (two rows), or no coupon: **STOP W**, developer, with the log lines of that run.
+    - **3. Press again -> nothing.** Queue Past Reviews > OK (Rewards From unchanged), wait 1-2 minutes. Expected: `review backfill since <RF_211> queued 0 new + 0 re-opened of <M> eligible review(s)`; `w_queue("<F1>")` unchanged (the same single `backfill` row, Done "coupon created in Salla", no new row); `w_order("<F id>")` same code, same sent time; `w_coupons("<CODE_F>")` still 1; no new mail, no new note; `w_param()` -> `None`/`False`. A re-opened F1 (it rewarded order F), a second coupon or mail: **STOP W**, developer.
+218d. **Re-open of a cancelled order's review: Done "order cancelled: no reward", never re-opened again (order G, cancelled in 218c).** This one is run in the shell so the intermediate **Pending** state can be seen (the backfill is called without the processing that follows it in a real run).
+    - **1.** `w_rf_future()`. Customer account > order G > "أضف تقييمك" (if Salla no longer offers the review for a cancelled order, set G back to Shipped in the dashboard only; Odoo stays `cancel`; if it still cannot be reviewed: write so and skip 218d). 4 stars. After the run the webhook triggers (no webhook: `w_reviews()` for **G1**, then `b._enqueue_review("<G1>", "manual"); env.cr.commit()` and **run**). Write down **G1**. Expected: `w_queue("<G1>")` -> **Done** "not rewarded: before rewards start" (Rewards From is checked before the order's state), no coupon, no mail.
+    - **2. Re-open by the backfill, then processed.** One paste, so no scheduled run sees the earlier Rewards From before the backfill does (nothing is committed before the backfill's own commit):
+    ```python
+    env.cr.rollback()
+    b.write({"review_rewards_from": "<RF_211>"})
+    P.set_param(KEY, fields.Datetime.to_string(fields.Datetime.now()))   # as the button does
+    b._review_backfill_if_requested(commit=env.cr.commit)   # the backfill alone: lists and re-opens, processes nothing
+    env.cr.commit(); w_queue("<G1>"); w_param()
+    ```
+    Expected: the shell log shows `review backfill since <RF_211> queued 0 new + 1 re-opened of <M> eligible review(s)` (normally `of 4`: A1, A2, F1, G1). `w_queue("<G1>")`: exactly **one** row with a **new** id (the Done row(s) of bullet 1 are gone), event **`backfill`**, **Pending**, attempts **0**, last_try empty, Result empty. `w_param()` -> `None`/`False`. The old Done row still there, or the row still Done: **STOP W**, developer. Then `w_run()`. Expected: `w_queue("<G1>")` -> one row, **Done** "order cancelled: no reward", Order = G; `w_order("<G id>")`: coupon empty, attempted `False`; no mail, no note asking for a coupon; `w_coupons` nothing new.
+    - **3. Never re-opened again.** Queue Past Reviews > OK (browser), wait 1-2 minutes. Expected: `review backfill since <RF_211> queued 0 new + 0 re-opened of <M> eligible review(s)`; `w_queue("<G1>")` unchanged (the same single row, Done "order cancelled: no reward", not Pending, no new row). `w_run()` again: no `review poll queued` line for G1 (G1 is in the 3-day window, but "order cancelled" is not a Rewards From result). G1 Pending again, or a coupon for G: **STOP W**, developer.
+218e. **Re-open by the backup poll, without the Queue Past Reviews button (order H).** A review from the last 3 days is re-opened by the regular run once Rewards From covers it.
+    - **1.** `w_rf_future()`. Customer account > order H > "أضف تقييمك": 5 stars. After the run (no webhook: `w_reviews()` for **H1**, `b._enqueue_review("<H1>", "manual"); env.cr.commit()`, **run**). Write down **H1**. Expected: `w_queue("<H1>")` -> **Done** "not rewarded: before rewards start"; `w_order("<H id>")` coupon empty.
+    - **2. Move Rewards From earlier; nobody presses Queue Past Reviews.** Shell: `w_param()` -> `None`/`False` (no backfill request: whatever happens next is the poll). Then:
+    ```python
+    b.write({"review_rewards_from": "<RF_211>"})
+    b._review_poll()        # the backup poll alone (log line below); nothing processed yet
+    env.cr.commit(); w_queue("<H1>")
+    ```
+    Expected: the shell log shows `review poll queued 0 new + 1 re-opened review(s)`; `w_queue("<H1>")` -> exactly **one** row with a **new** id (bullet 1's Done row(s) are gone), event **`poll`**, **Pending**, attempts 0, Result empty. Now let the cron do the rest **without any button**: wait for the next scheduled run (at most 30 minutes; Settings > Technical > Scheduled Actions > "Salla: Review Rewards" shows the next call) or call `w_run()`. Expected: **no** `review backfill` line in that run; `w_queue("<H1>")` -> **Done** "coupon created in Salla", Order = H; `w_order("<H id>")` coupon `created`, review = H1, pct `10.0`; `w_coupons("<CODE_H>")` exactly 1; one mail; chatter note "10% coupon created". The next run again: no `review poll queued` line (H1 rewarded order H: never re-opened).
+    - Optional, real cron only (no shell call): the same with a fresh order, writing Rewards From in the form and **Save** (not Queue Past Reviews), then waiting for the scheduled run: its log shows `review poll queued 0 new + 1 re-opened review(s)` and the row ends Done "coupon created in Salla". Write whether you ran it.
+    - H1 not re-opened (no poll line, row still Done "before rewards start"), the old Done row still there next to the new `poll` row, or a second coupon: **STOP W**, developer.
+    - **For the record (not tested on the demo):** the re-opened review gets a fresh row, so its 7-day wait for the order restarts at the re-open (a review first closed weeks ago whose order is still a quotation gets 7 more days, not an immediate give-up). Every re-opened order here is confirmed, so it does not show; the fresh row id/event checked above is the evidence.
+
+### W.3 Code rules: duplicate code, refused coupon, lost answer, resend
+
+220a. **Salla refuses a duplicate code. Run this NOW, before 219 and 220** (numbered 220a to match the module doc; the retry rules of 219/220 depend on it). Shell, demo store only, `<CODE_A>` = the code of 214:
+    ```python
+    from datetime import date
+    body = mapping.coupon_payload("<CODE_A>", 10, date.today(), date.today() + timedelta(days=1))
+    try:
+        b._request("POST", "/coupons", payload=body, idempotent=False); print("CREATED: STOP W")
+    except Exception as e:
+        print(getattr(e, "http_status", None), mapping.is_coupon_code_conflict(getattr(e, "http_status", None), str(e)))
+    ```
+    Expected: `422 True`. If it prints `CREATED`: Salla accepts two coupons with the same code. Delete the new one in the dashboard (Marketing > Coupons, the one expiring tomorrow), **STOP W**, developer: do not run 219-220 (a retry after a lost answer could duplicate the coupon). If `422 False`: paste the error text (it carries no token) into the ticket; the conflict detection needs Salla's real field name; go on, but expect 219's Retry still to work (it does not depend on the conflict text) and write any difference.
+219. **Refused coupon, then Retry with the same code (order B, confirmed).** The form refuses a Coupon % above 100 since this version, so set 150 in the database (staging only; nothing else in the transaction):
+    ```python
+    env.cr.execute("UPDATE salla_backend SET review_coupon_percent = 150 WHERE id = %s", (BID,)); env.cr.commit()
+    ```
+    Review Rewards **on**. Customer account > order B > review the product. Expected after the run the webhook triggers (no webhook: `w_reviews()` for **B1**, then `b._enqueue_review("<B1>", "manual"); env.cr.commit()` and run):
+    - `w_queue("<B1>")`: **Failed**, Result = Salla's 422 text (the code masked as `***` if Salla echoes it).
+    - `w_order("<B id>")`: coupon `failed`, attempted `True`, code set, **pct `150.0`** (the percent is stored with the code before the first POST), sent empty. **Write down the code.**
+    - Chatter of B: **one** note "Salla review reward: the customer reviewed this order but the coupon could not be created in Salla: ..." that pings the **Review Alerts** users (you: it lands in your Discuss inbox). `w_pinged(<B odoo id>)`: that note shows `pinged [<UID_ME>] | Review Alerts hit True | Notify-only hit False`; B's own "New Salla order ..." note (211b) shows the opposite (second half of 219a). No mail, no WhatsApp. `w_coupons("<CODE_B>")` -> 0 coupons.
+    - **If Salla accepts 150** (row Done, coupon `created` with pct 150): write so in the ticket, delete that coupon in the dashboard **right away** (it is a live 150 % code), reset with the form (next bullet) and skip the two Retry bullets.
+    - Backend form: Coupon % back to **10**, Save (allowed). `b.invalidate_recordset(); print(b.review_coupon_percent)` -> `10.0`.
+    - **A backend % change never reaches a coupon already in flight.** Salla Review Queue > filter **Failed** > B1 row > **Retry**. Expected after the run: row **Failed** again with the same Salla 422 text (the retry looked the code up, did not find it, and re-sent the **stored 150 %**, not the backend's 10 %); `w_order("<B id>")` same code, pct still `150.0`, coupon `failed`; **no second** alert note on B (only the first refusal pings); `w_coupons("<CODE_B>")` -> 0; no mail. Row Done with amount 10, or pct changed to 10: **STOP W**, developer (the in-flight percent rule is broken).
+    - Fix the order's stored percent (staging only; this is what a human would have to do for a coupon refused because of its percent): `env.cr.execute("UPDATE sale_order SET salla_review_coupon_percent = 10 WHERE id = %s", (<B odoo id>,)); env.invalidate_all(); env.cr.commit()`. **Retry** the B1 row again. Expected after the run: row **Done** "coupon created in Salla"; `w_order("<B id>")` coupon `created` with the **same code** as written down, pct `10.0`; `w_coupons("<CODE_B>")` -> exactly 1 coupon, amount 10; one mail in Mails, and the chatter note says "10% coupon created". A different code, or 2 coupons: **STOP W**, developer.
+219a. **Review Alerts vs Notify on New Order, and the fallback.**
+    - **Separation (no extra action):** with Review Alerts (you) and Notify on New Order (others) disjoint, the new-order notes of A-E pinged only Notify on New Order (211b) and the refused coupon of B pinged only Review Alerts (219). Both as expected = pass; write both in the ticket.
+    - **Fallback to Notify on New Order when Review Alerts is empty** (shell; everything rolled back, nothing kept):
+    ```python
+    from markupsafe import Markup
+    env.cr.rollback()
+    env.cr.execute("SELECT now() at time zone 'UTC'"); t = str(env.cr.fetchone()[0])   # this transaction's time
+    o = SO.browse(<B odoo id>)
+    b.write({"review_alert_user_ids": [(5, 0, 0)]})    # Review Alerts empty, this transaction only
+    print(sorted(b._review_alert_users().ids))         # -> the active internal Notify on New Order ids
+    o._salla_review_notify(Markup("<p>Salla review reward: W TEST fallback (rolled back)</p>"))
+    w_pinged(o.id, 1)                                  # -> Review Alerts hit False | Notify-only hit True
+    b._review_alert_gave_up(["W-FAKE-1"], testing=True)   # the give-up digest, no commit
+    w_digests(t)                                       # -> one line per Notify on New Order user, never <UID_ME>
+    b.write({"notify_user_ids": [(5, 0, 0)]})          # both lists empty
+    b._review_alert_gave_up(["W-FAKE-1"], testing=True)   # -> WARNING "no Review Alerts / Notify on New Order users, nobody alerted about 1 review(s) that gave up"
+    env.cr.rollback(); b.invalidate_recordset(); print(sorted(b.review_alert_user_ids.ids), sorted(b.notify_user_ids.ids))
+    ```
+    Expected as in the comments (the WARNING is in the shell output or the build log); the last line prints `[<UID_ME>]` and the Notify on New Order ids of 210b (nothing was kept). `w_pinged(<B odoo id>, 1)` afterwards does not show the W TEST note. Any difference: **STOP W**, developer.
+220. **Lost answer adopted, never duplicated (order C, confirmed).** Uses the spike coupon `WKREV9VEM0` (Salla id 1274737822, created by API on 2026-11-30, linked to no order).
+    - Check first: `w_coupons("WKREV9VEM0")` -> 1 coupon; `SO.search_count([("salla_review_coupon_code", "=", "WKREV9VEM0")])` -> `0`. Otherwise use another coupon that exists in Salla and no Odoo order holds, and write which.
+    - Review Rewards **off**. Customer account > order C > review the product. `w_reviews()` -> **C1**. (The webhook is ignored: no row.)
+    - Simulate "POST sent, answer lost":
+    ```python
+    o = SO.search([("salla_order_id", "=", "<C id>"), ("salla_backend_id", "=", BID)])
+    o.write({"salla_review_coupon_code": "WKREV9VEM0", "salla_review_coupon_attempted": True,
+             "salla_review_coupon_state": "pending"})
+    env.cr.commit()
+    ```
+    - Review Rewards **on**, then `b._enqueue_review("<C1>", "manual"); env.cr.commit()` and **run**. Expected: `w_queue("<C1>")` **Done** "coupon found in Salla (earlier answer lost)" (a second row from the poll for C1, if any, is merged); `w_order("<C id>")` coupon `created`, code `WKREV9VEM0`, salla_coupon_id `1274737822`, pct = the coupon's real amount; chatter note "... coupon found in Salla ..."; one mail; `w_coupons("WKREV9VEM0")` still **1**, and no new coupon in the dashboard.
+    - **Limit of this test:** the demo has only a handful of coupons, so the keyword search cannot show it ignores other coupons whose code merely contains the keyword; that exact-match rule is covered only by the standalone tests (`test_coupon_result_and_find`). For the record, write down how many coupons `w_coupons("WK")` returns (all WK codes = keyword is a substring search).
+220b. **Resend of a coupon stored but never sent (order C).** Simulates a crash after the coupon was committed. Each case sets the stored time; the resend window is "stored more than 5 minutes and less than 7 days ago, never sent":
+    ```python
+    o = SO.search([("salla_order_id", "=", "<C id>"), ("salla_backend_id", "=", BID)])
+    def w_unsent(minutes):
+        o._salla_review_write({"salla_review_coupon_sent_at": False,
+                               "salla_review_coupon_created_at": fields.Datetime.now() - timedelta(minutes=minutes)})
+        env.cr.commit()
+    ```
+    - `w_unsent(1)`, `w_run()`: nothing sent (too recent, the sending may still be running): `w_order("<C id>")["sent"]` empty, no new mail.
+    - `w_unsent(10)`, `w_run()`: sent **once**: sent set, one new mail in Mails, a new chatter note "Salla review reward: <pct>% coupon (Salla id 1274737822, valid until DD/MM/YYYY, single use) re-sent: the first sending did not complete." with "E-mail: queued (Salla Review: coupon code)." (and the WhatsApp line); `w_coupons("WKREV9VEM0")` still 1 (no new coupon), no queue row changes. `w_run()` again: no further mail, no further note.
+    - `w_unsent(8 * 24 * 60)`, `w_run()`: nothing sent (older than 7 days: left to a human); sent stays empty.
+    - Tidy: `o._salla_review_write({"salla_review_coupon_sent_at": fields.Datetime.now()}); env.cr.commit()`.
+
+### W.4 Channels, cancelled order, lock, access
+
+221. **WhatsApp (order D, confirmed; only if an approved Sale Order WhatsApp template with body free-text {{1}} and {{2}} exists in staging).** Set it as **Coupon WhatsApp**, Save. Review Rewards on. Customer account > order D > review the product. Expected after the run: coupon `created` (as in 213a-214) and the chatter note has "WhatsApp: sent (...)" or "WhatsApp: failed (...)" (neutralized staging account: expected), plus "E-mail: queued". Coupon and mail are there either way. A template with a {{3}} body free text, a header/button free text, or not on Sale Order can no longer be chosen (refused on Save, 211c); the send-time "WhatsApp: skipped, template ..." lines only cover a template whose variables were edited after it was chosen, and are not tested here. A template that is chosen but not approved yet -> "WhatsApp: skipped, template ... is not an approved Sale Order template." (optional, if one exists). No such template: skip, write so (Mafer creates and submits them to Meta by hand), and use D in 222a. Afterwards empty **Coupon WhatsApp** again.
+222. **Customer without e-mail (order E).** Review Rewards on. Customer account > order E > review the product (the Salla customer is the same; the Odoo order points to `W TEST no email`). Expected after the run: `w_order("<E id>")` coupon `created`; chatter note "E-mail: skipped, the customer has no e-mail." and "WhatsApp: skipped, ..." (no template, or no usable phone); nothing for E in Mails.
+222a. **Cancelled order (optional; order D when 221 was skipped).** Cancel order D in Odoo **before** reviewing it (Cancel, and in the cancel dialog choose the button that does not send an e-mail; nothing was shipped from Odoo). Then review D from the customer account. Expected after the run: row **Done** "order cancelled: no reward"; no coupon, no mail.
+223. **Never two runs at once (advisory lock).** Shell (a second database connection holds the run's lock):
+    ```python
+    from odoo.addons.salla_connector.models.salla_review import REVIEW_RUN_LOCK_KEY
+    cr2 = env.registry.cursor()
+    cr2.execute("SELECT pg_try_advisory_lock(%s)", (REVIEW_RUN_LOCK_KEY,)); print(cr2.fetchone())
+    ```
+    Prints `(True,)`. Now Settings > Technical > Scheduled Actions > "Salla: Review Rewards" > **Run Manually**. Expected: returns at once; build log `Salla review rewards: another run holds the lock, retrying in 5 min` and **no** `review rewards ->` line from that click; no queue row or order changes; the scheduled action has a trigger about 5 minutes ahead (Settings > Technical > Scheduled Actions Triggers, if the menu is there; skip if not). Then release it:
+    ```python
+    cr2.execute("SELECT pg_advisory_unlock(%s)", (REVIEW_RUN_LOCK_KEY,)); print(cr2.fetchone()); cr2.close()
+    ```
+    Prints `(True,)`. Run Manually again: no "another run holds the lock" line this time. (Closing the shell also releases the lock.) Optional: click Run Manually in two browser tabs at the same moment; the second either shows Odoo's "This cron task is currently being executed" error or logs the lock line. Two runs side by side with no such line: **STOP W**, developer.
+    - Not observable in the UI, for the record: the run commits right after it takes the lock, so it starts from a fresh snapshot and never re-acts on what the run that held the lock just finished. Indirect evidence across this section: no review ever got a second coupon or a second coupon e-mail (216a, 219, 220, 220b); if one did, write which steps ran close together.
+223a. **Access (only with users that already exist; never create one).**
+    - As a sales manager who is **not** administrator: the backend form has no **Review Rewards** page (so no **Review Alerts** field and no **Queue Past Reviews** button) and no **Run Review Rewards Now** button; the order's **Salla review** group is visible and read-only; the Salla Review Queue opens and **Retry** works on a Failed row.
+    - As a salesman (not manager): the queue is readable, Retry is not shown.
+    - Shell, `<UID>` = the id of an existing internal user who is not administrator:
+    ```python
+    from odoo.exceptions import AccessError
+    for label, call in [
+            ("write review field", lambda: SO.with_user(<UID>).browse(<A odoo id>).write({"salla_review_coupon_state": False})),
+            ("cron over RPC", lambda: env["salla.backend"].with_user(<UID>)._cron_salla_review_rewards()),
+            ("run button", lambda: b.with_user(<UID>).action_run_review_rewards()),
+            ("queue past reviews button", lambda: b.with_user(<UID>).action_queue_past_reviews()),
+            ("read Review Alerts", lambda: b.with_user(<UID>).read(["review_alert_user_ids"]))]:
+        try:
+            call(); print(label, "ALLOWED: STOP W")
+        except AccessError:
+            print(label, "refused")
+    env.cr.rollback()
+    ```
+    Expected: five `refused`, and `w_param()` afterwards -> `None`/`False` (the refused click left no request). No such user at hand: skip, write so.
+224. **Redemption.** Use the code of 214 at the demo storefront checkout: expected -10 % and a second use refused. The checkout does not load while the demo is in maintenance mode (CLAUDE.md §14), and dashboard orders do **not** consume `usage_limit`, so do not test it from the dashboard. If still blocked: write so; it is checked with the first real redemption in production (coupon statistics).
+
+### W.5 Clean-up and record
+
+224a. **Clean-up.**
+    - **Live test coupons in the demo dashboard** (Marketing > Coupons): delete any coupon of a refused or failed test still active there, above all a **150 %** one (219, or left by an earlier pass) and any duplicate created by 220a. `w_coupons("WK")` lists the WK codes: keep only those of orders A-H (and `WKREV9VEM0`) or delete them too if nobody needs them; write down what was deleted.
+    - Salla Review Queue: delete Pending rows left by this section that would otherwise give up in 7 days (one with no order sends the Review Alerts users an OdooBot message; one whose order is still a quotation posts an alert note on that order that pings them), and any Failed row left (e.g. R0 if 218a's row was not deleted): remove the "To Do" filter, select them, Action > Delete. A deleted row makes its review "never seen" again: a later Queue Past Reviews (with Rewards From before it) would queue it once more.
+    - Backend: **Rewards From** = `<RF_211>` (if not already), **Invoice Confirmed Orders**, **Notify on New Order** and **Review Alerts** as written down in 210b, **Coupon WhatsApp** empty, **Coupon %** 10.
+    - No backfill request left: `w_param()` -> `None`/`False`; otherwise `P.set_param(KEY, False); env.cr.commit()` (left set, it would run as soon as someone turns Review Rewards on again, 218b).
+225. **Switch it off and record.** Backend id 1: **Review Rewards OFF**, **Log Full Webhook Payloads OFF**, Save (the staging DB persists across builds: left on, the next build would keep creating coupons in the demo). `b.invalidate_recordset(); print(b.review_reward_active, b.log_payloads)` -> `False False`; `w_param()` -> `None`/`False`. Ticket: the steps passed / failed / not run; order names and internal Salla ids of A-H; review ids; the `review.added` key names of 212 and where the review id was; the 211c counts per case (and any case not covered); queue results of 213-222a, including the 213a and 218a give-ups (note pinged / OdooBot message received: yes/no); coupon codes and Salla ids; the 220a output; the 219 Salla text (or "Salla accepted 150") and whether the first Retry kept 150 %; the `w_coupons("WK")` count of 220; who was pinged in 211b (new orders), 213a, 218a, 219 and the 219a fallback (user ids only: Review Alerts hit / Notify-only hit); the 218b log lines of both clicks (`queued N new + R re-opened of M`), the notification time vs the Rewards From field (local time: yes/no), A2's backfill row, the stale-request, second-press-during-a-run (WARNING yes/no, param kept, second backfill line) and trigger (`0 1 0`) outputs, and "200-page cap not covered"; 218c-218e: F1, G1, H1 ids, each log line (`0 new + 1 re-opened`, then `0 new + 0 re-opened`; `review poll queued 0 new + 1 re-opened` for H1), the old and new row ids with their event, the final Results, codes of F and H, and whether the optional real-cron variant of 218e was run; what 224a deleted. No customer names, phones or e-mails.

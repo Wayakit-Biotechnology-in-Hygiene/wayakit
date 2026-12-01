@@ -1,0 +1,80 @@
+<odoo>
+    <data>
+        <!-- Review rewards queue: finished rows stay as "done" for 30 days (the
+             backup poll's memory); the default filter shows what still needs work. -->
+        <record id="salla_review_queue_tree" model="ir.ui.view">
+            <field name="name">salla.review.queue.tree</field>
+            <field name="model">salla.review.queue</field>
+            <field name="arch" type="xml">
+                <tree create="false" decoration-danger="state == 'failed'"
+                      decoration-muted="state == 'done'">
+                    <field name="backend_id" optional="hide"/>
+                    <field name="review_id"/>
+                    <field name="salla_order_id"/>
+                    <field name="sale_order_id"/>
+                    <field name="event"/>
+                    <field name="state"/>
+                    <field name="attempts"/>
+                    <field name="last_try"/>
+                    <field name="last_error"/>
+                    <field name="create_date" string="Queued"/>
+                    <button name="action_retry" type="object" string="Retry" icon="fa-refresh"
+                            groups="sales_team.group_sale_manager" invisible="state != 'failed'"/>
+                </tree>
+            </field>
+        </record>
+
+        <record id="salla_review_queue_form" model="ir.ui.view">
+            <field name="name">salla.review.queue.form</field>
+            <field name="model">salla.review.queue</field>
+            <field name="arch" type="xml">
+                <form create="false">
+                    <header>
+                        <button name="action_retry" type="object" string="Retry"
+                                groups="sales_team.group_sale_manager" invisible="state != 'failed'"/>
+                        <field name="state" widget="statusbar"/>
+                    </header>
+                    <sheet>
+                        <group>
+                            <field name="backend_id" readonly="1"/>
+                            <field name="review_id" readonly="1"/>
+                            <field name="salla_order_id"/>
+                            <field name="sale_order_id"/>
+                            <field name="event"/>
+                            <field name="attempts"/>
+                            <field name="last_try"/>
+                            <field name="last_error"/>
+                        </group>
+                    </sheet>
+                </form>
+            </field>
+        </record>
+
+        <record id="salla_review_queue_search" model="ir.ui.view">
+            <field name="name">salla.review.queue.search</field>
+            <field name="model">salla.review.queue</field>
+            <field name="arch" type="xml">
+                <search>
+                    <field name="review_id"/>
+                    <field name="salla_order_id"/>
+                    <field name="sale_order_id"/>
+                    <filter name="not_done" string="To Do" domain="[('state', '!=', 'done')]"/>
+                    <filter name="failed" string="Failed" domain="[('state', '=', 'failed')]"/>
+                </search>
+            </field>
+        </record>
+
+        <record id="salla_review_queue_action" model="ir.actions.act_window">
+            <field name="name">Salla Review Queue</field>
+            <field name="res_model">salla.review.queue</field>
+            <field name="view_mode">tree,form</field>
+            <field name="context">{'search_default_not_done': 1}</field>
+        </record>
+
+        <menuitem id="menu_salla_review_queue"
+                  name="Salla Review Queue"
+                  parent="sale.menu_sale_config"
+                  action="salla_review_queue_action"
+                  sequence="93"/>
+    </data>
+</odoo>
