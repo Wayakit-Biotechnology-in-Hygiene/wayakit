@@ -34,13 +34,19 @@ def build_review_text(items, max_len=900):
 SALLA_REVIEW_HINT = 'open your order and tap "Add your review" / «أضف تقييمك»'
 
 
-def build_salla_review_text(orders_url, max_len=900):
+def build_salla_review_text(orders_url, max_len=900, hint=True):
     """The {{2}} free text for a Salla order: ONE line with the store's "My orders"
     link and how to review from there. '' when the URL is missing or not http(s): the
-    caller then sends nothing (never the Odoo website links for a Salla order)."""
+    caller then sends nothing (never the Odoo website links for a Salla order).
+
+    hint=False -> the cleaned URL alone, for an override template whose body already
+    says how to review (it would otherwise show twice, in mixed languages). Same ''
+    cases either way: the hint is dropped before the URL is."""
     url = ''.join((orders_url or '').split())  # a URL never contains whitespace
     if not url.lower().startswith(('https://', 'http://')) or len(url) <= len('https://'):
         return ''
+    if not hint:
+        return url if len(url) <= max_len else ''
     text = '%s (%s)' % (url, SALLA_REVIEW_HINT)
     # Same single-line rule as build_review_text; an over-long URL loses the hint, never
     # its own tail.

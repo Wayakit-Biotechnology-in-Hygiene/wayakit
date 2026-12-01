@@ -163,7 +163,9 @@ class SaleOrder(models.Model):
         Salla orders (campaign widened to them): {{2}} is the store's "My orders" link
         (ir.config_parameter SALLA_REVIEW_URL_PARAM), never the Odoo product pages: a
         Salla customer can only review from the order in Salla. No URL set -> nothing
-        sent for that order.
+        sent for that order. With the override template (SALLA_REVIEW_TEMPLATE_PARAM)
+        {{2}} is the bare link, its body already explains how to review; only 38 gets
+        the link plus SALLA_REVIEW_HINT.
         """
         default = self.env.ref(
             'wayakit_customization.whatsapp_template_review_feedback',
@@ -176,7 +178,7 @@ class SaleOrder(models.Model):
         salla_template = None
         for order in self:
             if order._wayakit_is_salla_order():
-                text = build_salla_review_text(salla_url)
+                text = build_salla_review_text(salla_url, hint=False)
                 if not text:
                     _logger.info("%s: Salla order but %s is not set, no review WhatsApp "
                                  "sent", order.name, SALLA_REVIEW_URL_PARAM)
@@ -184,6 +186,9 @@ class SaleOrder(models.Model):
                 if salla_template is None:
                     salla_template = order._wayakit_salla_review_template(default)
                 template = salla_template
+                if template == default:
+                    # 38's body says nothing about Salla: the hint is the only how-to.
+                    text = build_salla_review_text(salla_url)
                 phone = template and order._wayakit_salla_review_phone(template)
             else:
                 text = order._wayakit_review_text()
