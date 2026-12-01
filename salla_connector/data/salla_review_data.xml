@@ -48,7 +48,7 @@
                             شكرًا لمشاركتنا رأيك!
                         </h1>
                         <p style="font-size:15px;color:#5D7183;line-height:1.9;margin:0 0 20px;">
-                            نقدّر وقتك كثيرًا 💚 وهذه مكافأتك: خصم <t t-out="object._salla_review_percent(True)">١٠</t>٪ على طلبك القادم.
+                            نقدّر وقتك ومشاركتك، وهذه مكافأتك: خصم <t t-out="object._salla_review_percent(True)">١٠</t>٪ على طلبك القادم! 💚
                         </p>
                         <div style="display:inline-block;border:1.5px dashed #12B8D8;border-radius:12px;padding:16px 28px;background-color:#EAFAFC;margin:0 0 18px;">
                             <p dir="ltr" style="font-family:'Poppins','Segoe UI',Arial,sans-serif;font-size:24px;font-weight:700;letter-spacing:2px;color:#26386F;margin:0;">
