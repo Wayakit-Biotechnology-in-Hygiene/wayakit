@@ -28,7 +28,8 @@ class WhatsappMessage(models.Model):
 
     def _wayakit_capture_national_short_code(self):
         """Scan inbound WhatsApp messages for a Saudi National Address short code,
-        store it on the related customer, and confirm back over WhatsApp.
+        store it on the related customer (on the order's delivery address when the
+        conversation comes from a sale order), and confirm back over WhatsApp.
 
         A reply always reflects the customer's latest intent, so a new valid code
         overwrites whatever was stored before (this is how the customer corrects a
@@ -60,6 +61,10 @@ class WhatsappMessage(models.Model):
                 )
                 continue
 
+            # A code sent about an order belongs to where that order ships: its
+            # delivery address (the customer itself on most website orders).
+            partner = self._wayakit_short_code_target(source, partner)
+
             # Overwrite on every reply: the latest code the customer sends wins
             # (this is how the customer corrects a wrong code).
             if partner.x_national_short_code != short_code:
@@ -69,6 +74,10 @@ class WhatsappMessage(models.Model):
                     message_type='notification',
                     subtype_xmlid='mail.mt_note',
                 )
+                # The source is the latest outgoing WhatsApp to this number, which may
+                # be about an older order (e.g. the 14-day review message): say on the
+                # order which address took the code, so Ops can spot a mismatch.
+                msg._wayakit_note_short_code_on_order(source, partner, short_code)
 
             if self._wayakit_is_salla_order(source):
                 _logger.info(
@@ -79,6 +88,37 @@ class WhatsappMessage(models.Model):
 
             # Confirm back to the customer over WhatsApp (within the 24h window).
             msg._wayakit_send_short_code_confirmation(short_code)
+
+    @api.model
+    def _wayakit_short_code_target(self, source, partner):
+        """The contact the captured code is written on: the delivery address of a
+        sale order source (sale.order's x_national_short_code shows that one), else
+        ``partner`` as resolved. Checked by field presence: other documents (and a
+        source without a delivery address) keep the resolved partner."""
+        if (source and source._name == 'sale.order'
+                and 'partner_shipping_id' in source._fields and source.partner_shipping_id):
+            return source.partner_shipping_id
+        return partner
+
+    def _wayakit_note_short_code_on_order(self, source, partner, short_code):
+        """Internal note on a sale order source naming the address the captured code
+        was written on. Best effort: a failed note never undoes the capture."""
+        if not source or source._name != 'sale.order':
+            return
+        try:
+            with self.env.cr.savepoint():
+                source.sudo().message_post(
+                    body=Markup(
+                        "National Address short code <b>%s</b> received via WhatsApp and "
+                        "saved on the delivery address <b>%s</b>. If the customer meant "
+                        "another order, correct both addresses.") % (
+                            short_code, partner.display_name),
+                    message_type='comment',
+                    subtype_xmlid='mail.mt_note',
+                )
+        except Exception:
+            _logger.warning("WhatsApp short code: note on sale.order(%s) failed (message %s)",
+                            source.id, self.id)
 
     @api.model
     def _wayakit_is_salla_order(self, source):

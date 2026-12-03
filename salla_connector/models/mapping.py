@@ -707,7 +707,7 @@ def normalize_order(order):
 
     {"id", "reference", "status", "created_at" (naive UTC), "currency", "total",
      "vat_rate", "shipping", "cod", "discounts": [{"title", "amount"}],
-     "customer": {"ref", "name"}}
+     "customer": {"ref", "name"}, "payment_method", "delivery_method"}
     Money is as Salla sends it (VAT-inclusive or not is decided by build_lines).
     None for a non-dict or an order without id."""
     if not isinstance(order, dict):
@@ -742,6 +742,9 @@ def normalize_order(order):
         "discounts": discounts,
         "customer": order_customer(order),
         "payment_method": order_payment_method(order),
+        # "shipping" / "pickup" / "" (not PII): the incomplete-address alert skips
+        # pickup orders. Absent from the light API detail = unknown, alerted as shipping.
+        "delivery_method": delivery_method(order),
     }
 
 
@@ -1592,6 +1595,216 @@ def same_buyer(contact, buyer):
     if phone and phone in (e164_ksa(c.get("phone")), e164_ksa(c.get("mobile"))):
         return True
     return bool(email) and email == clean_email(c.get("email"))
+
+
+# ------------------------------------------------------------------ address updates
+# v17.0.5.3.0. Ops type the Aramex waybill by hand from Odoo's delivery address
+# (2026-12-03): Salla cannot print it. The customer often finishes the address ~35 s
+# after order.created, in an order.updated that reaches Odoo after the import, so a
+# known order must take it too. These keys of shipping_address() decide "the customer
+# changed the address": the building number and the district already live inside
+# street / street2, additional_number is never read, and the country is always SA.
+ADDRESS_KEYS = ("street", "street2", "city", "zip", "short_code")
+# A change this soon after the import cannot have reached an Aramex waybill yet.
+ADDRESS_CHANGE_QUIET_MINUTES = 15
+# Stored at import when Salla sent no usable address. Not "": that marks a legacy order
+# (imported before v17.0.5.3.0), which is only filled, and then the first real address
+# of an order that ships to a repeat customer's old street would be ignored.
+NO_ADDRESS_FINGERPRINT = "none"
+
+
+def _fp_key(value):
+    return " ".join(ascii_digits(value).casefold().split())
+
+
+def address_fingerprint(addr):
+    """SHA-1 hex of an address under ADDRESS_KEYS: a shipping_address() dict, or a
+    partner's address with its x_national_short_code as "short_code". Each value is
+    stripped, casefolded, inner spaces collapsed and Arabic-Indic digits made ASCII, so
+    a re-typed but identical address hashes the same. "" when every key is empty.
+    Only this hash is stored on the order: no second copy of the customer's address."""
+    a = addr if isinstance(addr, dict) else {}
+    parts = [_fp_key(a.get(k)) for k in ADDRESS_KEYS]
+    if not any(parts):
+        return ""
+    return hashlib.sha1("\x1f".join(parts + ["sa"]).encode("utf-8")).hexdigest()
+
+
+def import_fingerprint(addr):
+    """What an import stores in salla_ship_to_fingerprint: address_fingerprint(addr), or
+    NO_ADDRESS_FINGERPRINT when there is no address (never "": that means legacy)."""
+    return address_fingerprint(addr) or NO_ADDRESS_FINGERPRINT
+
+
+def address_conflicts(incoming, current, has_code_field=True):
+    """[(key, odoo, salla)] for the ADDRESS_KEYS where Salla's address and the delivery
+    contact Odoo picked at import both hold a value and they differ: the import only
+    fills EMPTY fields of a reused contact, so Odoo kept its own value (e.g. an older
+    short code next to the same street). Empty on either side is not a conflict."""
+    new, cur = incoming if isinstance(incoming, dict) else {}, current or {}
+    out = []
+    for key in ADDRESS_KEYS:
+        if key == "short_code" and not has_code_field:
+            continue
+        salla, odoo = _fp_key(new.get(key)), _fp_key(cur.get(key))
+        if salla and odoo and salla != odoo:
+            out.append((key, text(cur.get(key)), text(new.get(key))))
+    return out
+
+
+def address_update_plan(incoming, current, stored_fingerprint, has_code_field=True,
+                        shipped=False, protected=False):
+    """What to do with an address Salla sent for an order Odoo already has.
+
+    `incoming` = shipping_address() of the new ship_to; `current` = the order's delivery
+    contact under ADDRESS_KEYS (short_code = its x_national_short_code); stored = the
+    order's salla_ship_to_fingerprint. -> dict:
+      action: "none" (no address: pickup / nothing usable) | "unchanged" (same address
+        Salla sent last time: most order.updated are status changes) | "incomplete"
+        (no street or no city: never replace with an emptier address) | "baseline"
+        (legacy order already `shipped`, or whose contact already has street + short
+        code matching Salla's where both have a value: only remember the fingerprint) |
+        "differs" (legacy order whose contact has a street and Salla's street, city or
+        short code is another one: nothing written, only the fingerprint, a note and an
+        Ops activity on a confirmed order) | "same" (Odoo already
+        holds that address) | "apply"
+      fingerprint: what to store afterwards ("" for none / incomplete: not handled)
+      address: the address to write (street/city from Salla; street2, zip and short
+        code from Salla, or Odoo's when Salla sent none: a field is never blanked)
+      changes: [(key, old, new)] between `current` and `address` ("differs": Salla's
+        non-empty values that differ from Odoo's)
+      kept: keys Salla left empty while the place changed (street or city differ):
+        Odoo's old value stays and the note asks to check it (in-place edit only; see
+        address_without_kept for a new delivery address)
+      missing: always [] here; address_without_kept fills it
+      code_invalid: Salla sent a short code that is not 4 letters + 4 digits (it was
+        not used; shipping_address already dropped it, so nothing can raise)
+
+    Only a change of what SALLA sent triggers an update: a hand fix in Odoo differs
+    from Salla but keeps its fingerprint, so it is never overwritten. Legacy orders
+    (no fingerprint: imported before v17.0.5.3.0; an import without an address stores
+    NO_ADDRESS_FINGERPRINT, so its first real address is applied normally) are only
+    filled, never "changed": nothing once shipped (there is no way to tell a change
+    from the address it was imported with); a contact without a street takes the whole
+    address (there is no hand-typed address to protect); one with a street but no
+    short code only gets its EMPTY fields filled, and only when Salla's street and city
+    are the same: filling Salla's code or postal code next to ANOTHER street would pair
+    two buildings on the waybill ("differs" instead). `protected` (the caller's call: an
+    order imported without an address whose delivery contact was edited after the
+    import, i.e. by hand) gets the same legacy rules, so Salla echoing an address back
+    after one of our own status pushes never overwrites what Ops typed."""
+    new, cur = incoming if isinstance(incoming, dict) else {}, current or {}
+    out = {"action": "none", "fingerprint": "", "address": {}, "changes": [],
+           "kept": [], "missing": [], "code_invalid": False}
+    if not new:
+        return out
+    out["code_invalid"] = new.get("short_code_state") == "invalid"
+    fingerprint = address_fingerprint(new)
+    if not fingerprint:
+        return out
+    if fingerprint == text(stored_fingerprint):
+        out["action"] = "unchanged"
+        return out
+    if not _fp_key(new.get("street")) or not _fp_key(new.get("city")):
+        out["action"] = "incomplete"
+        return out
+    out["fingerprint"] = fingerprint
+    legacy = not text(stored_fingerprint) or bool(protected)
+    fill_only = False
+    if legacy:
+        has_street = bool(_fp_key(cur.get("street")))
+        if shipped:
+            out["action"] = "baseline"
+            return out
+        # Odoo's street/city (and short code, when both have one) is another place than
+        # Salla's: never silent. Nothing is written (it may be a hand fix), but Ops are
+        # told: a silent "baseline" here would let Ops type the old address on the
+        # waybill while the customer corrected it in Salla.
+        conflict_keys = ("street", "city") + (("short_code",) if has_code_field else ())
+        conflict = has_street and any(
+            _fp_key(new.get(k)) and _fp_key(cur.get(k))
+            and _fp_key(new.get(k)) != _fp_key(cur.get(k))
+            for k in conflict_keys)
+        # Odoo's city empty is not "the same place" for a silent baseline: Salla's
+        # city would never reach the waybill (-> differs below, Ops told).
+        if not conflict and has_street and _fp_key(cur.get("city")) and (
+                _fp_key(cur.get("short_code")) or not has_code_field):
+            out["action"] = "baseline"
+            return out
+        if conflict or (has_street and any(_fp_key(new.get(k)) != _fp_key(cur.get(k))
+                                           for k in ("street", "city"))):
+            out["action"] = "differs"
+            out["changes"] = [(k, text(cur.get(k)), text(new.get(k))) for k in ADDRESS_KEYS
+                              if (k != "short_code" or has_code_field)
+                              and _fp_key(new.get(k))
+                              and _fp_key(new.get(k)) != _fp_key(cur.get(k))]
+            return out
+        fill_only = has_street
+    moved = not fill_only and any(_fp_key(new.get(k)) != _fp_key(cur.get(k))
+                                  for k in ("street", "city"))
+    address = {}
+    for key in ADDRESS_KEYS:
+        value, old = text(new.get(key)), text(cur.get(key))
+        if fill_only:
+            address[key] = old or value
+        elif key in ("street", "city") or value:
+            address[key] = value
+        else:
+            address[key] = old
+            if moved and old:
+                out["kept"].append(key)
+    if not has_code_field:
+        address["short_code"] = ""
+    out["address"] = address
+    out["changes"] = [(k, text(cur.get(k)), address[k]) for k in ADDRESS_KEYS
+                      if _fp_key(cur.get(k)) != _fp_key(address[k])]
+    out["action"] = "apply" if out["changes"] else "same"
+    return out
+
+
+def address_without_kept(plan, current):
+    """`plan` (address_update_plan, action "apply") for a delivery address that is NOT
+    the one Odoo had: a new or reused delivery child ("moved"), or the address saved for
+    the next order ("shipped"). The values `kept` from the old contact are blanked, so
+    the new address only holds what Salla sent: an old short code next to a new street
+    would send the package to the old building, and an empty code is what the
+    incomplete-address cron alerts on. -> a new dict: address without those values,
+    kept = [], missing = the blanked keys, changes recomputed against `current`. The
+    fingerprint (Salla's address) is unchanged."""
+    out = dict(plan)
+    cur = current or {}
+    missing = list(plan.get("kept") or [])
+    address = dict(plan.get("address") or {})
+    for key in missing:
+        address[key] = ""
+    out["address"] = address
+    out["kept"] = []
+    out["missing"] = missing
+    out["changes"] = [(k, text(cur.get(k)), text(address.get(k))) for k in ADDRESS_KEYS
+                      if _fp_key(cur.get(k)) != _fp_key(address.get(k))]
+    return out
+
+
+def address_change_alerts_ops(order_state, shipped, created, now,
+                              quiet_minutes=ADDRESS_CHANGE_QUIET_MINUTES):
+    """Does an applied address change need an Ops activity? Always once a delivery is
+    validated (the package may be on its way to the old address). Otherwise only for a
+    confirmed order changed more than `quiet_minutes` after its import (`created`,
+    naive UTC): before that nobody can have typed the Aramex waybill. A quotation is
+    not packed, nothing to correct."""
+    if shipped:
+        return True
+    if text(order_state) != "sale" or not created or not now:
+        return False
+    return now - created > timedelta(minutes=quiet_minutes)
+
+
+def address_incomplete(street, short_code, has_code_field=True):
+    """True when a delivery contact cannot be shipped to as is: no street, or no
+    national short code (when the field exists)."""
+    if not _fp_key(street):
+        return True
+    return bool(has_code_field) and not _fp_key(short_code)
 
 
 # ================================================================== F5: invoices, payments

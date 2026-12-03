@@ -5,6 +5,7 @@ Run:  python3 salla_connector/tests/test_mapping.py
 All secrets/tokens below are obviously fake test values.
 """
 import ast
+import copy
 import hashlib
 import hmac
 import inspect
@@ -6986,6 +6987,731 @@ def test_registered_customer_safety_net():
 
 
 
+# --- Address change after import (v17.0.5.3.0) --------------------------------
+# All addresses / codes below are FAKE. A ship_to goes through the same pipeline the
+# queue uses: webhook body -> webhook_ship_to -> dump (row) -> load -> with_ship_to({})
+# -> buyer()["address"] (what _salla_apply_ship_to feeds address_update_plan).
+
+def _addr_via_queue(ship_to):
+    body = dict(_real_webhook_body(ship_to), event="order.updated")
+    row = mapping.dump_ship_to(mapping.webhook_ship_to(body))
+    return mapping.buyer(mapping.with_ship_to({}, mapping.load_ship_to(row)))["address"]
+
+
+def _cur(**kw):
+    """A delivery contact as _salla_address_of returns it (short_code = its code)."""
+    base = {"street": "", "street2": "", "city": "", "zip": "", "short_code": ""}
+    base.update(kw)
+    return base
+
+
+_FULL = {"street": "1234 Fake Line 1", "street2": "Fake District", "city": "FakeCity",
+         "zip": "12345", "short_code": "ABCD1234"}
+
+
+def test_address_fingerprint_empty_and_shape():
+    for empty in ({}, None, "", [], 42, _cur(), {"name": "Fake Receiver"},
+                  {"street": "   ", "city": "\t", "short_code_state": "missing"}):
+        assert mapping.address_fingerprint(empty) == "", empty
+    fp = mapping.address_fingerprint(_FULL)
+    assert re.fullmatch(r"[0-9a-f]{40}", fp), fp
+    # A hash, never the address itself.
+    for value in _FULL.values():
+        assert value.lower() not in fp
+
+
+def test_address_fingerprint_normalization():
+    fp = mapping.address_fingerprint(_FULL)
+    retyped = {"street": "  1234   FAKE line 1 ", "street2": "fake   DISTRICT",
+               "city": "FAKECITY ", "zip": " 12345", "short_code": "abcd1234"}
+    assert mapping.address_fingerprint(retyped) == fp
+    # Arabic-Indic digits (U+0660..) and Extended (U+06F0..) are the same numbers.
+    arabic = dict(_FULL, street="١٢٣٤ Fake Line 1",
+                  zip="۱۲۳۴۵",
+                  short_code="ABCD١٢٣٤")
+    assert mapping.address_fingerprint(arabic) == fp
+    # Arabic letters: casefold is a no-op, spacing still collapsed.
+    ar1 = dict(_FULL, city="الرياض")
+    ar2 = dict(_FULL, city="  الرياض  ")
+    assert mapping.address_fingerprint(ar1) == mapping.address_fingerprint(ar2) != fp
+    # Keys outside ADDRESS_KEYS are ignored (shipping_address extras, a partner name).
+    noisy = dict(_FULL, name="Fake Receiver", short_code_state="ok",
+                 short_code_raw="abcd 1234", phone="+966500000009", country="MX")
+    assert mapping.address_fingerprint(noisy) == fp
+    # None values behave like "".
+    assert mapping.address_fingerprint(dict(_FULL, street2=None)) == \
+        mapping.address_fingerprint(dict(_FULL, street2=""))
+
+
+def test_address_fingerprint_every_key_counts():
+    fp = mapping.address_fingerprint(_FULL)
+    seen = {fp}
+    for key, other in (("street", "1235 Fake Line 1"), ("street2", "Other District"),
+                       ("city", "OtherCity"), ("zip", "12346"),
+                       ("short_code", "ABCD1235")):
+        changed = mapping.address_fingerprint(dict(_FULL, **{key: other}))
+        assert changed and changed not in seen, key
+        seen.add(changed)
+        # Emptying one field is a different address too (not "")
+        emptied = mapping.address_fingerprint(dict(_FULL, **{key: ""}))
+        assert emptied and emptied != fp, key
+    # Values cannot slide between keys: "a b" + "" differs from "a" + "b".
+    a = mapping.address_fingerprint(_cur(street="Fake Line", street2="", city="C"))
+    b = mapping.address_fingerprint(_cur(street="Fake", street2="Line", city="C"))
+    assert a != b
+    # Inner spaces matter as words, not as count: "Fake Line" != "FakeLine".
+    assert mapping.address_fingerprint(_cur(street="FakeLine", city="C")) != a
+
+
+def test_address_fingerprint_queue_roundtrip_matches_import():
+    """The import fingerprint (API detail + queued ship_to) equals the fingerprint of a
+    later order.updated with the SAME address: that is what makes it "unchanged"."""
+    st = _real_ship_to()
+    row = mapping.dump_ship_to(mapping.webhook_ship_to(_real_webhook_body(st)))
+    api_detail = {"id": 900002, "reference_id": 70000002, "status": {"slug": "under_review"},
+                  "customer": {"id": 7700002, "mobile": "500000001", "mobile_code": "+966"}}
+    imported = mapping.buyer(mapping.with_ship_to(api_detail, mapping.load_ship_to(row)))
+    fp_import = mapping.address_fingerprint(imported["address"])
+    assert fp_import
+    later = mapping.buyer(mapping.with_ship_to({}, mapping.load_ship_to(row)))["address"]
+    assert mapping.address_fingerprint(later) == fp_import
+    # Same address, retyped with other case/spaces and coordinates moved -> same.
+    st2 = _real_ship_to(city="  fakecity ", address_line="FAKE  line 1",
+                        latitude="24.5", longitude="46.5", short_address="ABCD-1234")
+    assert mapping.address_fingerprint(_addr_via_queue(st2)) == fp_import
+    # Receiver name / phone changes alone are NOT an address change.
+    st3 = _real_ship_to(name="Other Fake Receiver", phone="+966500000077")
+    assert mapping.address_fingerprint(_addr_via_queue(st3)) == fp_import
+    # A different short code is.
+    st4 = _real_ship_to(short_address="wxyz 4321")
+    assert mapping.address_fingerprint(_addr_via_queue(st4)) != fp_import
+    # And so is the partner-shaped view of the same values (what _salla_delivery_exact
+    # compares against a delivery child).
+    partner_view = {k: imported["address"][k] for k in mapping.ADDRESS_KEYS}
+    assert mapping.address_fingerprint(partner_view) == fp_import
+
+
+def test_address_update_plan_none_and_unchanged():
+    p = mapping.address_update_plan({}, _cur(**_FULL), "f" * 40)
+    assert p["action"] == "none" and p["fingerprint"] == "" and p["address"] == {}
+    p = mapping.address_update_plan(None, None, None)
+    assert p["action"] == "none"
+    # Only a name (no address key) -> nothing usable.
+    p = mapping.address_update_plan({"name": "Fake Receiver"}, _cur(), "")
+    assert p["action"] == "none"
+    # Same fingerprint as stored -> unchanged, EVEN THOUGH Odoo's contact differs
+    # (Ops fixed the street by hand): the manual fix is protected.
+    stored = mapping.address_fingerprint(_FULL)
+    hand_fixed = _cur(**dict(_FULL, street="99 Hand Fixed Street", short_code="WXYZ9876"))
+    p = mapping.address_update_plan(dict(_FULL), hand_fixed, stored)
+    assert p["action"] == "unchanged" and p["changes"] == [] and p["address"] == {}
+    assert p["fingerprint"] == ""            # nothing new to store
+    # Retyped identical address from Salla -> still unchanged.
+    retyped = dict(_FULL, street=" 1234 FAKE LINE 1", city="fakecity")
+    assert mapping.address_update_plan(retyped, hand_fixed, stored)["action"] == "unchanged"
+
+
+def test_address_update_plan_incomplete_never_replaces():
+    full_cur = _cur(**_FULL)
+    stored = mapping.address_fingerprint(dict(_FULL, street="0001 Old Street"))
+    for incoming in (dict(_FULL, street=""), dict(_FULL, city=""),
+                     dict(_FULL, street="  ", city="  "),
+                     {"city": "OtherCity", "short_code": "WXYZ9876"},
+                     {"street": "5 New Street", "zip": "54321"}):
+        for stored_fp in (stored, ""):       # also on legacy orders
+            p = mapping.address_update_plan(incoming, full_cur, stored_fp)
+            assert p["action"] == "incomplete", (incoming, stored_fp, p)
+            assert p["fingerprint"] == "" and p["address"] == {} and p["changes"] == []
+    # shipped does not turn an incomplete address into anything else
+    p = mapping.address_update_plan({"city": "X"}, full_cur, stored, shipped=True)
+    assert p["action"] == "incomplete"
+
+
+def test_address_update_plan_moved_keeps_missing_fields():
+    old = dict(_FULL)
+    stored = mapping.address_fingerprint(old)
+    # Customer moved: new street + city, Salla sent no district, zip nor short code.
+    incoming = {"street": "77 New Fake Road", "street2": "", "city": "NewCity",
+                "zip": "", "short_code": "", "short_code_state": "missing"}
+    p = mapping.address_update_plan(incoming, _cur(**old), stored)
+    assert p["action"] == "apply", p
+    assert p["fingerprint"] == mapping.address_fingerprint(incoming) != stored
+    a = p["address"]
+    assert a["street"] == "77 New Fake Road" and a["city"] == "NewCity"
+    # never blank a field: Odoo's old values stay, and the note must flag them
+    assert a["street2"] == "Fake District" and a["zip"] == "12345"
+    assert a["short_code"] == "ABCD1234"
+    assert sorted(p["kept"]) == ["short_code", "street2", "zip"], p["kept"]
+    assert [c[0] for c in p["changes"]] == ["street", "city"]
+    assert ("street", "1234 Fake Line 1", "77 New Fake Road") in p["changes"]
+    assert not p["code_invalid"]
+
+
+def test_address_update_plan_same_place_adds_code():
+    """The real 2026-11-29 case: order.created had the street, order.updated adds the
+    short code (and zip). Not "moved" -> nothing is listed as kept."""
+    first = {"street": "1234 Fake Line 1", "street2": "Fake District", "city": "FakeCity",
+             "zip": "", "short_code": ""}
+    stored = mapping.address_fingerprint(first)
+    incoming = dict(first, zip="12345", short_code="ABCD1234", street2="")
+    p = mapping.address_update_plan(incoming, _cur(**first), stored)
+    assert p["action"] == "apply"
+    assert p["kept"] == []                       # same place: no warning
+    assert p["address"]["street2"] == "Fake District"   # still never blanked
+    assert sorted(c[0] for c in p["changes"]) == ["short_code", "zip"]
+    assert ("short_code", "", "ABCD1234") in p["changes"]
+
+
+def test_address_update_plan_only_short_code_changes():
+    stored = mapping.address_fingerprint(_FULL)
+    incoming = dict(_FULL, short_code="WXYZ9876")
+    p = mapping.address_update_plan(incoming, _cur(**_FULL), stored)
+    assert p["action"] == "apply" and p["changes"] == [
+        ("short_code", "ABCD1234", "WXYZ9876")]
+    # Code removed in Salla: Odoo's code kept, nothing to apply -> "same"
+    no_code = dict(_FULL, short_code="")
+    p = mapping.address_update_plan(no_code, _cur(**_FULL), stored)
+    assert p["action"] == "same" and p["changes"] == [], p
+    assert p["address"]["short_code"] == "ABCD1234"
+    assert p["fingerprint"] == mapping.address_fingerprint(no_code)
+
+
+def test_address_update_plan_invalid_code_is_skipped():
+    """shipping_address drops an invalid code to "" (state invalid): the plan flags it
+    and keeps Odoo's code, never handing the constraint a bad value."""
+    addr = _addr_via_queue(_real_ship_to(short_address="AB12", address_line="5 New Road",
+                                         city="NewCity"))
+    assert addr["short_code"] == "" and addr["short_code_state"] == "invalid"
+    stored = mapping.address_fingerprint(_FULL)
+    p = mapping.address_update_plan(addr, _cur(**_FULL), stored)
+    assert p["action"] == "apply" and p["code_invalid"] is True
+    assert p["address"]["short_code"] == "ABCD1234"
+    assert "short_code" in p["kept"]
+    assert all(c[0] != "short_code" for c in p["changes"])
+    assert re.fullmatch(r"[A-Z]{4}[0-9]{4}", p["address"]["short_code"])
+    # Invalid code and Odoo has none: written as "" -> the partner gets False, valid.
+    p = mapping.address_update_plan(addr, _cur(street="Old", city="OldCity"),
+                                    mapping.address_fingerprint({"street": "Old",
+                                                                 "city": "OldCity"}))
+    assert p["code_invalid"] and p["address"]["short_code"] == ""
+    # Every code variant shipping_address can produce is either valid or "".
+    for raw in ("abcd 1234", "ABCD-1234", "ابتث1234", "ABCD12345",
+                "1234ABCD", "ABC1234", "????", "abcd١٢٣٤"):
+        a = _addr_via_queue(_real_ship_to(short_address=raw))
+        assert a["short_code"] == "" or re.fullmatch(r"[A-Z]{4}[0-9]{4}", a["short_code"]), raw
+
+
+def test_address_update_plan_same():
+    """Salla's address changed vs the stored fingerprint, but Odoo already holds it
+    (Ops typed the new one by hand first) -> "same": only the fingerprint moves."""
+    stored = mapping.address_fingerprint(dict(_FULL, street="Old St"))
+    p = mapping.address_update_plan(dict(_FULL, street=" 1234 fake line 1"),
+                                    _cur(**_FULL), stored)
+    assert p["action"] == "same" and p["changes"] == [] and p["fingerprint"]
+
+
+def test_address_update_plan_legacy_rules():
+    incoming = dict(_FULL)
+    # (a) legacy + contact complete (street + code) but Salla's street, city AND code
+    # are another place -> "differs" (2026-12-03, was a silent baseline): nothing
+    # written (could be a hand fix), but Ops are told instead of typing the old
+    # address on the waybill.
+    cur = _cur(street="Hand Typed 9", city="HandCity", short_code="QRST5678")
+    p = mapping.address_update_plan(incoming, cur, "")
+    assert p["action"] == "differs" and p["address"] == {}, p
+    assert {c[0] for c in p["changes"]} >= {"street", "city", "short_code"}
+    assert p["fingerprint"] == mapping.address_fingerprint(incoming)
+    # stored=None / False count as legacy too
+    assert mapping.address_update_plan(incoming, cur, None)["action"] == "differs"
+    assert mapping.address_update_plan(incoming, cur, False)["action"] == "differs"
+    # (a') same street + city, only the short code differs -> "differs" too: another
+    # building's code is what Ops would type on the waybill.
+    cur = _cur(street="1234 Fake Line 1", city="FakeCity", short_code="QRST5678")
+    p = mapping.address_update_plan(incoming, cur, "")
+    keys = [c[0] for c in p["changes"]]
+    assert p["action"] == "differs" and "short_code" in keys, p
+    assert "street" not in keys and "city" not in keys, p
+    # (a'') same street + city + code (Odoo's zip/street2 retyped or empty) -> baseline,
+    # silent: it is the same place.
+    cur = _cur(street=" 1234 FAKE line 1", city="fakecity", short_code="abcd1234")
+    p = mapping.address_update_plan(incoming, cur, "")
+    assert p["action"] == "baseline" and p["address"] == {} and p["changes"] == [], p
+    # Salla without a code + Odoo with one, same place -> baseline (empty is no conflict)
+    p = mapping.address_update_plan(dict(incoming, short_code=""),
+                                    _cur(street="1234 Fake Line 1", city="FakeCity",
+                                         short_code="QRST5678"), "")
+    assert p["action"] == "baseline", p
+    # protected (hand-edited "none" order) follows the same rules
+    cur = _cur(street="Hand Typed 9", city="HandCity", short_code="QRST5678")
+    p = mapping.address_update_plan(incoming, cur, mapping.NO_ADDRESS_FINGERPRINT,
+                                    protected=True)
+    assert p["action"] == "differs", p
+    # (b) legacy + already shipped -> baseline even with an empty contact
+    p = mapping.address_update_plan(incoming, _cur(), "", shipped=True)
+    assert p["action"] == "baseline" and p["fingerprint"]
+    # (c) legacy + street but no code + Salla's street/city is ANOTHER place ->
+    # "differs" (round 3): nothing written, filling Salla's code next to a hand-typed
+    # street would pair two buildings on the waybill.
+    cur = _cur(street="Hand Typed 9", city="HandCity", zip="")
+    p = mapping.address_update_plan(incoming, cur, "")
+    assert p["action"] == "differs", p
+    assert p["address"] == {} and p["kept"] == [] and p["missing"] == []
+    assert p["fingerprint"] == mapping.address_fingerprint(incoming)
+    # (c') same street + city (retyped) -> FILL only: Odoo's text stays, empties filled
+    cur = _cur(street=" 1234  fake LINE 1", city="FAKECITY", zip="")
+    p = mapping.address_update_plan(incoming, cur, "")
+    assert p["action"] == "apply", p
+    a = p["address"]
+    # Odoo's own text (only stripped), not Salla's spelling
+    assert a["street"] == "1234  fake LINE 1" and a["city"] == "FAKECITY"
+    assert a["short_code"] == "ABCD1234" and a["zip"] == "12345"
+    assert a["street2"] == "Fake District"
+    assert {c[0] for c in p["changes"]} == {"street2", "zip", "short_code"}
+    assert p["kept"] == []
+    # (d) legacy + no street at all -> whole address
+    cur = _cur(city="CustomerCity")
+    p = mapping.address_update_plan(incoming, cur, "")
+    assert p["action"] == "apply" and p["address"] == {k: _FULL[k] for k in
+                                                       mapping.ADDRESS_KEYS}
+    assert ("city", "CustomerCity", "FakeCity") in p["changes"]
+    # (e) legacy, no code field installed: the same street + city is enough for
+    # baseline; another place -> differs (never silent)
+    p = mapping.address_update_plan(incoming, _cur(street="1234 Fake Line 1",
+                                                   city="FakeCity"), "",
+                                    has_code_field=False)
+    assert p["action"] == "baseline", p
+    p = mapping.address_update_plan(incoming, _cur(street="Hand 1", city="C"), "",
+                                    has_code_field=False)
+    assert p["action"] == "differs", p
+    assert all(c[0] != "short_code" for c in p["changes"])
+
+
+def test_address_update_plan_no_code_field():
+    stored = mapping.address_fingerprint(dict(_FULL, street="Old St"))
+    p = mapping.address_update_plan(dict(_FULL), _cur(street="Old St", city="FakeCity"),
+                                    stored, has_code_field=False)
+    assert p["action"] == "apply"
+    assert p["address"]["short_code"] == ""
+    assert all(c[0] != "short_code" for c in p["changes"])
+
+
+def test_address_update_plan_shipped_not_legacy_still_applies():
+    """Shipped is only special for legacy orders in the pure plan: a change of a
+    fingerprinted shipped order is "apply" and Odoo decides (child + alert)."""
+    stored = mapping.address_fingerprint(_FULL)
+    p = mapping.address_update_plan(dict(_FULL, street="77 New Fake Road"),
+                                    _cur(**_FULL), stored, shipped=True)
+    assert p["action"] == "apply" and p["changes"] == [
+        ("street", "1234 Fake Line 1", "77 New Fake Road")]
+
+
+def test_address_update_plan_never_mutates_inputs():
+    incoming, cur = dict(_FULL, street="New 1"), _cur(**_FULL)
+    snap_in, snap_cur = dict(incoming), dict(cur)
+    mapping.address_update_plan(incoming, cur, mapping.address_fingerprint(_FULL))
+    assert incoming == snap_in and cur == snap_cur
+
+
+def test_address_change_alerts_ops():
+    created = datetime(2026, 12, 3, 9, 0, 0)
+    f = mapping.address_change_alerts_ops
+    assert mapping.ADDRESS_CHANGE_QUIET_MINUTES == 15
+    # shipped: always, whatever the state / time
+    for state in ("sale", "draft", "sent", "done"):
+        assert f(state, True, created, created) is True
+    assert f("sale", True, None, None) is True
+    # confirmed: strictly more than 15 min
+    assert f("sale", False, created, created + timedelta(minutes=14, seconds=59)) is False
+    assert f("sale", False, created, created + timedelta(minutes=15)) is False
+    assert f("sale", False, created, created + timedelta(minutes=15, seconds=1)) is True
+    assert f("sale", False, created, created + timedelta(days=3)) is True
+    # quotations / cancelled: never (nothing packed)
+    for state in ("draft", "sent", "cancel", "", None):
+        assert not f(state, False, created, created + timedelta(hours=5)), state
+    # unknown dates: no alert
+    assert not f("sale", False, None, created)
+    assert not f("sale", False, created, None)
+    # custom window
+    assert f("sale", False, created, created + timedelta(minutes=6), quiet_minutes=5)
+    assert not f("sale", False, created, created + timedelta(minutes=4), quiet_minutes=5)
+
+
+def test_address_incomplete():
+    f = mapping.address_incomplete
+    assert f("", "ABCD1234") and f(None, "ABCD1234") and f("   ", "ABCD1234")
+    assert f(False, False)
+    assert f("1234 Fake Line 1", "") and f("1234 Fake Line 1", None)
+    assert f("1234 Fake Line 1", "  ")
+    assert not f("1234 Fake Line 1", "ABCD1234")
+    # without the code field only the street counts
+    assert not f("1234 Fake Line 1", "", has_code_field=False)
+    assert f("", "", has_code_field=False)
+
+
+def test_normalize_order_delivery_method():
+    base = {"id": 900003, "reference_id": 70000003, "status": {"slug": "under_review"}}
+    assert mapping.normalize_order(dict(base, delivery_method="shipping"))[
+        "delivery_method"] == "shipping"
+    assert mapping.normalize_order(dict(base, delivery_method="Pickup"))[
+        "delivery_method"] == "pickup"
+    assert mapping.normalize_order(base)["delivery_method"] == ""
+    assert mapping.normalize_order(dict(base, delivery_method=None))["delivery_method"] == ""
+
+
+# --- Address change, round 2: import without address, import conflicts -----------
+
+def test_import_fingerprint_no_address_is_none_marker():
+    """An import with no usable address stores "none", never "": "" is the legacy marker
+    (fill-only), and a repeat customer's old street would then hide the first real
+    address the customer sends."""
+    none = mapping.NO_ADDRESS_FINGERPRINT
+    assert none == "none" and none != ""
+    for empty in (None, {}, "", [], _cur(), {"name": "Fake Receiver"},
+                  {"street": "  ", "city": "\t", "short_code_state": "missing"}):
+        assert mapping.import_fingerprint(empty) == none, empty
+    fp = mapping.import_fingerprint(_FULL)
+    assert fp == mapping.address_fingerprint(_FULL)
+    assert re.fullmatch(r"[0-9a-f]{40}", fp)
+    # The marker can never equal a real fingerprint (not 40 hex chars), so an incoming
+    # address is never "unchanged" against it.
+    assert not re.fullmatch(r"[0-9a-f]{40}", none)
+    # An import through the real queue pipeline with no ship_to at all.
+    nothing = mapping.buyer(mapping.with_ship_to({}, {}))["address"]
+    assert mapping.import_fingerprint(nothing) == none
+    # A ship_to with only the receiver (Salla's order.created before the customer
+    # typed the address) -> "none" too.
+    only_name = mapping.buyer(mapping.with_ship_to({}, {"name": "Fake Receiver"}))["address"]
+    assert mapping.import_fingerprint(only_name) == none
+
+
+def test_address_update_plan_after_no_address_import_applies():
+    """Reviewer blocker 2: repeat customer, the reused contact has an OLD street + code,
+    Salla's order.created had no address -> stored "none". The full address that follows
+    must be applied in full (not "baseline", not fill-only)."""
+    none = mapping.NO_ADDRESS_FINGERPRINT
+    old = _cur(street="1 Old Fake Street", street2="Old District", city="OldCity",
+               zip="11111", short_code="QRST1111")
+    p = mapping.address_update_plan(dict(_FULL), old, none)
+    assert p["action"] == "apply", p
+    assert p["fingerprint"] == mapping.address_fingerprint(_FULL)
+    assert p["address"] == {k: _FULL[k] for k in mapping.ADDRESS_KEYS}
+    assert [c[0] for c in p["changes"]] == list(mapping.ADDRESS_KEYS)
+    assert ("short_code", "QRST1111", "ABCD1234") in p["changes"]
+    assert p["kept"] == []
+    # The same input with "" (a real legacy order) is NOT applied: nothing written,
+    # only "differs" (note + Ops activity). The difference between the two markers is
+    # the whole fix.
+    p = mapping.address_update_plan(dict(_FULL), old, "")
+    assert p["action"] == "differs" and p["address"] == {}, p
+    # "none" + shipped -> still "apply" (Odoo then saves a child and alerts Ops);
+    # a legacy shipped order would only get a baseline.
+    p = mapping.address_update_plan(dict(_FULL), old, none, shipped=True)
+    assert p["action"] == "apply"
+    assert mapping.address_update_plan(dict(_FULL), old, "", shipped=True)["action"] == \
+        "baseline"
+    # "none" + the contact already holds exactly that address -> "same".
+    p = mapping.address_update_plan(dict(_FULL, city=" fakecity "), _cur(**_FULL), none)
+    assert p["action"] == "same" and p["changes"] == [] and p["fingerprint"]
+    # "none" + incoming still incomplete -> "incomplete", nothing stored (the later,
+    # complete order.updated is still processed).
+    p = mapping.address_update_plan({"city": "FakeCity"}, old, none)
+    assert p["action"] == "incomplete" and p["fingerprint"] == ""
+    # "none" + moved without a code -> the old building's code is KEPT and flagged.
+    p = mapping.address_update_plan(dict(_FULL, short_code=""), old, none)
+    assert p["action"] == "apply" and p["address"]["short_code"] == "QRST1111"
+    assert "short_code" in p["kept"]
+
+
+def test_address_update_plan_kept_code_flags_only_when_moved():
+    """`kept` short_code (Odoo's code next to a NEW street/city) is what makes Odoo alert
+    Ops even inside the quiet window. Same street + city without code -> not kept."""
+    stored = mapping.address_fingerprint(dict(_FULL, zip="99999"))
+    # Same place (street + city equal), Salla sent no code, only zip differs.
+    p = mapping.address_update_plan(dict(_FULL, short_code="", zip="12346"),
+                                    _cur(**_FULL), stored)
+    assert p["action"] == "apply" and p["kept"] == []
+    assert p["address"]["short_code"] == "ABCD1234"
+    # City changes only (street identical) -> moved, code kept and flagged.
+    p = mapping.address_update_plan(dict(_FULL, city="OtherCity", short_code=""),
+                                    _cur(**_FULL), stored)
+    assert "short_code" in p["kept"]
+    # Contact had no code: nothing to keep, nothing flagged.
+    p = mapping.address_update_plan(dict(_FULL, street="77 New Fake Road", short_code=""),
+                                    _cur(**dict(_FULL, short_code="")), stored)
+    assert "short_code" not in p["kept"] and p["address"]["short_code"] == ""
+    # Moved WITH a new valid code: replaced, not kept.
+    p = mapping.address_update_plan(dict(_FULL, street="77 New Fake Road",
+                                         short_code="WXYZ9876"), _cur(**_FULL), stored)
+    assert p["kept"] == [] and ("short_code", "ABCD1234", "WXYZ9876") in p["changes"]
+
+
+def test_address_conflicts():
+    f = mapping.address_conflicts
+    assert f(_FULL, _cur(**_FULL)) == []
+    assert f(None, None) == [] and f({}, _cur(**_FULL)) == [] and f(_FULL, {}) == []
+    # Empty on either side is not a conflict (the import filled it, or Salla sent none).
+    assert f(dict(_FULL, short_code=""), _cur(**_FULL)) == []
+    assert f(_FULL, _cur(**dict(_FULL, short_code=""))) == []
+    # Retyped / Arabic-Indic digits are the same value.
+    same = dict(_FULL, street=" 1234  FAKE line 1", city="fakecity",
+                short_code="ABCD١٢٣٤", zip="۱۲۳۴۵")
+    assert f(same, _cur(**_FULL)) == []
+    # A real difference: (key, Odoo's text, Salla's text), ADDRESS_KEYS order.
+    odoo = _cur(**dict(_FULL, short_code="QRST1111", city="OldCity"))
+    got = f(_FULL, odoo)
+    assert got == [("city", "OldCity", "FakeCity"), ("short_code", "QRST1111", "ABCD1234")]
+    # Without the code field the short code never counts.
+    assert f(_FULL, odoo, has_code_field=False) == [("city", "OldCity", "FakeCity")]
+    # Every key can conflict.
+    other = {"street": "9 Other", "street2": "Other D", "city": "Other C", "zip": "99999",
+             "short_code": "WXYZ9876"}
+    assert [k for k, _o, _s in f(_FULL, _cur(**other))] == list(mapping.ADDRESS_KEYS)
+    # Pure: inputs untouched.
+    a, b = dict(_FULL), _cur(**other)
+    sa, sb = dict(a), dict(b)
+    f(a, b)
+    assert a == sa and b == sb
+
+
+def test_address_update_wiring_static():
+    """Needs Odoo, so read as source: the queue path applies the address BEFORE the API
+    GET and only for a known order without a listing summary; the import stores the
+    fingerprint and the delivery method; logs never carry address values."""
+    path = os.path.join(os.path.dirname(__file__), "..", "models", "salla_backend.py")
+    with open(path, encoding="utf-8") as f:
+        tree = ast.parse(f.read())
+    fns = {n.name: ast.unparse(n) for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
+    sync = fns["_sync_order"]
+    i_apply = sync.index("existing._salla_apply_ship_to_safe(self._queued_ship_to(order_id))")
+    assert sync.rfind("if existing and summary is None:", 0, i_apply) != -1
+    assert i_apply < sync.index("raw = self._fetch_order(order_id)")
+    assert i_apply < sync.index("existing._salla_apply_status(")
+    assert sync.count("_salla_apply_ship_to") == 1, "reconcile path must not apply"
+    cron = fns["cron_reconcile_orders"]
+    i_alert = cron.index("_salla_alert_incomplete_addresses(backend)")
+    assert cron.rfind("with self.env.cr.savepoint():", 0, i_alert) != -1
+    create = _sale_order_fn("_create_from_salla")
+    # import_fingerprint, not address_fingerprint: an import WITHOUT an address must
+    # store "none", never "" (that is the legacy marker, fill-only).
+    assert "'salla_ship_to_fingerprint': mapping.import_fingerprint(" in create
+    assert "mapping.address_fingerprint(" not in create
+    # The import conflict note runs AFTER the order exists, outside the create
+    # savepoint (a note failure must not roll back the import).
+    i_create = create.index("so = self.create(vals)")
+    i_note = create.index("so._salla_note_address_conflicts(")
+    assert i_create < i_note < create.index("so._salla_reconcile_total(plan)")
+    note_src = _sale_order_fn("_salla_note_address_conflicts")
+    assert "except Exception" in note_src and "with self.env.cr.savepoint():" in note_src
+    assert "mt_note" in note_src, "internal note, never e-mailed to the customer"
+    shared_src = _sale_order_fn("_salla_partner_shared")
+    assert "is_company" in shared_src and "child_ids" in shared_src
+    assert "'salla_delivery_method': order.get('delivery_method') or False" in create
+    safe = _sale_order_fn("_salla_apply_ship_to_safe")
+    assert "with self.env.cr.savepoint():" in safe and "except Exception" in safe
+    apply_src = _sale_order_fn("_salla_apply_ship_to")
+    # customer is never re-pointed
+    assert "'partner_id'" not in apply_src and "partner_id =" not in apply_src.replace(
+        "self.partner_id", "")
+    # No address value reaches a log line (PII): only ids, outcome and key names.
+    pii = ("address", "street", "city", "phone", "receiver", "short_code", "buyer",
+           "ship_to", "vals", "body", "str(e)")
+    for name in ("_salla_apply_ship_to", "_salla_apply_ship_to_safe",
+                 "_salla_alert_incomplete_addresses", "_salla_set_shipping",
+                 "_salla_note_address_conflicts"):
+        fn = ast.parse(_sale_order_fn(name))
+        for node in ast.walk(fn):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and \
+                    isinstance(node.func.value, ast.Name) and node.func.value.id == "_logger":
+                args = " ".join(ast.unparse(a) for a in node.args[1:])
+                for word in pii:
+                    assert word not in args, (name, ast.unparse(node))
+
+
+# --- Address change, round 3: no carry-over to a new address, "differs", protected --
+
+def test_address_without_kept_blanks_old_values():
+    """Reviewer blocker round 3: a NEW delivery address (moved / shipped) must hold only
+    Salla's values. The old building's code, zip and district are blanked, listed as
+    missing, and the changes are recomputed against the old contact."""
+    old = _cur(**_FULL)
+    stored = mapping.address_fingerprint(_FULL)
+    incoming = {"street": "77 New Fake Road", "street2": "", "city": "NewCity",
+                "zip": "", "short_code": "", "short_code_state": "missing"}
+    plan = mapping.address_update_plan(incoming, old, stored)
+    assert sorted(plan["kept"]) == ["short_code", "street2", "zip"]
+    snap = copy.deepcopy(plan)
+    out = mapping.address_without_kept(plan, old)
+    # input plan untouched (a new dict, address copied)
+    assert plan == snap and out is not plan and out["address"] is not plan["address"]
+    assert out["address"] == {"street": "77 New Fake Road", "street2": "",
+                              "city": "NewCity", "zip": "", "short_code": ""}
+    assert out["kept"] == [] and sorted(out["missing"]) == ["short_code", "street2", "zip"]
+    assert out["fingerprint"] == plan["fingerprint"] == mapping.address_fingerprint(incoming)
+    assert out["action"] == "apply"
+    # every key differs from the old contact now, old -> "" for the blanked ones
+    assert ("short_code", "ABCD1234", "") in out["changes"]
+    assert ("zip", "12345", "") in out["changes"]
+    assert ("street2", "Fake District", "") in out["changes"]
+    assert ("street", "1234 Fake Line 1", "77 New Fake Road") in out["changes"]
+    assert [c[0] for c in out["changes"]] == list(mapping.ADDRESS_KEYS)
+    # The result really is "incomplete" for the cron: no code on the new address.
+    assert mapping.address_incomplete(out["address"]["street"],
+                                      out["address"]["short_code"])
+
+
+def test_address_without_kept_only_kept_keys_blanked():
+    """Only `kept` keys are blanked: what Salla sent stays, a key Salla sent equal to
+    the old value is not a change, and a plan with nothing kept is returned as is."""
+    old = _cur(**_FULL)
+    stored = mapping.address_fingerprint(_FULL)
+    # moved, Salla sent a new code + zip but no district
+    incoming = dict(_FULL, street="77 New Fake Road", city="NewCity", street2="",
+                    short_code="WXYZ9876", zip="12345")
+    plan = mapping.address_update_plan(incoming, old, stored)
+    assert plan["kept"] == ["street2"]
+    out = mapping.address_without_kept(plan, old)
+    assert out["missing"] == ["street2"] and out["kept"] == []
+    assert out["address"]["short_code"] == "WXYZ9876" and out["address"]["zip"] == "12345"
+    assert all(c[0] != "zip" for c in out["changes"])      # same zip: not a change
+    # nothing kept -> same address, same changes, missing []
+    full_new = dict(_FULL, street="77 New Fake Road", city="NewCity",
+                    short_code="WXYZ9876")
+    plan = mapping.address_update_plan(full_new, old, stored)
+    assert plan["kept"] == []
+    out = mapping.address_without_kept(plan, old)
+    assert out["address"] == plan["address"] and out["missing"] == []
+    assert out["changes"] == plan["changes"]
+    # garbage / empty inputs do not raise
+    out = mapping.address_without_kept({"kept": None, "address": None}, None)
+    assert out["missing"] == [] and out["address"] == {} and out["changes"] == []
+
+
+def test_address_without_kept_invalid_code_moved():
+    """Moved + an invalid code from Salla: the plan keeps Odoo's code (kept), the new
+    address blanks it (missing) and still flags code_invalid for the note."""
+    addr = _addr_via_queue(_real_ship_to(short_address="AB-12", address_line="5 New Road",
+                                         city="NewCity"))
+    assert addr["short_code_state"] == "invalid"
+    old = _cur(**_FULL)
+    plan = mapping.address_update_plan(addr, old, mapping.address_fingerprint(_FULL))
+    assert plan["code_invalid"] and "short_code" in plan["kept"]
+    out = mapping.address_without_kept(plan, old)
+    assert out["code_invalid"] is True
+    assert out["address"]["short_code"] == "" and "short_code" in out["missing"]
+
+
+def test_address_update_plan_legacy_differs_details():
+    """Legacy (or protected), contact with a street but no code, Salla points to ANOTHER
+    street or city -> "differs": nothing to write, fingerprint stored, changes list only
+    Salla's NON-empty values that differ (for the "Odoo X, Salla Y" note)."""
+    cur = _cur(street="5 Hand Typed Fake St", city="HandCity", zip="11111")
+    # Only the city differs (street identical) is still another place.
+    p = mapping.address_update_plan(dict(_FULL, street="5 hand typed fake st"), cur, "")
+    assert p["action"] == "differs"
+    assert [c[0] for c in p["changes"]] == ["street2", "city", "zip", "short_code"]
+    assert ("city", "HandCity", "FakeCity") in p["changes"]
+    assert ("zip", "11111", "12345") in p["changes"]
+    # Salla's empty values are never listed (nothing to compare)
+    inc = dict(_FULL, street2="", zip="", short_code="")
+    p = mapping.address_update_plan(inc, cur, "")
+    assert p["action"] == "differs"
+    assert [c[0] for c in p["changes"]] == ["street", "city"]
+    # Without the code field another street / city still "differs" (never silent),
+    # and the code is never listed
+    p = mapping.address_update_plan(_FULL, cur, "", has_code_field=False)
+    assert p["action"] == "differs", p
+    assert all(c[0] != "short_code" for c in p["changes"])
+    # Shipped legacy -> baseline even when it differs
+    p = mapping.address_update_plan(_FULL, cur, "", shipped=True)
+    assert p["action"] == "baseline" and p["changes"] == []
+    # Incomplete wins over differs (no fingerprint stored)
+    p = mapping.address_update_plan(dict(_FULL, city=""), cur, "")
+    assert p["action"] == "incomplete" and p["fingerprint"] == ""
+    # Same address already sent -> unchanged, not differs
+    stored = mapping.address_fingerprint(_FULL)
+    assert mapping.address_update_plan(_FULL, cur, stored)["action"] == "unchanged"
+
+
+def test_address_update_plan_protected_is_legacy():
+    """protected=True (order imported without an address, contact edited by hand
+    afterwards) gets the legacy rules even with the "none" marker stored."""
+    none = mapping.NO_ADDRESS_FINGERPRINT
+    hand = _cur(street="5 Hand Typed Fake St", city="HandCity",
+                short_code="QRST5678")
+    # Not protected: the "none" marker applies Salla's address in full.
+    p = mapping.address_update_plan(_FULL, hand, none)
+    assert p["action"] == "apply" and p["address"]["street"] == "1234 Fake Line 1"
+    # Protected + complete hand address at ANOTHER place -> differs: nothing written
+    # (the hand fix stays), but Ops are told (reviewer round 3: the WhatsApp capture
+    # also makes an order "protected", a silent baseline would ship to the old street).
+    p = mapping.address_update_plan(_FULL, hand, none, protected=True)
+    assert p["action"] == "differs" and p["address"] == {}, p
+    assert p["fingerprint"] == mapping.address_fingerprint(_FULL)
+    # Protected + the hand address IS Salla's place (same street, city, code) -> silent.
+    same = _cur(street=" 1234 fake line 1", city="FakeCity", short_code="ABCD1234")
+    p = mapping.address_update_plan(_FULL, same, none, protected=True)
+    assert p["action"] == "baseline" and p["address"] == {} and p["changes"] == [], p
+    # Protected + shipped -> baseline (no useless child / activity).
+    p = mapping.address_update_plan(_FULL, _cur(), none, protected=True, shipped=True)
+    assert p["action"] == "baseline"
+    # Protected + hand street, no code, other street -> differs.
+    no_code = dict(hand, short_code="")
+    p = mapping.address_update_plan(_FULL, no_code, none, protected=True)
+    assert p["action"] == "differs" and p["address"] == {}
+    # Protected + same street/city, no code -> fill only (hand text stays).
+    same = _cur(street="1234 FAKE LINE 1", city="fakecity", zip="99999")
+    p = mapping.address_update_plan(_FULL, same, none, protected=True)
+    assert p["action"] == "apply"
+    assert p["address"]["street"] == "1234 FAKE LINE 1" and p["address"]["zip"] == "99999"
+    assert p["address"]["short_code"] == "ABCD1234"
+    assert {c[0] for c in p["changes"]} == {"street2", "short_code"}
+    # Protected + no street at all -> full address (nothing typed to protect).
+    p = mapping.address_update_plan(_FULL, _cur(city="X"), none, protected=True)
+    assert p["action"] == "apply" and p["address"] == {k: _FULL[k] for k in
+                                                       mapping.ADDRESS_KEYS}
+    # Protected never hides an unchanged / incomplete answer.
+    stored = mapping.address_fingerprint(_FULL)
+    assert mapping.address_update_plan(_FULL, hand, stored,
+                                       protected=True)["action"] == "unchanged"
+    assert mapping.address_update_plan({"city": "X"}, hand, none,
+                                       protected=True)["action"] == "incomplete"
+    # protected is truthiness, not identity
+    assert mapping.address_update_plan(_FULL, hand, none, protected=1)["action"] == "differs"
+    assert mapping.address_update_plan(_FULL, hand, none, protected=0)["action"] == "apply"
+
+
+def test_address_round3_wiring_static():
+    """moved / shipped run address_without_kept BEFORE _salla_delivery_exact; the in-place
+    branch does not (it keeps Odoo's values); "differs" writes nothing on the contact;
+    the hand-edit check feeds protected=."""
+    src = _sale_order_fn("_salla_apply_ship_to")
+    assert "protected=self._salla_address_hand_edited(ship)" in src
+    i_ship = src.index("if shipped:")
+    i_inplace = src.index("elif not self._salla_partner_shared(ship):")
+    i_else = src.index("else:", i_inplace)
+    shipped_br, inplace_br, moved_br = src[i_ship:i_inplace], src[i_inplace:i_else], \
+        src[i_else:]
+    for br in (shipped_br, moved_br):
+        a, b = br.index("mapping.address_without_kept(plan, current)"), \
+            br.index("self._salla_delivery_exact(")
+        assert a < b, br
+    assert "address_without_kept" not in inplace_br
+    i_diff = src.index("if action == 'differs':")
+    diff_br = src[i_diff:src.index("country = ", i_diff)]
+    assert ".write(" not in diff_br and "_salla_set_shipping" not in diff_br
+    assert "_salla_address_differs_note(plan)" in diff_br
+    assert "return action" in diff_br
+    hand = _sale_order_fn("_salla_address_hand_edited")
+    assert "mapping.NO_ADDRESS_FINGERPRINT" in hand
+    assert "write_date > self.create_date" in hand
+    note = _sale_order_fn("_salla_address_differs_note")
+    # Ops alert in every state (a quotation confirmed later would never raise it again:
+    # the fingerprint is already stored); cancelled orders return before the plan
+    assert "_salla_ops_alert" in note and "message_post" not in note
+    apply_fn = _sale_order_fn("_salla_apply_ship_to")
+    assert apply_fn.index("return 'cancelled'") < apply_fn.index("= mapping.address_update_plan(")
+
+
 if __name__ == "__main__":
     for fn in [test_signature_valid, test_signature_wrong_secret,
                test_signature_tampered_one_byte, test_signature_missing_or_empty_header,
@@ -7235,7 +7961,39 @@ if __name__ == "__main__":
                test_guest_scenario_contact_already_holding_guest_id,
                test_registered_customer_safety_net,
                test_salla_partner_guest_wiring_static,
-               test_guest_holder_registers_later]:
+               test_guest_holder_registers_later,
+               # Address change after import (v17.0.5.3.0)
+               test_address_fingerprint_empty_and_shape,
+               test_address_fingerprint_normalization,
+               test_address_fingerprint_every_key_counts,
+               test_address_fingerprint_queue_roundtrip_matches_import,
+               test_address_update_plan_none_and_unchanged,
+               test_address_update_plan_incomplete_never_replaces,
+               test_address_update_plan_moved_keeps_missing_fields,
+               test_address_update_plan_same_place_adds_code,
+               test_address_update_plan_only_short_code_changes,
+               test_address_update_plan_invalid_code_is_skipped,
+               test_address_update_plan_same,
+               test_address_update_plan_legacy_rules,
+               test_address_update_plan_no_code_field,
+               test_address_update_plan_shipped_not_legacy_still_applies,
+               test_address_update_plan_never_mutates_inputs,
+               test_address_change_alerts_ops,
+               test_address_incomplete,
+               test_normalize_order_delivery_method,
+               # Address change, round 2 (import without address, conflicts)
+               test_import_fingerprint_no_address_is_none_marker,
+               test_address_update_plan_after_no_address_import_applies,
+               test_address_update_plan_kept_code_flags_only_when_moved,
+               test_address_conflicts,
+               test_address_update_wiring_static,
+               # Address change, round 3 (no carry-over, differs, protected)
+               test_address_without_kept_blanks_old_values,
+               test_address_without_kept_only_kept_keys_blanked,
+               test_address_without_kept_invalid_code_moved,
+               test_address_update_plan_legacy_differs_details,
+               test_address_update_plan_protected_is_legacy,
+               test_address_round3_wiring_static]:
         fn()
         print(fn.__name__, "OK")
     print("all passed")

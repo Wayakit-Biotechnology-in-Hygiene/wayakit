@@ -7,7 +7,8 @@
             <field name="inherit_id" ref="sale.view_order_form"/>
             <field name="priority">99</field>
             <field name="arch" type="xml">
-                <xpath expr="//field[@name='partner_id']" position="after">
+                <!-- After the delivery address: it is that address's code (1.0.57). -->
+                <xpath expr="//field[@name='partner_shipping_id']" position="after">
                     <field name="x_national_short_code"
                            placeholder="e.g. RRRD2929"/>
                 </xpath>

@@ -24,6 +24,15 @@ PUSH_SWEEP_WINDOW = timedelta(days=2)
 # invoice cron when confirmed this recently. Bounded so a first run never invoices old
 # orders in bulk (each posted invoice goes to ZATCA and cannot be undone).
 INVOICE_SWEEP_WINDOW = timedelta(days=14)
+# Incomplete delivery address alert (v17.0.5.3.0): confirmed orders imported at least
+# INCOMPLETE_ADDRESS_AFTER ago (time for the customer's order.updated to arrive) and
+# less than INCOMPLETE_ADDRESS_WINDOW ago (older ones were handled by hand already).
+INCOMPLETE_ADDRESS_AFTER = timedelta(minutes=30)
+INCOMPLETE_ADDRESS_WINDOW = timedelta(days=14)
+INCOMPLETE_ADDRESS_BATCH = 50
+# sale.order field <- key of mapping.ADDRESS_KEYS
+ADDRESS_FIELDS = {"street": "street", "street2": "street2", "city": "city", "zip": "zip",
+                  "short_code": "x_national_short_code"}
 
 
 class SaleOrder(models.Model):
@@ -79,6 +88,21 @@ class SaleOrder(models.Model):
              "beyond rounding. The order is left as a quotation: fix the lines, then "
              "confirm by hand.",
     )
+
+    # --- v17.0.5.3.0: the customer's address changes after the import (order.updated).
+    salla_ship_to_fingerprint = fields.Char(
+        string="Salla Address Fingerprint", readonly=True, copy=False,
+        help="Hash of the last delivery address Salla sent for this order (the address "
+             "itself is not stored here). An order.updated with the same address changes "
+             "nothing, so a fix typed by hand in Odoo is only replaced when the customer "
+             "changes the address in Salla.")
+    salla_delivery_method = fields.Char(
+        string="Salla Delivery Method", readonly=True, copy=False,
+        help="\"shipping\" or \"pickup\" as Salla sent it at import; empty = unknown.")
+    salla_address_alerted = fields.Boolean(
+        string="Incomplete Address Alerted", readonly=True, copy=False,
+        help="Ops already got the activity saying this order's delivery address has no "
+             "street or no national short code.")
 
     _sql_constraints = [
         ("salla_order_uniq", "unique(salla_order_id)",
@@ -442,6 +466,441 @@ class SaleOrder(models.Model):
                      "the order's customer)", counts)
         return counts
 
+    # ------------------------------------------------------------- address updates
+    # v17.0.5.3.0. Ops type the Aramex waybill by hand from the order's delivery address,
+    # so the address Salla sends AFTER the import (order.updated, ~35 s after
+    # order.created, once the customer finishes it) must reach the order too.
+    @api.model
+    def _salla_address_of(self, partner, has_code):
+        """`partner`'s address under mapping.ADDRESS_KEYS ("" for empty values)."""
+        return {key: (partner[name] or "") if (key != "short_code" or has_code) else ""
+                for key, name in ADDRESS_FIELDS.items()}
+
+    def _salla_partner_shared(self, partner):
+        """True when `partner` must not be edited in place for this order: the shared
+        guest, one of Wayakit's own contacts, a company or a contact with active
+        type=contact children, or a contact any OTHER sale order uses (customer, invoice
+        or delivery address). Editing it would rewrite the address
+        shown on those orders. sudo + archived + every company: a hidden order counts."""
+        self.ensure_one()
+        guest = self.env.ref("salla_connector.partner_salla_guest", raise_if_not_found=False)
+        if not partner or partner == guest or self._salla_internal_partners(partner):
+            return True
+        # res.partner._children_sync copies a street/city written on a partner to its
+        # type=contact children, so editing a company or a parent of contacts would move
+        # them too.
+        if partner.is_company or partner.child_ids.filtered(lambda c: c.type == "contact"):
+            return True
+        # A type=contact child takes its parent's address (_fields_sync / the parent's
+        # _children_sync): an address written on it is overwritten on the parent's next
+        # edit. A delivery child (type=delivery) keeps its own and stays editable.
+        if partner.parent_id and partner.type == "contact":
+            return True
+        return bool(self.sudo().with_context(active_test=False).search_count([
+            ("id", "!=", self.id), "|", "|", ("partner_id", "=", partner.id),
+            ("partner_invoice_id", "=", partner.id), ("partner_shipping_id", "=", partner.id)],
+            limit=1))
+
+    def _salla_address_vals(self, address, country, has_code, current=None):
+        """res.partner values for `address` (mapping.address_update_plan()["address"]).
+        With `current` (the partner's _salla_address_of), only the fields that differ:
+        an in-place update leaves the others alone."""
+        vals = {}
+        for key, name in ADDRESS_FIELDS.items():
+            if key == "short_code" and not has_code:
+                continue
+            value = address.get(key) or ""
+            if current is None or value != (current.get(key) or ""):
+                vals[name] = value or False
+        if country:
+            vals["country_id"] = country.id
+        return vals
+
+    @api.model
+    def _salla_delivery_exact(self, customer, address, country, contact, name="", shared=False):
+        """Delivery address of `customer` for `address`: the customer itself or an active
+        type=delivery child whose street, street2, city, zip AND short code all match
+        (mapping.address_fingerprint), else a new child. Stricter than _salla_delivery
+        (street + city, fills empty fields): a reused contact here is never rewritten
+        except for an empty phone/email (mapping.contact_fill). `shared` (the shared
+        guest): a child holding ANOTHER phone is not reused, as in _salla_delivery."""
+        Partner = self.env["res.partner"]
+        has_code = "x_national_short_code" in Partner._fields
+        wanted = mapping.address_fingerprint(address)
+        candidates = Partner.search([("parent_id", "=", customer.id),
+                                     ("type", "=", "delivery")], order="id")
+        if not shared:
+            candidates = customer | candidates
+        for partner in candidates:
+            if mapping.address_fingerprint(self._salla_address_of(partner, has_code)) != wanted:
+                continue
+            if shared and contact.get("phone") and (partner.phone or partner.mobile) and \
+                    contact["phone"] not in (mapping.e164_ksa(partner.phone),
+                                             mapping.e164_ksa(partner.mobile)):
+                continue
+            if partner != customer:
+                fill = mapping.contact_fill(
+                    {"phone": partner.phone, "mobile": partner.mobile, "email": partner.email},
+                    contact)
+                if fill:
+                    partner.write(fill)
+            return partner
+        vals = self._salla_address_vals(address, country, has_code)
+        vals.update(type="delivery", parent_id=customer.id, name=name or False,
+                    company_id=customer.company_id.id,
+                    phone=contact.get("phone") or False, email=contact.get("email") or False)
+        return Partner.create(vals)
+
+    def _salla_set_shipping(self, target):
+        """Point the order and its open deliveries to `target`.
+
+        fiscal_position_id is written in the same call so its compute (it depends on
+        partner_shipping_id) keeps the current one: the total was reconciled with what
+        the customer paid and an address change must not move the VAT. sale_stock's
+        write() schedules a "You should probably update the partner" warning on every
+        open picking when partner_shipping_id changes; the outgoing ones are updated here
+        right after, so the warnings that write created are removed (only those: one
+        already there before stays)."""
+        self.ensure_one()
+        pickings = self.sudo().picking_ids.filtered(lambda p: p.state not in ("done", "cancel"))
+        warning = self.env.ref("mail.mail_activity_data_warning", raise_if_not_found=False)
+        Activity = self.env["mail.activity"].sudo()
+        domain = [("res_model", "=", "stock.picking"), ("res_id", "in", pickings.ids),
+                  ("activity_type_id", "=", warning.id if warning else 0)]
+        before = Activity.search(domain).ids if pickings and warning else []
+        self.write({"partner_shipping_id": target.id,
+                    "fiscal_position_id": self.fiscal_position_id.id})
+        if pickings and warning:
+            Activity.search(domain + [("id", "not in", before)]).unlink()
+        outgoing = self._salla_out_pickings().filtered(
+            lambda p: p.state not in ("done", "cancel") and p.partner_id != target)
+        if outgoing:
+            outgoing.write({"partner_id": target.id})
+
+    def _salla_apply_ship_to(self, ship_to):
+        """Apply the address of a queue row (order.created / order.updated) to an order
+        Odoo already has. -> outcome: "none" | "unchanged" | "incomplete" | "baseline" |
+        "differs" | "same" | "updated" | "moved" | "shipped" | "pickup" | "cancelled"
+
+        Only a change of what Salla sends counts (mapping.address_update_plan): equal
+        fingerprint -> nothing, so a hand fix in Odoo survives every status webhook; an
+        emptier address never replaces a fuller one; a legacy order (no fingerprint), or
+        one imported without an address whose contact Ops then edited
+        (_salla_address_hand_edited), is only filled, and only on the same street + city
+        (another street, city or short code -> "differs": nothing written, a note and an
+        Ops activity). Then:
+          not shipped, delivery contact used by no other order -> edited in place, like
+            website_sale does ("updated");
+          not shipped, contact shared (repeat customer, guest) -> left as is; the order
+            and its open deliveries move to an exactly matching delivery address of the
+            customer, or a new one ("moved"), holding only Salla's values (an old code
+            or postal code is not carried over: mapping.address_without_kept);
+          shipped (a done outgoing picking) -> order and pickings untouched, they record
+            where it went; the address is saved as a delivery address of the customer
+            for the next order, and Ops always gets an activity ("shipped").
+        The customer (partner_id) and its name/phone/email are never changed; a receiver
+        name/phone that differs only goes in the note. A new delivery child carries the
+        receiver's phone (_salla_delivery_contact). The note is internal; Ops get an
+        activity when the waybill may already exist (mapping.address_change_alerts_ops).
+
+        Out-of-order webhooks: the queue hands over its NEWEST row (_queued_ship_to), and
+        that is the only ordering there is. Salla's payload carries no field verified to
+        date the address, so an older order.updated delivered after a newer one (a Salla
+        retry) would win until the customer's next change. Accepted: never seen, and a
+        field name is not invented without a real payload."""
+        self.ensure_one()
+        if self.state == "cancel":
+            return "cancelled"
+        if self.salla_delivery_method == "pickup":
+            return "pickup"
+        buyer = mapping.buyer(mapping.with_ship_to({}, ship_to))
+        Partner = self.env["res.partner"]
+        has_code = "x_national_short_code" in Partner._fields
+        ship = self.partner_shipping_id
+        current = self._salla_address_of(ship, has_code)
+        shipped = any(p.state == "done" for p in self._salla_out_pickings())
+        plan = mapping.address_update_plan(buyer["address"], current,
+                                           self.salla_ship_to_fingerprint, has_code,
+                                           shipped=shipped,
+                                           protected=self._salla_address_hand_edited(ship))
+        action = plan["action"]
+        if action in ("none", "unchanged", "incomplete"):
+            if action == "incomplete":
+                _logger.info("Salla order %s (%s): address update without street or city, "
+                             "ignored", self.salla_order_id, self.name)
+            return action
+        if action in ("baseline", "same"):
+            self.salla_ship_to_fingerprint = plan["fingerprint"]
+            _logger.info("Salla order %s (%s): address fingerprint stored (%s)",
+                         self.salla_order_id, self.name, action)
+            return action
+        if action == "differs":
+            self.salla_ship_to_fingerprint = plan["fingerprint"]
+            self._salla_address_differs_note(plan)
+            _logger.info("Salla order %s (%s): Salla's address differs from Odoo's, not "
+                         "applied, fields: %s", self.salla_order_id, self.name,
+                         ", ".join(k for k, _old, _new in plan["changes"]))
+            return action
+        country = self.env.ref("base.sa", raise_if_not_found=False)
+        guest = self.env.ref("salla_connector.partner_salla_guest", raise_if_not_found=False)
+        customer = self.partner_id
+        contact = self._salla_delivery_contact(buyer, customer)
+        receiver = buyer["address"].get("name") or ""
+        if shipped:
+            plan = mapping.address_without_kept(plan, current)
+            target = self._salla_delivery_exact(customer, plan["address"], country, contact,
+                                                name=receiver, shared=customer == guest)
+            outcome = "shipped"
+        elif not self._salla_partner_shared(ship):
+            vals = self._salla_address_vals(plan["address"], country, has_code,
+                                            current=current)
+            ship.write(vals)
+            target, outcome = ship, "updated"
+        else:
+            # A new delivery address only holds what Salla sent (address_without_kept):
+            # the next import's _salla_delivery reuses it by street + city, and would
+            # ship to an old code copied onto it.
+            plan = mapping.address_without_kept(plan, current)
+            target = self._salla_delivery_exact(customer, plan["address"], country, contact,
+                                                name=receiver, shared=customer == guest)
+            if target != ship:
+                self._salla_set_shipping(target)
+            outcome = "moved"
+        self.salla_ship_to_fingerprint = plan["fingerprint"]
+        body = self._salla_address_note(plan, buyer, target, outcome)
+        # A kept short code belongs to the OLD building, next to the new street: the
+        # incomplete-address cron never sees it (the code is not empty), so Ops get it
+        # now, even inside the quiet window.
+        if "short_code" in plan["kept"] or mapping.address_change_alerts_ops(
+                self.state, shipped, self.create_date, fields.Datetime.now()):
+            summary = _("Salla: address changed after shipping") if shipped else \
+                _("Salla: delivery address changed")
+            self._salla_ops_alert(summary, body)
+        else:
+            self.message_post(body=body, subtype_xmlid="mail.mt_note")
+        # Keys only: the values are the customer's address.
+        _logger.info("Salla order %s (%s): delivery address %s, fields changed: %s",
+                     self.salla_order_id, self.name, outcome,
+                     ", ".join(k for k, _old, _new in plan["changes"]))
+        return outcome
+
+    def _salla_address_hand_edited(self, ship):
+        """True for an order imported WITHOUT an address (NO_ADDRESS_FINGERPRINT, e.g. a
+        reconcile import after a lost webhook) whose delivery contact was written after
+        the import: Ops typed the address by hand. Salla can later echo an address back
+        (the order.updated that follows our own status push), and that must not replace
+        theirs: address_update_plan(protected=True) then only fills. write_date and
+        create_date are both the transaction time (cr.now()), so the import's own writes
+        are equal, not later. Any later write counts (safe side: fill + note at worst).
+        Not seen: Ops pointing the order to ANOTHER existing contact (partner_shipping_id
+        is not tracked); that contact's write_date tells nothing about this order."""
+        self.ensure_one()
+        if self.salla_ship_to_fingerprint != mapping.NO_ADDRESS_FINGERPRINT:
+            return False
+        return bool(ship and ship.write_date and self.create_date
+                    and ship.write_date > self.create_date)
+
+    def _salla_address_differs_note(self, plan):
+        """Note plus an Ops activity, in any state, when Salla's address is
+        not applied because Odoo's contact already has another street, city or short
+        code (legacy or hand-edited order, address_update_plan "differs"). Ops copy
+        Odoo's onto the waybill, so someone has to decide which one is right. Not only
+        confirmed orders: the fingerprint is stored now, so a quotation confirmed later
+        would never raise it again. Cancelled orders never get here (_salla_apply_ship_to
+        returns "cancelled" first)."""
+        labels = self._salla_address_labels()
+        items = [Markup("<li>%s: Odoo %s, Salla %s</li>") % (labels[k], old or "-", new)
+                 for k, old, new in plan["changes"]]
+        body = Markup("<p>%s</p><ul>%s</ul>") % (_(
+            "Salla: the customer sent a delivery address that differs from the one Odoo "
+            "has for this order. Odoo's address was set before the import or edited by "
+            "hand, so it was not changed. Check which is right before shipping (Ops copy "
+            "Odoo's onto the Aramex waybill)."), Markup("").join(items))
+        self._salla_ops_alert(_("Salla: delivery address differs"), body)
+
+    def _salla_address_note(self, plan, buyer, target, outcome):
+        """Chatter body (Markup, values escaped) for an applied address change."""
+        labels = self._salla_address_labels()
+        if outcome == "shipped":
+            head = _("Salla: the customer changed the address after the delivery was "
+                     "validated. The package may be going to the old address: check with "
+                     "Aramex / the customer. Nothing was changed on this order or its "
+                     "delivery; the new address was saved as %s for future orders.") % \
+                target.display_name
+        else:
+            head = _("Salla: the customer changed the delivery address after the order was "
+                     "imported. Odoo is updated. If the Aramex waybill was already made, "
+                     "correct it.")
+            if outcome == "moved":
+                head += " " + _("The previous address is used by other orders and was not "
+                                "edited: this order now ships to %s.") % target.display_name
+        items = [Markup("<li>%s: %s &rarr; %s</li>") % (labels[k], old or "-", new or "-")
+                 for k, old, new in plan["changes"]]
+        extra = []
+        # An invalid code was sent, not missing: it gets its own sentence below.
+        kept = [k for k in plan["kept"] if not (k == "short_code" and plan["code_invalid"])]
+        if kept:
+            extra.append(_("Salla sent no %s for the new address, so the previous value was "
+                           "kept: check that it belongs to the new address.") % ", ".join(
+                               labels[k] for k in kept))
+        # A new delivery address does not inherit the old contact's values.
+        missing = [k for k in plan.get("missing") or []
+                   if not (k == "short_code" and plan["code_invalid"])]
+        if missing:
+            extra.append(_("Salla sent no %s for the new address, and the previous one was "
+                           "not copied (it belongs to the old address): get it from the "
+                           "customer before shipping.") % ", ".join(
+                               labels[k] for k in missing))
+        if plan["code_invalid"]:
+            line = _("Salla sent a national short code that is not valid (4 letters + "
+                     "4 digits, e.g. RRRD2929): \"%s\". It was not saved.") % (
+                         buyer["address"].get("short_code_raw") or "")[:32]
+            if "short_code" in plan["kept"]:
+                line += " " + _("The previous code was kept: check that it belongs to the "
+                                "new address.")
+            elif "short_code" in (plan.get("missing") or []):
+                line += " " + _("The new delivery address has no code: get it from the "
+                                "customer before shipping.")
+            extra.append(line)
+        receiver = buyer["address"].get("name") or ""
+        if receiver and " ".join(receiver.casefold().split()) != \
+                " ".join((target.name or "").casefold().split()):
+            extra.append(_("Receiver name in Salla: %s (not changed in Odoo).") % receiver)
+        phone = buyer.get("receiver_phone") or ""
+        if phone and phone not in (mapping.e164_ksa(target.phone),
+                                   mapping.e164_ksa(target.mobile)):
+            extra.append(_("Receiver phone in Salla: %s (not changed in Odoo).") % phone)
+        body = Markup("<p>%s</p>") % head
+        if items:
+            body += Markup("<ul>%s</ul>") % Markup("").join(items)
+        for line in extra:
+            body += Markup("<p>%s</p>") % line
+        return body
+
+    @api.model
+    def _salla_address_labels(self):
+        return {"street": _("Street"), "street2": _("Street 2 / district"),
+                "city": _("City"), "zip": _("Postal code"),
+                "short_code": _("National short code")}
+
+    def _salla_note_address_conflicts(self, address):
+        """At import: a reused contact only had its EMPTY fields filled, so Odoo may ship
+        to a value that differs from what Salla sent (an older short code next to the
+        same street). The fingerprint stored is Salla's, so a later identical order.updated
+        changes nothing: tell Ops now. Internal note; best effort, never blocks the import."""
+        self.ensure_one()
+        if not address:
+            return
+        has_code = "x_national_short_code" in self.env["res.partner"]._fields
+        try:
+            conflicts = mapping.address_conflicts(
+                address, self._salla_address_of(self.partner_shipping_id, has_code), has_code)
+            if not conflicts:
+                return
+            labels = self._salla_address_labels()
+            items = [Markup("<li>%s: Odoo %s, Salla %s</li>") % (labels[k], odoo, salla)
+                     for k, odoo, salla in conflicts]
+            body = Markup("<p>%s</p><ul>%s</ul>") % (_(
+                "Salla: the delivery address Odoo already had for this customer was "
+                "kept, and it differs from the one Salla sent. Check which is right "
+                "before shipping (Ops copy Odoo's onto the Aramex waybill)."),
+                Markup("").join(items))
+            with self.env.cr.savepoint():
+                # Another building's short code is what Ops would type on the waybill,
+                # and the incomplete-address cron cannot see it (a code is present):
+                # an activity, not a note nobody reads. Other fields: a note.
+                if any(k in ("short_code", "street", "city") for k, _o, _s in conflicts):
+                    self._salla_ops_alert(_("Salla: delivery address differs"), body)
+                else:
+                    self.message_post(body=body, subtype_xmlid="mail.mt_note")
+            _logger.info("Salla order %s (%s): import kept Odoo's address, differs from "
+                         "Salla on: %s", self.salla_order_id, self.name,
+                         ", ".join(k for k, _o, _s in conflicts))
+        except Exception as e:
+            _logger.warning("Salla order %s (%s): address conflict note failed (%s)",
+                            self.salla_order_id, self.name, type(e).__name__)
+
+    def _salla_apply_ship_to_safe(self, ship_to):
+        """_salla_apply_ship_to in a savepoint with a catch-all: it runs before the
+        status of a known order is refreshed, and nothing here may block that nor the
+        queue. A failure leaves a note pinging the notify users. Logged without values
+        (the exception text may carry the address): order ids and the error type."""
+        self.ensure_one()
+        if not ship_to:
+            return "none"
+        try:
+            with self.env.cr.savepoint():
+                return self._salla_apply_ship_to(ship_to)
+        except Exception as e:
+            _logger.warning("Salla order %s (%s): delivery address update failed (%s)",
+                            self.salla_order_id, self.name, type(e).__name__)
+            _logger.debug("Salla order %s: address update traceback", self.salla_order_id,
+                          exc_info=True)
+            try:
+                with self.env.cr.savepoint():
+                    self._salla_alert(_(
+                        "Salla: the customer sent a new delivery address, but Odoo could not "
+                        "apply it (%s). Compare the address with the order in Salla before "
+                        "shipping.") % str(e)[:300])
+            except Exception:
+                _logger.warning("Salla order %s (%s): address failure note not posted",
+                                self.salla_order_id, self.name)
+            return "failed"
+
+    @api.model
+    def _salla_alert_incomplete_addresses(self, backend, limit=INCOMPLETE_ADDRESS_BATCH):
+        """Safety net for addresses that stay incomplete (2 real customers, 2026-12-03):
+        one Ops activity per confirmed, not shipped Salla order imported between
+        INCOMPLETE_ADDRESS_AFTER and INCOMPLETE_ADDRESS_WINDOW ago whose delivery address
+        has no street or no national short code. Once per order (salla_address_alerted).
+        Pickup orders are skipped (unknown method = shipping). -> orders alerted."""
+        now = fields.Datetime.now()
+        has_code = "x_national_short_code" in self.env["res.partner"]._fields
+        incomplete = [("partner_shipping_id.street", "in", [False, ""])]
+        if has_code:
+            incomplete = ["|"] + incomplete + [
+                ("partner_shipping_id.x_national_short_code", "in", [False, ""])]
+        # Shipped orders are excluded in the domain, not after it: they would match on
+        # every run and fill the batch.
+        orders = self.search([
+            ("salla_backend_id", "=", backend.id), ("state", "=", "sale"),
+            ("salla_address_alerted", "=", False),
+            ("salla_delivery_method", "!=", "pickup"),
+            ("create_date", "<=", now - INCOMPLETE_ADDRESS_AFTER),
+            ("create_date", ">=", now - INCOMPLETE_ADDRESS_WINDOW),
+            ("picking_ids", "not any", [("picking_type_code", "=", "outgoing"),
+                                        ("state", "=", "done")]),
+        ] + incomplete, order="id", limit=limit)
+        alerted = 0
+        for order in orders:
+            ship = order.partner_shipping_id
+            code = ship.x_national_short_code if has_code else ""
+            if not mapping.address_incomplete(ship.street, code, has_code) or any(
+                    p.state == "done" for p in order._salla_out_pickings()):
+                continue
+            missing = []
+            if not ship.street:
+                missing.append(_("street"))
+            if has_code and not code:
+                missing.append(_("national short code"))
+            try:
+                with self.env.cr.savepoint():
+                    order.salla_address_alerted = True
+                    order._salla_ops_alert(_("Salla: incomplete delivery address"), _(
+                        "Salla: the delivery address is incomplete (no %s). Send the "
+                        "customer Salla's address update link before shipping.") %
+                        " / ".join(missing))
+                alerted += 1
+            except Exception as e:
+                # Error type only, like _salla_apply_ship_to_safe: the traceback may
+                # carry the address.
+                _logger.warning("Salla order %s: incomplete address alert failed (%s), "
+                                "retried next run", order.name, type(e).__name__)
+        if alerted:
+            _logger.info("Salla backend %s: %s order(s) alerted for an incomplete delivery "
+                         "address", backend.name, alerted)
+        return alerted
+
     def _salla_line_vals(self, product, name, qty, price_unit, line_id=False, delivery=False):
         vals = {
             "product_id": product.id,
@@ -495,6 +954,11 @@ class SaleOrder(models.Model):
             "salla_status": order["status"] or False,
             "salla_payment_method": order.get("payment_method") or False,
             "salla_total": order["total"] or 0.0,
+            "salla_delivery_method": order.get("delivery_method") or False,
+            # The address this import used, as a hash: a later order.updated is applied
+            # only when the customer changed it in Salla (_salla_apply_ship_to).
+            "salla_ship_to_fingerprint": mapping.import_fingerprint(
+                (buyer or {}).get("address")),
             "order_line": [(0, 0, l) for l in lines],
             # website_sale mails "abandoned cart" reminders for website quotations; a
             # Salla order left as a quotation (mismatch, unknown status) must never get one.
@@ -527,6 +991,7 @@ class SaleOrder(models.Model):
                 so._salla_alert(body)
             else:
                 so.message_post(body=body, subtype_xmlid="mail.mt_note")
+        so._salla_note_address_conflicts((buyer or {}).get("address"))
         if plan.get("cod_not_charged"):
             # Not an alert: the total reconciled, nothing to fix. Visible for the audit
             # of why a COD order carries no COD line.
