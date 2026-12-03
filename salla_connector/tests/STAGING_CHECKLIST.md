@@ -1,4 +1,4 @@
-# salla_connector: staging checklist (odoo.sh `mainTest` build): F1 (A-I), F2a (J-N), F2b (O), F2a post-meeting (P), F3 (Q), F5 (R), F8 (S), review rewards (W), guest customer id (X)
+# salla_connector: staging checklist (odoo.sh `mainTest` build): F1 (A-I), F2a (J-N), F2b (O), F2a post-meeting (P), F3 (Q), F5 (R), F8 (S), review rewards (W), guest customer id (X), address changed after the import (Y)
 
 Manual run by a human on the odoo.sh staging build. There is no local Odoo.
 Run the standalone suite first: `python3 salla_connector/tests/test_mapping.py` must end in `all passed`.
@@ -1885,3 +1885,397 @@ Do not type `env.cr.commit()` anywhere in this section. Print ids and True/False
     ```
     Expected: `0 0 '187661634'`. Anything else: an earlier command committed; delete the `X TEST` contacts by hand (Contacts > search "X TEST" > Action > Delete, or Archive if Delete is refused) and set the field back to `187661634`.
 234. **Record.** Ticket: the True/False lines of 226-233 (including 231a), the holder count of 227, and whether 232 was run. No customer names, phones or e-mails (the fabricated ones above are fine).
+
+## Y. Address changed after the import (17.0.5.3.0 + wayakit_customization 1.0.57)
+
+Why: Ops type the Aramex waybill **by hand from the order's delivery address in Odoo** (Salla
+cannot print it). In production the customer often finishes the address about 35 seconds after
+Salla's first message (`order.created`), when Odoo has already imported the order. The complete
+address then arrives in a second message (`order.updated`, a *webhook*: Salla calling Odoo). Before
+this version Odoo only read the status from that second message and kept the incomplete address.
+
+What changed, in plain words:
+- Odoo now applies an address that arrives after the import. It stores a **fingerprint** of the
+  last address Salla sent (a hash, a code computed from the address, not the address itself). The
+  same address sent again changes nothing, so a correction typed by hand in Odoo is only replaced
+  when the customer really changes the address in Salla.
+- An address with no street or no city never replaces a fuller one. A field Salla leaves empty
+  (district, postal code, short code) keeps Odoo's value. An invalid short code is skipped with a note.
+- **Not shipped** yet (the delivery, *WH/OUT*, is not validated): if no other order uses the
+  delivery contact, it is corrected **in place**. If other orders use it (a repeat customer), it is
+  left alone and the order and its open delivery move to a **delivery address** (a child contact
+  of type "Delivery Address" under the customer): an exact match is reused, otherwise a new one is
+  created.
+- **Already shipped**: the order and its delivery are not changed (they record where the package
+  went). The new address is saved as a delivery address for the next order, and Ops always get an
+  **activity** (a To-Do in their Odoo inbox).
+- Every change leaves an internal note on the order (old -> new). Ops also get an activity when the
+  order is confirmed and the change arrives more than 15 minutes after the import, because the
+  waybill may already exist.
+- An order imported while Salla had **no address yet** is marked as such (fingerprint `none`), so the
+  first real address is applied in full, even for a repeat customer whose contact holds an older
+  address. Before this fix it was treated like an old order and ignored.
+- When the import reuses a contact whose address differs from Salla's (for example an older short
+  code next to the same street), an internal note on the order shows "Odoo X, Salla Y".
+- If the customer moves (new street or city) and Salla sends no short code, Odoo keeps the old
+  code on the contact it corrects in place, and Ops get an activity at once, even within the 15
+  minutes: that code belongs to the old building.
+- Round 3: a **new or reused delivery address** (repeat customer, or an order already shipped) only
+  holds what Salla sent. The old short code, postal code and district are NOT copied to it (the
+  next order would reuse that address and the package would go to the old building). The note says
+  "Salla sent no ... the previous one was not copied ... get it from the customer", and the
+  incomplete-address safety net (below) alerts Ops 30 minutes after the import.
+- Round 3: an order imported before this version whose contact has a street but no short code is
+  only filled when Salla's street and city are the same place. If Salla sends ANOTHER street or
+  city, nothing is written: a note "Odoo X, Salla Y" and an Ops activity (quotation or confirmed
+  order) ask Ops which one is right. Only the same street, city and code is a silent baseline.
+- Round 3: an order imported while Salla had no address, whose delivery contact Ops then typed by
+  hand, follows the same rule: Salla sending an address later never overwrites what Ops typed.
+- Round 3: a short code the customer sends over WhatsApp about an order also leaves an internal
+  note on that order naming the address that received it.
+- A company contact, or a contact with colleagues under it, is never edited in place (Odoo would
+  copy the new address to the colleagues): the order moves to a delivery address instead.
+- Safety net in the "Salla: Reconcile Orders" job: a confirmed Salla order 30 minutes to 14 days old,
+  not shipped, not pickup, whose delivery address has no street or no short code gets ONE activity
+  for Ops ("send the customer Salla's address update link").
+- wayakit_customization 1.0.57: the order's **National Address Short Code** field now shows the
+  code of the order's **delivery address** (empty when the delivery address has none: never the
+  customer's code, which may be another building), and a code the customer sends over WhatsApp about an order is saved on that order's
+  delivery address.
+
+Everything below runs in the **Odoo shell** (odoo.sh > branch `mainTest` > current build > **Shell**
+tab > type `odoo-bin shell`): a Python prompt connected to the staging database. It creates only
+**fabricated test records** (`X TEST ...` contacts with no phone or e-mail, orders `X-TEST-Y-N`, a
+test backend and product). It never calls Salla and creates no Odoo user (the activities go to the
+existing administrator; the test contacts have no phone or e-mail, so no WhatsApp or e-mail can
+go out). Step 252 **rolls back** (undoes) everything: nothing stays in the
+database. Do not type `env.cr.commit()` anywhere in this section. Paste the steps in order, in
+the same shell session. The prints are True/False, outcomes and fake test values only.
+Outcome words returned by the method: `updated` = corrected in place, `moved` = order moved to
+another delivery address, `shipped` = already shipped (saved for the future + activity),
+`unchanged` = same address as last time, `incomplete` = ignored (no street or city), `baseline` /
+`same` = only the fingerprint was stored.
+
+All of 236-252 (and 251a-251c, round 3) were dry-run by the tester on a local Odoo 17 (throwaway
+database), and the expected outputs below are what they printed. Staging can still differ (copy of production data,
+real configuration), so run them all.
+
+235. **Build and versions.** Build green. Apps: **Salla Connector 17.0.5.3.0** and **wayakit_cutomization 1.0.57** (Upgrade them if the build did not). Before the push: `python3 salla_connector/tests/test_mapping.py` ended `all passed`. Shell:
+    ```python
+    f = env["sale.order"]._fields
+    print([n in f for n in ("salla_ship_to_fingerprint", "salla_delivery_method", "salla_address_alerted")],
+          f["x_national_short_code"].store, bool(f["x_national_short_code"].compute))
+    ```
+    Expected: `[True, True, True] False True`. Anything else: **STOP Y**, developer.
+236. **Helpers (paste once).** Creates a test backend (`bt`), a test product, and small functions: `st()` builds the address Salla would send (all values fake), `order()` creates and confirms a fabricated order as if imported with the old address, `age()` makes an order look N minutes old, `ship()` validates its delivery.
+    ```python
+    from datetime import timedelta
+    from unittest.mock import patch
+    from odoo import fields
+    from odoo.addons.salla_connector.models import mapping
+    SO, P = env["sale.order"], env["res.partner"]
+    sa, admin = env.ref("base.sa"), env.ref("base.user_admin")
+    company = env["res.company"].browse(1)
+    HAS_CODE = "x_national_short_code" in P._fields
+    bt = env["salla.backend"].create({
+        "name": "X TEST address backend", "company_id": company.id, "import_orders": True,
+        "ops_alert_user_ids": [(6, 0, admin.ids)], "notify_user_ids": [(6, 0, admin.ids)]})
+    prod = env["product.product"].create({"name": "X TEST Product", "type": "consu",
+                                          "list_price": 10.0, "taxes_id": [(5, 0, 0)]})
+    WARN = env.ref("mail.mail_activity_data_warning")
+    seq = [0]
+    def st(**over):
+        d = {"name": "X TEST Receiver", "city": "NewCity", "district": "New District",
+             "address_line": "77 New Test Road", "postal_code": "22222",
+             "short_address": "XTST1234", "phone": "+966500000099"}
+        d.update(over)
+        return {k: v for k, v in d.items() if v is not None}
+    def fp(s):
+        return mapping.address_fingerprint(mapping.buyer(mapping.with_ship_to({}, s))["address"])
+    OLD = st(address_line="1 Old Test St", city="OldCity", district=None, postal_code="11111",
+             short_address=None)
+    def buyer_p(n, **kw):
+        vals = {"name": "X TEST Y Buyer %s" % n, "country_id": sa.id, "company_id": company.id,
+                "street": "1 Old Test St", "city": "OldCity", "zip": "11111"}
+        vals.update(kw)
+        return P.create(vals)
+    def order(partner, ship=None, imported=OLD, confirm=True, method="shipping"):
+        seq[0] += 1
+        so = SO.with_company(company).create({
+            "partner_id": partner.id, "partner_invoice_id": partner.id,
+            "partner_shipping_id": (ship or partner).id, "company_id": company.id,
+            "salla_backend_id": bt.id, "salla_order_id": "X-TEST-Y-%s" % seq[0],
+            "salla_delivery_method": method or False,
+            "salla_ship_to_fingerprint": fp(imported) if imported else False,
+            "order_line": [(0, 0, {"product_id": prod.id, "product_uom_qty": 3,
+                                   "price_unit": 10.0, "discount": 10.0})]})
+        if confirm:
+            so.action_confirm()
+        return so
+    def age(so, minutes):
+        env.cr.execute("UPDATE sale_order SET create_date = now() at time zone 'UTC' - interval '%s minutes' WHERE id = %s", (minutes, so.id))
+        so.invalidate_recordset(["create_date"])
+    def acts(rec):
+        return env["mail.activity"].search([("res_model", "=", rec._name), ("res_id", "=", rec.id)])
+    def ship(so):
+        pk = so._salla_out_pickings()
+        for m in pk.move_ids:
+            m.quantity = m.product_uom_qty
+            m.picked = True
+        pk.button_validate()
+        return pk
+    print("ready", bt.id, HAS_CODE, bool(prod))
+    ```
+    Expected: `ready <id> True True`. `HAS_CODE` must be `True` (the short code field exists); `False`: **STOP Y**.
+237. **(a) Not shipped, contact used only by this order -> corrected in place.**
+    ```python
+    p1 = buyer_p(1)
+    o1 = order(p1); age(o1, 3); pk1 = o1._salla_out_pickings()
+    print(o1._salla_apply_ship_to(st()), o1.partner_shipping_id == p1,
+          (p1.street, p1.city, p1.street2, p1.zip), p1.x_national_short_code if HAS_CODE else "-",
+          pk1.partner_id == p1, o1.salla_ship_to_fingerprint == fp(st()), len(acts(o1)))
+    print(o1.message_ids[:1].body)
+    ```
+    Expected first line: `updated True ('77 New Test Road', 'NewCity', 'New District', '22222') XTST1234 True True 0`: same contact, now with the new street, district, city, postal code and short code; the delivery (WH/OUT) still points to it; fingerprint stored; **no** activity (only 3 minutes after the import). Second line: the internal note listing old -> new, plus "Receiver name / phone in Salla ... (not changed in Odoo)".
+238. **(b) Repeat customer: the contact is used by another order -> moved to a delivery address.**
+    ```python
+    p2 = buyer_p(2)
+    other = order(p2)
+    o2 = order(p2); pk2 = o2._salla_out_pickings()
+    fpos, total = o2.fiscal_position_id, o2.amount_total
+    print(o2._salla_apply_ship_to(st()), o2.partner_shipping_id != p2,
+          o2.partner_shipping_id.parent_id == p2, o2.partner_shipping_id.type,
+          (o2.partner_shipping_id.street, o2.partner_shipping_id.city), o2.partner_shipping_id.phone,
+          (p2.street, p2.city), other.partner_shipping_id == p2,
+          pk2.partner_id == o2.partner_shipping_id, o2.partner_id == p2,
+          o2.fiscal_position_id == fpos, o2.amount_total == total,
+          len(acts(pk2).filtered(lambda a: a.activity_type_id == WARN)))
+    ```
+    Expected: `moved True True delivery ('77 New Test Road', 'NewCity') +966500000099 ('1 Old Test St', 'OldCity') True True True True True 0`. In words: the order now ships to a new "Delivery Address" under the customer, carrying the receiver's (fake) phone; the customer's own address and the other order are untouched; the open delivery points to the new address; same customer, same fiscal position and total; the last `0` = no leftover "You should probably update the partner" warning on the delivery. A number other than `0` there: report it (cosmetic, not a STOP).
+239. **(c) A hand correction survives; an emptier address is ignored.**
+    ```python
+    p1.street = "77 New Test Road, gate 3"          # Ops fixes it by hand
+    print(o1._salla_apply_ship_to(st()), o1._salla_apply_ship_to(st(city=" newcity ")),
+          p1.street)
+    print(o1._salla_apply_ship_to(st(address_line=None)), o1._salla_apply_ship_to(st(city=None)),
+          p1.street, p1.city)
+    ```
+    Expected: `unchanged unchanged 77 New Test Road, gate 3` (Salla re-sending the same address, even typed differently, never overwrites Ops' fix) and `incomplete incomplete 77 New Test Road, gate 3 NewCity` (no street, or no city -> ignored). Any `updated` here: **STOP Y**, developer.
+240. **(d) Invalid short code from Salla -> no crash, Odoo's code kept, note.**
+    ```python
+    p3 = buyer_p(3, x_national_short_code="ABCD1234") if HAS_CODE else buyer_p(3)
+    o3 = order(p3)
+    print(o3._salla_apply_ship_to(st(short_address="AB-12")), p3.street,
+          p3.x_national_short_code if HAS_CODE else "-", len(acts(o3)))
+    print(o3.message_ids[:1].body)
+    ```
+    Expected: `updated 77 New Test Road ABCD1234 1` and a note containing `"AB-12". It was not saved. The previous code was kept: check that it belongs to the new address.` The `1` is an Ops activity: the old code was kept next to a NEW street, so Ops must check it (even right after the import). The note must NOT also say "Salla sent no National short code". An error (ValidationError) instead: **STOP Y**, developer.
+241. **(e) Already shipped -> nothing changes on the order; delivery address saved; activity.**
+    ```python
+    p4 = buyer_p(4)
+    o4 = order(p4); pk4 = ship(o4); age(o4, 2)
+    print(pk4.state, o4._salla_apply_ship_to(st()), o4.partner_shipping_id == p4,
+          pk4.partner_id == p4, (p4.street, p4.city),
+          [(c.street, c.city) for c in p4.child_ids], acts(o4).mapped("summary"),
+          acts(o4).user_id == admin)
+    print(o4._salla_apply_ship_to(st()), len(acts(o4)))
+    ```
+    Expected: `done shipped True True ('1 Old Test St', 'OldCity') [('77 New Test Road', 'NewCity')] ['Salla: address changed after shipping'] True`, then `unchanged 1` (the same address again creates nothing more). If the delivery does not reach `done`, the test product did not validate: write down what `pk4.state` printed and skip to 242.
+242. **(f) 15-minute rule for the Ops activity.**
+    ```python
+    res = []
+    for minutes, confirm in ((5, True), (20, True), (120, False)):
+        p = buyer_p("W%s" % minutes)
+        o = order(p, confirm=confirm); age(o, minutes)
+        res.append((minutes, o.state, o._salla_apply_ship_to(st()), len(acts(o))))
+    print(res)
+    ```
+    Expected: `[(5, 'sale', 'updated', 0), (20, 'sale', 'updated', 1), (120, 'draft', 'updated', 0)]`: no activity 5 minutes after the import, one after 20 minutes, none for a quotation.
+243. **(g) Orders imported before this version (no fingerprint): only fill, and only on the same street + city.**
+    ```python
+    p5 = buyer_p(5, street="5 Hand Typed St", city="HandCity", zip=False)
+    o5 = order(p5, imported=None)
+    print(o5._salla_apply_ship_to(st()), (p5.street, p5.city, p5.zip),
+          p5.x_national_short_code if HAS_CODE else "-", len(acts(o5)), acts(o5).summary)
+    p5b = buyer_p("5b", street="77 new test road", city="NEWCITY", zip=False)
+    o5b = order(p5b, imported=None)
+    print(o5b._salla_apply_ship_to(st()), (p5b.street, p5b.city, p5b.zip),
+          p5b.x_national_short_code if HAS_CODE else "-")
+    p6 = buyer_p(6, x_national_short_code="QRST5678") if HAS_CODE else buyer_p(6)
+    o6 = order(p6, imported=None)
+    print(o6._salla_apply_ship_to(st()), (p6.street, p6.city), bool(o6.salla_ship_to_fingerprint))
+    ```
+    Expected (changed in round 3), three lines:
+    - `differs ('5 Hand Typed St', 'HandCity', False) False 1 Salla: delivery address differs`: Salla's street is ANOTHER one, so nothing is written (no postal code, no short code next to the hand-typed street) and Ops get one activity listing "Odoo X, Salla Y". `updated` here: **STOP Y**, developer.
+    - `updated ('77 new test road', 'NEWCITY', '22222') XTST1234`: same street and city (typed differently): Odoo's text stays, only the empty postal code and short code are filled.
+    - `differs ('1 Old Test St', 'OldCity') True`: a complete contact at ANOTHER place is not touched; the fingerprint is stored and Ops get one "Salla: delivery address differs" activity (only the same street, city and code would be a silent `baseline`, see test `test_09b` in the module). `baseline` here: **STOP Y**, developer.
+244. **(h) Safety net for incomplete addresses (runs only on the test backend `bt`, real orders are not looked at).**
+    ```python
+    mk = lambda n, **kw: order(buyer_p(n, **kw), imported=None)
+    a_nocode, a_nostreet, a_unknown = mk("S1"), mk("S2", street=False), order(buyer_p("S3"), imported=None, method=None)
+    a_new, a_pickup, a_quote = mk("S4"), order(buyer_p("S5"), imported=None, method="pickup"), order(buyer_p("S6"), imported=None, confirm=False)
+    a_shipped = mk("S7"); ship(a_shipped)
+    for o in (a_nocode, a_nostreet, a_unknown, a_pickup, a_quote, a_shipped):
+        age(o, 45)
+    age(a_new, 10)
+    SOc = SO.with_company(company)
+    print(SOc._salla_alert_incomplete_addresses(bt), SOc._salla_alert_incomplete_addresses(bt))
+    print([len(acts(o)) for o in (a_nocode, a_nostreet, a_unknown)],
+          [len(acts(o)) for o in (a_new, a_pickup, a_quote, a_shipped)])
+    print(acts(a_nocode).note)
+    ```
+    Expected: `3 0` (three orders alerted, and nobody a second time), `[1, 1, 1] [0, 0, 0, 0]` (alerted: no short code, no street, unknown delivery method; not alerted: imported 10 minutes ago, pickup, quotation, shipped), then the activity text.
+245. **(i) Through the order queue, like a real `order.updated`.** The queue is the list of webhooks waiting to be processed (Sales > Configuration > Salla > Order Queue). The call to Salla's API is replaced by a fake answer (`patch`), so nothing leaves Odoo.
+    ```python
+    p7 = buyer_p(7, street=False)
+    o7 = order(p7, imported=st(address_line=None, short_address=None))
+    bt._enqueue_order(o7.salla_order_id, "order.updated", st())
+    detail = {"id": o7.salla_order_id, "reference_id": "7000001", "status": {"slug": "in_progress"}}
+    with patch.object(type(bt), "_fetch_order", return_value=detail):
+        print(bt._process_order_queue(), p7.street, o7.salla_status,
+              env["salla.order.queue"].search_count([("backend_id", "=", bt.id)]))
+    ```
+    Expected: `{'known': 1} 77 New Test Road in_progress 0`: the address was applied, the status refreshed, and the queue row (which holds the address) deleted.
+246. **(j) wayakit_customization: the order shows the DELIVERY address's short code.**
+    ```python
+    c = buyer_p(8, x_national_short_code="AAAA1111")
+    d1 = P.create({"name": "X TEST Y Receiver", "type": "delivery", "parent_id": c.id,
+                   "street": "9 Test St", "x_national_short_code": "BBBB2222"})
+    d2 = P.create({"name": "X TEST Y Receiver 2", "type": "delivery", "parent_id": c.id,
+                   "street": "10 Test St"})
+    oa, ob = order(c, ship=d1, confirm=False), order(c, ship=d2, confirm=False)
+    print(oa.x_national_short_code, ob.x_national_short_code)
+    print(SO.search([("x_national_short_code", "=", "BBBB2222"), ("id", "in", (oa | ob).ids)]) == oa,
+          not SO.search([("x_national_short_code", "=", "AAAA1111"), ("id", "in", (oa | ob).ids)]))
+    oa.x_national_short_code = "cccc3333"
+    print(d1.x_national_short_code, c.x_national_short_code,
+          env["whatsapp.message"]._wayakit_short_code_target(oa, c) == d1)
+    ```
+    Expected: `BBBB2222 False` (the delivery address's own code; EMPTY when the delivery address has none, never the customer's: that code is another building and would end up on the Aramex waybill), `True True` (searching/filtering by the field follows the same rule: the customer's code does not find `ob`), then `CCCC3333 AAAA1111 True` (editing the field on the order writes the delivery address, uppercased, never the customer; a WhatsApp code about that order goes to the delivery address too).
+247. **(k) Order imported while Salla had NO address yet, repeat customer.** Salla's first message (`order.created`) can arrive before the customer typed the address. The import now stores the marker `none` instead of leaving the fingerprint empty (empty = order imported before 17.0.5.3.0, only filled). `o9b` is the same situation with an empty fingerprint, for comparison.
+    ```python
+    print(mapping.import_fingerprint({}))
+    p9 = buyer_p(9, x_national_short_code="QRST5678")
+    order(p9)                                   # an earlier order: p9 is used by another order
+    o9 = order(p9, imported=None); o9.salla_ship_to_fingerprint = mapping.NO_ADDRESS_FINGERPRINT
+    o9b = order(p9, imported=None)              # old order, empty fingerprint
+    d9 = o9._salla_apply_ship_to(st())
+    print(d9, o9.partner_shipping_id.parent_id == p9, o9.partner_shipping_id.street,
+          o9.partner_shipping_id.x_national_short_code, (p9.street, p9.x_national_short_code))
+    print(o9b._salla_apply_ship_to(st()), o9b.partner_shipping_id == p9)
+    ```
+    Expected: `none`, then `moved True 77 New Test Road XTST1234 ('1 Old Test St', 'QRST5678')` (the full new address is used, on a new delivery address, and the customer's own contact keeps its old address because another order uses it), then `differs True` (the old order keeps its contact and Ops get a "differs" activity, because Odoo has another complete address there). `baseline` on the second line of `o9`: **STOP Y**, developer.
+248. **(l) Import note when Odoo kept a different short code.** At import Odoo only fills EMPTY fields of a contact it reuses. Here the contact has the same street as Salla's but another short code, so Odoo keeps its own and leaves a note.
+    ```python
+    p10 = buyer_p(10, street="77 New Test Road", street2="New District", city="NewCity",
+                  zip="22222", x_national_short_code="QRST5678")
+    o10 = order(p10, imported=st())
+    o10._salla_note_address_conflicts(mapping.buyer(mapping.with_ship_to({}, st()))["address"])
+    print(p10.x_national_short_code, o10.message_ids[:1].body)
+    ```
+    Expected: `QRST5678` and a note "Salla: the delivery address Odoo already had for this customer was kept, and it differs from the one Salla sent. Check which is right before shipping ..." with ONE line `National short code: Odoo QRST5678, Salla XTST1234` (street, city, district and postal code are equal, so not listed).
+249. **(m) Customer moved, Salla sent no short code: activity at once.**
+    ```python
+    p11 = buyer_p(11, x_national_short_code="ABCD1234")
+    o11 = order(p11); age(o11, 3)
+    print(o11._salla_apply_ship_to(st(short_address=None)), p11.street, p11.x_national_short_code,
+          len(acts(o11)), acts(o11).summary)
+    ```
+    Expected: `updated 77 New Test Road ABCD1234 1 Salla: delivery address changed`. Only 3 minutes after the import, but the kept code belongs to the old building, so Ops get the activity now. `0` activities: **STOP Y**, developer.
+250. **(n) Company contact, or a contact with colleagues under it: never edited in place.** In Odoo, an address typed on a company (or on a person with colleagues under them) is copied to the colleagues.
+    ```python
+    co = buyer_p(12, is_company=True)
+    oc = order(co)
+    pp = buyer_p(13)
+    col = P.create({"name": "X TEST Y Colleague", "type": "contact", "parent_id": pp.id})
+    op = order(pp)
+    print(oc._salla_apply_ship_to(st()), co.street, oc.partner_shipping_id.street)
+    print(op._salla_apply_ship_to(st()), pp.street, col.street, op.partner_shipping_id.street)
+    ```
+    Expected: `moved 1 Old Test St 77 New Test Road` and `moved 1 Old Test St 1 Old Test St 77 New Test Road`: company, person and colleague keep their address; the orders ship to a new delivery address. `updated` on either line: **STOP Y**, developer.
+251. **(o) wayakit_customization: the order form no longer copies the customer's code onto a delivery address without one** (bug found locally in round 1, fixed). `Form` simulates the order form in the shell: same fields, same save.
+    ```python
+    from odoo.tests import Form
+    c2 = buyer_p(14, x_national_short_code="AAAA1111")
+    dn = P.create({"name": "X TEST Y Receiver 3", "type": "delivery", "parent_id": c2.id,
+                   "street": "11 Test St"})
+    dy = P.create({"name": "X TEST Y Receiver 4", "type": "delivery", "parent_id": c2.id,
+                   "street": "12 Test St", "x_national_short_code": "BBBB2222"})
+    of = order(c2, ship=dy, confirm=False)
+    if "x_studio_channel" in of._fields:   # Studio field the form requires (staging/prod)
+        of.x_studio_channel = "B2C"
+    with Form(of) as f:
+        f.partner_shipping_id = dn
+    print(dn.x_national_short_code, c2.x_national_short_code, of.x_national_short_code)
+    with Form(of) as f:
+        f.x_national_short_code = "dddd4444"
+    print(dn.x_national_short_code, c2.x_national_short_code, dy.x_national_short_code)
+    ```
+    Expected: `False AAAA1111 False` (the delivery address without a code stays without one, and the order shows it EMPTY, not the customer's code) then `DDDD4444 AAAA1111 BBBB2222` (a code typed on the order is saved on its delivery address only). `AAAA1111` as the first value: the bug is back, **STOP Y**, developer.
+251a. **(p) Round 3: a NEW delivery address never inherits the old short code.** A repeat customer (contact used by another order) with a home address and code switches to an office address and Salla sends no short code, postal code or district. Then the same for an order already shipped.
+    ```python
+    p15 = buyer_p(15, street2="Old District", x_national_short_code="QRST5678")
+    order(p15)                                  # an earlier order: p15 is shared
+    o15 = order(p15); age(o15, 3)
+    office = st(address_line="9 Office Test Tower", district=None, postal_code=None, short_address=None)
+    d15 = o15._salla_apply_ship_to(office); c15 = o15.partner_shipping_id
+    print(d15, c15.parent_id == p15, (c15.street, c15.city), c15.x_national_short_code, c15.zip,
+          c15.street2, (p15.street, p15.x_national_short_code), len(acts(o15)))
+    print("was not copied" in o15.message_ids[:1].body, "previous value was kept" in o15.message_ids[:1].body)
+    age(o15, 45)
+    print(SO.with_company(company)._salla_alert_incomplete_addresses(bt), acts(o15).summary)
+    p16 = buyer_p(16, x_national_short_code="QRST5678")
+    o16 = order(p16); pk16 = ship(o16); age(o16, 2)
+    print(pk16.state, o16._salla_apply_ship_to(office), o16.partner_shipping_id == p16,
+          [(c.street, c.x_national_short_code, c.zip) for c in p16.child_ids], len(acts(o16)))
+    ```
+    Expected, four lines:
+    - `moved True ('9 Office Test Tower', 'NewCity') False False False ('1 Old Test St', 'QRST5678') 0`: the new delivery address has NO short code, postal code or district (the home ones were not copied); the customer keeps the home address and code; no activity yet (3 minutes after the import). `QRST5678` in the 4th value: **STOP Y**, developer (the blocker of round 3 is back).
+    - `True False`: the note says the previous code "was not copied" (and not "was kept").
+    - `1 Salla: incomplete delivery address`: 45 minutes later the safety net alerts Ops once for the missing code.
+    - `done shipped True [('9 Office Test Tower', False, False)] 1`: shipped order untouched, the address saved for the next order also without the old code, one activity.
+251b. **(q) Round 3: order imported with NO address, then typed by hand by Ops: Salla does not overwrite it.** `age(..., 20)` makes the import 20 minutes old, so the hand edit comes after it (as in real life).
+    ```python
+    p17 = buyer_p(17, street=False, city=False)
+    o17 = order(p17, imported=None); o17.salla_ship_to_fingerprint = mapping.NO_ADDRESS_FINGERPRINT
+    age(o17, 20)
+    p17.write({"street": "5 Hand Typed St", "city": "HandCity", "x_national_short_code": "QRST5678"})
+    print(o17._salla_apply_ship_to(st()), (p17.street, p17.city, p17.x_national_short_code), len(acts(o17)))
+    p18 = buyer_p(18, street=False, city=False)
+    o18 = order(p18, imported=None); o18.salla_ship_to_fingerprint = mapping.NO_ADDRESS_FINGERPRINT
+    age(o18, 20)
+    p18.write({"street": "5 Hand Typed St", "city": "HandCity"})
+    print(o18._salla_apply_ship_to(st()), (p18.street, p18.city, p18.x_national_short_code), len(acts(o18)), acts(o18).summary)
+    p19 = buyer_p(19, x_national_short_code="QRST5678")
+    o19 = order(p19, imported=None); o19.salla_ship_to_fingerprint = mapping.NO_ADDRESS_FINGERPRINT
+    print(o19._salla_apply_ship_to(st()), (p19.street, p19.x_national_short_code))
+    ```
+    Expected:
+    - `differs ('5 Hand Typed St', 'HandCity', 'QRST5678') 1`: Ops' complete hand address stays, and because Salla points to ANOTHER place Ops get one activity to check which is right. `baseline` or `updated` here: **STOP Y**, developer.
+    - `differs ('5 Hand Typed St', 'HandCity', False) 1 Salla: delivery address differs`: hand street without a code and Salla points elsewhere: nothing written, Ops asked which is right.
+    - `updated ('77 New Test Road', 'XTST1234')`: control. Nobody edited the contact after the import, so Salla's address is applied as before. `baseline` here: **STOP Y**, developer.
+251c. **(r) wayakit_customization: WhatsApp short code leaves a note on the order.** Calls the same two functions the WhatsApp capture uses (no WhatsApp message is created or sent).
+    ```python
+    c3 = buyer_p(20, x_national_short_code="AAAA1111")
+    d3 = P.create({"name": "X TEST Y Receiver 5", "type": "delivery", "parent_id": c3.id,
+                   "street": "13 Test St"})
+    og = order(c3, ship=d3, confirm=False)
+    W = env["whatsapp.message"]
+    tgt = W._wayakit_short_code_target(og, c3)
+    tgt.x_national_short_code = "EEEE5555"
+    W._wayakit_note_short_code_on_order(og, tgt, "EEEE5555")
+    print(tgt == d3, d3.x_national_short_code, c3.x_national_short_code, og.x_national_short_code)
+    print(og.message_ids[:1].body, og.message_ids[:1].subtype_id == env.ref("mail.mt_note"))
+    ```
+    Expected: `True EEEE5555 AAAA1111 EEEE5555` (the code goes to the order's delivery address, never to the customer) and the note `National Address short code EEEE5555 received via WhatsApp and saved on the delivery address X TEST Y Buyer 20, X TEST Y Receiver 5. If the customer meant another order, correct both addresses.` followed by `True` (internal note, not e-mailed).
+252. **Roll back and check nothing stayed.**
+    ```python
+    env.cr.rollback(); env.invalidate_all()
+    print(env["res.partner"].with_context(active_test=False).search_count([("name", "=like", "X TEST%")]),
+          env["sale.order"].search_count([("salla_order_id", "=like", "X-TEST-Y-%")]),
+          env["salla.backend"].with_context(active_test=False).search_count([("name", "=like", "X TEST%")]))
+    ```
+    Expected: `0 0 0`. Anything else: an earlier command committed. Archive the `X TEST` contacts/backend and cancel the `X-TEST-Y-*` orders by hand, and tell the developer.
+253. **UI look (read only, do not save anything).** Open a real Salla order whose delivery address is a separate contact (Delivery Address field different from Customer). The **National Address Short Code** field is now right after **Delivery Address** and shows the code of the Delivery Address (open that contact to compare). If that delivery address has no code, the field is **empty** (it never shows the customer's code, which may be another building). Close without saving. (The round-1 bug, the form saving the customer's code onto the delivery address, is checked in step 251.)
+254. **Record.** Ticket: the printed lines of 235-252 (including 251a-251c) (they contain only fake values) and anything different from the expected output. No real customer names, phones, addresses or codes.
+255. **After production go-live (read only).** In the odoo.sh production log, look for `delivery address updated`, `delivery address moved` or `delivery address shipped` lines (order ids only), and on those orders check the internal note. For the next orders imported with an incomplete address, check that the Ops activity "Salla: incomplete delivery address" appears once, 30-60 minutes after the import.

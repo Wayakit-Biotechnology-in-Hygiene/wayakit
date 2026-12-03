@@ -1084,6 +1084,13 @@ class SallaBackend(models.Model):
             return "error", None, "catalog-only backend (Import Orders off): not imported"
         SaleOrder = self.env["sale.order"].with_company(self.company_id)
         existing = SaleOrder._salla_find(order_id)
+        if existing and summary is None:
+            # Queue path (the listing behind `summary` carries no address): the customer
+            # may have finished or changed the address after the import (order.updated).
+            # Read here, while the rows still exist (_queue_bookkeeping deletes them), and
+            # before the API call so an unreachable Salla does not hold it back. Own
+            # savepoint + catch-all inside: never blocks the status below nor the queue.
+            existing._salla_apply_ship_to_safe(self._queued_ship_to(order_id))
         if summary is not None:
             norm = mapping.normalize_order(summary) or {}
             if existing:
@@ -1326,6 +1333,14 @@ class SallaBackend(models.Model):
             except Exception as e:  # never let one backend kill the cron
                 _logger.exception("Salla order reconcile failed for backend %s: %s",
                                   backend.name, e)
+            try:
+                # Apart from the reconcile: a failing alert must not undo the imports.
+                with self.env.cr.savepoint():
+                    self.env["sale.order"].with_company(
+                        backend.company_id)._salla_alert_incomplete_addresses(backend)
+            except Exception as e:
+                _logger.warning("Salla backend %s: incomplete address check failed (%s)",
+                                backend.name, type(e).__name__, exc_info=True)
 
     def _reconcile_orders(self):
         """List the orders of [cursor - overlap, now] and import what Odoo lacks.

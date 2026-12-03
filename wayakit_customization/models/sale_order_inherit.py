@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 import logging
 
-from odoo import fields, models
+from odoo import api, fields, models
 from odoo.exceptions import UserError
 
 from .review_text import (DEFAULT_BASE_URL, REVIEW_ANCHOR, build_review_text,
@@ -23,14 +23,50 @@ CARWASH_LOYALTY_PROGRAM_ID = 13
 class SaleOrder(models.Model):
     _inherit = 'sale.order'
 
+    # The DELIVERY address's code, not the customer's: Ops copy it from here onto the
+    # Aramex waybill, and a repeat customer can ship to another address (a delivery
+    # child) than the one on their contact. Was related to partner_id until 1.0.57.
     x_national_short_code = fields.Char(
-        related='partner_id.x_national_short_code',
+        compute='_compute_x_national_short_code',
+        inverse='_inverse_x_national_short_code',
+        search='_search_x_national_short_code',
         string="National Address Short Code",
+        size=8,
         readonly=False,
         store=False,
-        help="Saudi National Address short code of the customer (captured via WhatsApp). "
-             "Editing it here writes back to the customer record and is reused across orders.",
+        # Like the related field it replaces: readable by whoever can read the order.
+        compute_sudo=True,
+        help="Saudi National Address short code of this order's delivery address. Empty "
+             "when the delivery address has none: the customer's own code belongs to "
+             "another building. Editing it here writes it on the delivery address, so "
+             "other orders shipping there reuse it.",
     )
+
+    # No fallback to the customer's code (Mafer, 2026-12-03): on an order shipping to a
+    # delivery child it would show another building's code, which Ops copy onto the
+    # waybill. When the order ships to the customer's own contact, partner_shipping_id
+    # IS the customer, so it shows the same code as before.
+    @api.depends('partner_shipping_id.x_national_short_code', 'partner_id.x_national_short_code')
+    def _compute_x_national_short_code(self):
+        for order in self:
+            ship = order.partner_shipping_id or order.partner_id
+            order.x_national_short_code = ship.x_national_short_code
+
+    def _inverse_x_national_short_code(self):
+        for order in self:
+            target = order.partner_shipping_id or order.partner_id
+            code = (order.x_national_short_code or '').strip().upper() or False
+            if target and (target.x_national_short_code or False) != code:
+                target.write({'x_national_short_code': code})
+
+    def _search_x_national_short_code(self, operator, value):
+        # Same rule as the compute: the delivery address's code; the customer's only
+        # when the order has no delivery address at all.
+        return ['|',
+                '&', ('partner_shipping_id', '!=', False),
+                ('partner_shipping_id.x_national_short_code', operator, value),
+                '&', ('partner_shipping_id', '=', False),
+                ('partner_id.x_national_short_code', operator, value)]
 
     def _get_confirmation_template(self):
         """Send the B2B confirmation template when the channel is B2B.
