@@ -1,4 +1,4 @@
-# salla_connector: staging checklist (odoo.sh `mainTest` build): F1 (A-I), F2a (J-N), F2b (O), F2a post-meeting (P), F3 (Q), F5 (R), F8 (S), review rewards (W)
+# salla_connector: staging checklist (odoo.sh `mainTest` build): F1 (A-I), F2a (J-N), F2b (O), F2a post-meeting (P), F3 (Q), F5 (R), F8 (S), review rewards (W), guest customer id (X)
 
 Manual run by a human on the odoo.sh staging build. There is no local Odoo.
 Run the standalone suite first: `python3 salla_connector/tests/test_mapping.py` must end in `all passed`.
@@ -1777,3 +1777,111 @@ Either wait for the run the click triggers (1-2 minutes, the normal path) or cal
     - Backend: **Rewards From** = `<RF_211>` (if not already), **Invoice Confirmed Orders**, **Notify on New Order** and **Review Alerts** as written down in 210b, **Coupon WhatsApp** empty, **Coupon %** 10.
     - No backfill request left: `w_param()` -> `None`/`False`; otherwise `P.set_param(KEY, False); env.cr.commit()` (left set, it would run as soon as someone turns Review Rewards on again, 218b).
 225. **Switch it off and record.** Backend id 1: **Review Rewards OFF**, **Log Full Webhook Payloads OFF**, Save (the staging DB persists across builds: left on, the next build would keep creating coupons in the demo). `b.invalidate_recordset(); print(b.review_reward_active, b.log_payloads)` -> `False False`; `w_param()` -> `None`/`False`. Ticket: the steps passed / failed / not run; order names and internal Salla ids of A-H; review ids; the `review.added` key names of 212 and where the review id was; the 211c counts per case (and any case not covered); queue results of 213-222a, including the 213a and 218a give-ups (note pinged / OdooBot message received: yes/no); coupon codes and Salla ids; the 220a output; the 219 Salla text (or "Salla accepted 150") and whether the first Retry kept 150 %; the `w_coupons("WK")` count of 220; who was pinged in 211b (new orders), 213a, 218a, 219 and the 219a fallback (user ids only: Review Alerts hit / Notify-only hit); the 218b log lines of both clicks (`queued N new + R re-opened of M`), the notification time vs the Rewards From field (local time: yes/no), A2's backfill row, the stale-request, second-press-during-a-run (WARNING yes/no, param kept, second backfill line) and trigger (`0 1 0`) outputs, and "200-page cap not covered"; 218c-218e: F1, G1, H1 ids, each log line (`0 new + 1 re-opened`, then `0 new + 0 re-opened`; `review poll queued 0 new + 1 re-opened` for H1), the old and new row ids with their event, the final Results, codes of F and H, and whether the optional real-cron variant of 218e was run; what 224a deleted. No customer names, phones or e-mails.
+
+
+## X. Guest customer id shared by unregistered buyers (17.0.5.2.3)
+
+Bug seen in production: Salla puts the **same** `customer.id` (`187661634`) on the orders of every
+guest (unregistered) buyer, while name, mobile and e-mail are each buyer's own. The importer looked
+for a contact by that id first, so different buyers were attached to the first guest's contact.
+Now: an id listed in the backend's new **Guest Customer IDs** field is ignored (the buyer is matched
+by mobile, then e-mail, else a new contact is created) and is never saved on a contact. Safety net:
+a contact found by any Salla id is reused only if its phone/mobile or e-mail matches the order's.
+
+Everything here runs in the **Odoo shell** (odoo.sh > branch `mainTest` > current build > **Shell**
+tab > type `odoo-bin shell`): a Python prompt connected to the staging database. Every step only
+creates **fabricated test contacts** (`X TEST ...`, `+96650000000N`, `x-test-N@example.com`) and
+step 233 **rolls back** (undoes) all of it: nothing stays in the database. No Odoo user is created.
+Do not type `env.cr.commit()` anywhere in this section. Print ids and True/False only.
+
+226. **Build and field.** Build green; `salla_connector` upgraded to **17.0.5.2.3** (Apps > Salla Connector > Upgrade if the build did not do it). `python3 salla_connector/tests/test_mapping.py` ended `all passed` before the push. As administrator, open the Salla backend form: the **Orders** group shows **Guest Customer IDs** = `187661634` (after "Orders Synced Until"). Shell:
+    ```python
+    for b in env["salla.backend"].search([]): print(b.id, repr(b.guest_customer_ids))
+    ```
+    Expected: every backend prints `'187661634'` (backends that existed before the upgrade too). `False` on an existing backend: **STOP X**, developer.
+227. **Helpers (paste once).** `_salla_partner(backend, buyer)` is the method the importer calls to choose or create the customer of an order; `buyer` below is a hand-made dict with the same keys the importer builds from a Salla order.
+    ```python
+    SO, P = env["sale.order"], env["res.partner"].with_context(active_test=False)
+    b = env["salla.backend"].browse(1)
+    GUEST_ID = "187661634"
+    shared_guest = env.ref("salla_connector.partner_salla_guest")
+    def buyer(ref, n, phone=True, email=True):
+        return {"ref": ref, "name": "X TEST Buyer %s" % n,
+                "phone": "+96650000000%s" % n if phone else "",
+                "phone_state": "ok" if phone else "missing",
+                "email": "x-test-%s@example.com" % n if email else "",
+                "city": "", "address": {}, "address_missing": False,
+                "receiver_phone": "", "receiver_email": ""}
+    # The fabricated numbers/e-mails must not belong to any contact already in staging.
+    print("clash:", [n for n in range(1, 10)
+                     if SO._salla_match_ids(b, phone="+96650000000%s" % n)
+                     or SO._salla_match_ids(b, email="x-test-%s@example.com" % n)])
+    holders = P.search([("salla_customer_id", "=", GUEST_ID)])
+    print("contacts already holding the guest id:", len(holders))
+    ```
+    Expected: `clash: []` (otherwise use other digits, e.g. `+96650000001N`, and adapt the steps). The holder count is informative (the copy of production has at least the first guest's contact): write the number down.
+228. **Two guests, same guest id, different phones.**
+    ```python
+    p1, s1, n1 = SO._salla_partner(b, buyer(GUEST_ID, 1))
+    p2, s2, n2 = SO._salla_partner(b, buyer(GUEST_ID, 2))
+    print(p1.id != p2.id, bool(p1.salla_customer_id), bool(p2.salla_customer_id),
+          p1 in holders, p2 in holders, p1 == shared_guest, p2 == shared_guest,
+          p1.phone == "+966500000001", p2.phone == "+966500000002", n1, n2)
+    ```
+    Expected: `True False False False False False False True True [] []`: two different new contacts, neither with a Salla customer id, neither the contact that already holds the guest id, neither the shared "Salla Guest Customer".
+229. **Same guest buys again.**
+    ```python
+    before = P.search_count([("name", "=like", "X TEST Buyer %")])
+    p1b, _s, n1b = SO._salla_partner(b, buyer(GUEST_ID, 1))
+    p1c, _s, _n = SO._salla_partner(b, buyer(GUEST_ID, 1, phone=False))   # e-mail only
+    print(p1b == p1, p1c == p1, bool(p1.salla_customer_id),
+          P.search_count([("name", "=like", "X TEST Buyer %")]) == before, n1b)
+    ```
+    Expected: `True True False True []`: reused by mobile, then by e-mail; still no Salla id written; no extra contact.
+230. **Safety net: a real (non-guest) id arriving with someone else's phone and e-mail.** `990000001` is a made-up id that is **not** in Guest Customer IDs.
+    ```python
+    seeded = P.create({"name": "X TEST Seeded", "salla_customer_id": "990000001",
+                       "phone": "+966500000008", "mobile": "+966500000008",
+                       "email": "x-test-8@example.com", "company_id": b.company_id.id})
+    p9, _s, n9 = SO._salla_partner(b, buyer("990000001", 9))
+    print(p9 != seeded, bool(p9.salla_customer_id), [k for k, t in n9])
+    for k, t in n9: print(t)
+    p8, _s, n8 = SO._salla_partner(b, buyer("990000001", 8))                       # her own phone
+    p8b, _s, _n = SO._salla_partner(b, buyer("990000001", 7, email=False) | {"email": "x-test-8@example.com"})  # new phone, same e-mail
+    print(p8 == seeded, p8b == seeded, n8, seeded.phone == "+966500000008")
+    ```
+    Expected: first line `True False ['note']`, then the note text: *Salla: customer id 990000001 came with a different phone and e-mail than contact X TEST Seeded (id ...), so that contact was not reused. If Salla shares this id between buyers, add it to Guest Customer IDs on the Salla backend.* Last line `True True [] True`: the real customer is still reused by id with her own phone, or with a changed phone but the same e-mail, and her phone is not overwritten. `p9 == seeded` (`False` on the first value): **STOP X**, developer.
+231. **Guest with nothing else.**
+    ```python
+    pg, _s, ng = SO._salla_partner(b, buyer(GUEST_ID, 0, phone=False, email=False))
+    print(pg == shared_guest, bool(shared_guest.phone or shared_guest.mobile or shared_guest.email))
+    ```
+    Expected: `True False`: only the guest id -> the shared "Salla Guest Customer", which still has no phone/e-mail.
+231a. **A contact holding the guest id, whose buyer registers later.** Like the first guest's contact in production today. `555000555` is a made-up registered id.
+    ```python
+    print("555000555 in use:", P.search_count([("salla_customer_id", "=", "555000555")]))
+    holder = P.create({"name": "X TEST Holder", "salla_customer_id": GUEST_ID,
+                       "phone": "+966500000006", "mobile": "+966500000006",
+                       "email": "x-test-6@example.com", "company_id": b.company_id.id})
+    ph1, _s, _n = SO._salla_partner(b, buyer(GUEST_ID, 6))         # guest order, her phone
+    print(ph1 == holder, holder.salla_customer_id == GUEST_ID)
+    ph2, _s, nh2 = SO._salla_partner(b, buyer("555000555", 6))     # she registered
+    print(ph2 == holder, holder.salla_customer_id, nh2)
+    ```
+    Expected: `555000555 in use: 0` (otherwise pick another made-up id), then `True True` (the guest order reuses her by phone and writes nothing about ids), then `True 555000555 []` (the guest id is replaced by her real id). `holder.salla_customer_id` still `187661634` on the last line: **STOP X**, developer.
+232. **Edit the list (optional).** Add a second made-up id to the field and check it is honoured, still inside the same shell session:
+    ```python
+    b.guest_customer_ids = "187661634, 990000001"
+    p9b, _s, n9b = SO._salla_partner(b, buyer("990000001", 9))
+    print(p9b == p9, bool(p9b.salla_customer_id), n9b)
+    ```
+    Expected: `True False []`: `990000001` is now a guest id, so buyer 9 is matched by mobile to the contact of 230 without any note.
+233. **Roll back and check nothing stayed.**
+    ```python
+    env.cr.rollback(); env.invalidate_all()
+    print(P.search_count([("name", "=like", "X TEST %")]),
+          P.search_count([("email", "=like", "x-test-%@example.com")]),
+          repr(env["salla.backend"].browse(1).guest_customer_ids))
+    ```
+    Expected: `0 0 '187661634'`. Anything else: an earlier command committed; delete the `X TEST` contacts by hand (Contacts > search "X TEST" > Action > Delete, or Archive if Delete is refused) and set the field back to `187661634`.
+234. **Record.** Ticket: the True/False lines of 226-233 (including 231a), the holder count of 227, and whether 232 was run. No customer names, phones or e-mails (the fabricated ones above are fine).

@@ -8,7 +8,7 @@
                "(hidden, upsert by SKU, dry-run first), one coupon per order for a "
                "star review (created in Salla, e-mail + WhatsApp from Odoo).",
     "category": "Sales",
-    "version": "17.0.5.0.5",
+    "version": "17.0.5.0.6",
     "author": "Wayakit",
     "website": "https://wayakit.com",
     "license": "LGPL-3",

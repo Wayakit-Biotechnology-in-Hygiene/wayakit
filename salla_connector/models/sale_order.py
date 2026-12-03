@@ -175,16 +175,17 @@ class SaleOrder(models.Model):
             lambda p: p.commercial_partner_id in company_partners)
 
     @api.model
-    def _salla_pick(self, ids, ref, guest, what, notes):
-        """mapping.pick_partner over `ids` (the guest never counts). Ambiguity -> note,
-        without the phone/email itself."""
+    def _salla_pick(self, ids, ref, guest, what, notes, guest_ids=()):
+        """mapping.pick_partner over `ids` (the shared guest never counts; a contact
+        holding one of `guest_ids` counts as not linked). Ambiguity -> note, without the
+        phone/email itself."""
         Partner = self.env["res.partner"].with_context(active_test=False)
         partners = Partner.browse(ids).exists() - guest
         internal = self._salla_internal_partners(partners)
         chosen, eligible = mapping.pick_partner([{
             "id": p.id, "salla_customer_id": p.salla_customer_id, "active": p.active,
             "type": p.type, "parent_id": p.parent_id.id, "internal": p in internal}
-            for p in partners], ref)
+            for p in partners], ref, guest_ids)
         partner = Partner.browse(chosen) if chosen else Partner
         if eligible > 1:
             notes.append(("note", _(
@@ -204,11 +205,18 @@ class SaleOrder(models.Model):
         Dedup: salla_customer_id, then the E.164 mobile (phone or mobile field), then
         the email; archived contacts too, only company 1 or none, never the shared
         guest and never a contact linked to ANOTHER Salla id (mapping.pick_partner).
+        A guest id (backend Guest Customer IDs: Salla gives every unregistered buyer the
+        same one) is dropped up front: the order dedups by mobile/email as if it had no
+        id, and that id is never written on a contact. A contact found by id whose
+        phone/mobile/email all disagree with the buyer's (mapping.same_buyer) is not
+        reused either: likely a shared id not listed yet, so a note and the same
+        id-less path.
         A found contact only gets EMPTY fields filled: Ops data always wins, and the
         phone is written only when both phone and mobile are empty (otherwise the
         contact would carry two inconsistent numbers). Country is always SA, whatever
         the payload says: the fiscal position, hence the VAT, hence the total, hang on
-        it. Nothing usable (no id, phone or email) -> the shared guest, never written.
+        it. Nothing usable (no id other than a guest id, no phone, no email) -> the
+        shared guest, never written.
 
         Address: like website_sale. A new contact, or one without any address, gets the
         order's address on itself. A contact whose address is a different one keeps it
@@ -221,7 +229,8 @@ class SaleOrder(models.Model):
             or Partner
         country = self.env.ref("base.sa", raise_if_not_found=False)
         has_code_field = "x_national_short_code" in Partner._fields
-        ref = buyer.get("ref") or ""
+        guest_ids = mapping.parse_id_list(backend.sudo().guest_customer_ids)
+        ref = mapping.buyer_ref(buyer.get("ref"), guest_ids)
         phone = self._salla_usable_phone(buyer.get("phone"))
         email = buyer.get("email") or ""
         addr = buyer.get("address") or {}
@@ -249,6 +258,19 @@ class SaleOrder(models.Model):
             # Someone typing a Salla id on an employee/company contact must not make it
             # the buyer either.
             found -= self._salla_internal_partners(found)
+            same = found.filtered(lambda p: mapping.same_buyer(
+                {"phone": p.phone, "mobile": p.mobile, "email": p.email},
+                {"phone": phone, "email": email}))
+            if found and not same:
+                notes.append(("note", _(
+                    "Salla: customer id %(ref)s came with a different phone and e-mail "
+                    "than contact %(name)s (id %(id)s), so that contact was not reused. "
+                    "If Salla shares this id between buyers, add it to Guest Customer IDs "
+                    "on the Salla backend.") % {
+                        "ref": ref, "name": found[:1].display_name, "id": found[:1].id}))
+                # Matched by phone/email like an id-less order; the id is not saved.
+                ref = ""
+            found = same
             partner = found[:1]
             if len(found) > 1:
                 notes.append(("note", _(
@@ -258,10 +280,10 @@ class SaleOrder(models.Model):
                         "id": partner.id}))
         if not partner and phone:
             partner = self._salla_pick(self._salla_match_ids(backend, phone=phone), ref,
-                                       guest, _("mobile number"), notes)
+                                       guest, _("mobile number"), notes, guest_ids)
         if not partner and email:
             partner = self._salla_pick(self._salla_match_ids(backend, email=email), ref,
-                                       guest, _("email"), notes)
+                                       guest, _("email"), notes, guest_ids)
         if not partner and not (ref or phone or email):
             # The shared guest has no phone/email to fall back on (and must never get one).
             return guest, self._salla_delivery(
@@ -290,8 +312,12 @@ class SaleOrder(models.Model):
 
         incoming = {"country_id": country.id if country else False,
                     "salla_customer_id": ref or False, "email": email or False}
+        # A guest id held from before the fix counts as empty: the buyer's real id (a
+        # guest who registered later) replaces it. ref itself is never a guest id here.
         current = {"country_id": partner.country_id.id,
-                   "salla_customer_id": partner.salla_customer_id, "email": partner.email}
+                   "salla_customer_id": mapping.buyer_ref(partner.salla_customer_id,
+                                                          guest_ids) or False,
+                   "email": partner.email}
         if phone and not partner.phone and not partner.mobile:
             incoming.update(phone=phone, mobile=phone)
         shipping = Partner.browse()
