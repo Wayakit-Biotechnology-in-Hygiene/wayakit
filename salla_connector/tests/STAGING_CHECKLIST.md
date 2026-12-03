@@ -2055,8 +2055,8 @@ What changed, in plain words:
   incomplete-address safety net (below) alerts Ops 30 minutes after the import.
 - Round 3: an order imported before this version whose contact has a street but no short code is
   only filled when Salla's street and city are the same place. If Salla sends ANOTHER street or
-  city, nothing is written: a note "Odoo X, Salla Y" (and an Ops activity when the order is
-  confirmed) asks Ops which one is right.
+  city, nothing is written: a note "Odoo X, Salla Y" and an Ops activity (quotation or confirmed
+  order) ask Ops which one is right. Only the same street, city and code is a silent baseline.
 - Round 3: an order imported while Salla had no address, whose delivery contact Ops then typed by
   hand, follows the same rule: Salla sending an address later never overwrites what Ops typed.
 - Round 3: a short code the customer sends over WhatsApp about an order also leaves an internal
@@ -2067,8 +2067,8 @@ What changed, in plain words:
   not shipped, not pickup, whose delivery address has no street or no short code gets ONE activity
   for Ops ("send the customer Salla's address update link").
 - wayakit_customization 1.0.57: the order's **National Address Short Code** field now shows the
-  code of the order's **delivery address** (or the customer's code when the delivery address has
-  none), and a code the customer sends over WhatsApp about an order is saved on that order's
+  code of the order's **delivery address** (empty when the delivery address has none: never the
+  customer's code, which may be another building), and a code the customer sends over WhatsApp about an order is saved on that order's
   delivery address.
 
 Everything below runs in the **Odoo shell** (odoo.sh > branch `mainTest` > current build > **Shell**
@@ -2330,6 +2330,8 @@ real configuration), so run them all.
     dy = P.create({"name": "X TEST Y Receiver 4", "type": "delivery", "parent_id": c2.id,
                    "street": "12 Test St", "x_national_short_code": "BBBB2222"})
     of = order(c2, ship=dy, confirm=False)
+    if "x_studio_channel" in of._fields:   # Studio field the form requires (staging/prod)
+        of.x_studio_channel = "B2C"
     with Form(of) as f:
         f.partner_shipping_id = dn
     print(dn.x_national_short_code, c2.x_national_short_code, of.x_national_short_code)
