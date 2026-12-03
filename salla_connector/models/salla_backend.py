@@ -266,6 +266,18 @@ class SallaBackend(models.Model):
         help="UTC reconcile cursor. Held at the oldest order that could not be imported "
              "(missing SKU, error, recent payment_pending). Editable: it is the recovery "
              "lever when orders fall behind the window.")
+    # Admin-only like the secrets: an id typed here stops the importer from reusing the
+    # contact that holds it. A stored Char with a default: Odoo's _init_column fills
+    # existing backends on the upgrade that adds the column (rows where it is NULL).
+    guest_customer_ids = fields.Char(
+        string="Guest Customer IDs", default=mapping.GUEST_CUSTOMER_IDS_DEFAULT,
+        groups=SECRET_GROUP,
+        help="Salla customer ids shared by guest (unregistered) buyers. An order "
+             "carrying one is matched by mobile, then e-mail, like an order without "
+             "customer id, and the id is never saved on a contact. Separate several "
+             "with commas. Clearing it switches this off: a shared id would again "
+             "pick the contact that holds it, with only the phone/e-mail check left "
+             "to stop it.")
     order_queue_count = fields.Integer(compute="_compute_order_queue_count")
     # --- Review rewards (salla_review.py): admin-only IN PYTHON, like the secrets: the
     # switch decides who gets a discount, the URL and templates reach every customer.

@@ -1516,7 +1516,7 @@ def address_fillable(current, incoming):
 _ADDRESS_TYPES = {"delivery", "invoice", "other", "private"}
 
 
-def pick_partner(candidates, ref=""):
+def pick_partner(candidates, ref="", guest_ids=()):
     """Choose the contact a phone/email match resolves to. -> (id or None, eligible)
 
     `candidates` = [{"id", "salla_customer_id", "active", "type", "parent_id",
@@ -1525,23 +1525,73 @@ def pick_partner(candidates, ref=""):
     instead), address-type rows (delivery/invoice/other children), and "internal" ones
     (an employee's user partner or a company's own partner: an employee buying on Salla,
     or a buyer sharing the office phone, must not turn Wayakit's own contacts into
-    customers and receive their WhatsApp). Among the rest, deterministic:
-    linked to this same ref first, then not yet linked, active first, top-level contact
-    (no parent) first, lowest id. `eligible` > 1 means ambiguous: the caller notes it."""
-    ref = clean_id(ref)
+    customers and receive their WhatsApp). A contact holding one of `guest_ids` counts
+    as NOT linked: that id is shared by every guest buyer, so it says nothing about who
+    the contact is (one saved before the fix must still be found by its own phone).
+    Among the rest, deterministic: linked to this same ref first, then not yet linked,
+    active first, top-level contact (no parent) first, lowest id. `eligible` > 1 means
+    ambiguous: the caller notes it."""
+    ref = buyer_ref(ref, guest_ids)
+
+    def linked(c):
+        return buyer_ref(c.get("salla_customer_id"), guest_ids)
+
     pool = []
     for c in candidates or []:
-        linked = clean_id(c.get("salla_customer_id"))
-        if linked and linked != ref:
+        if linked(c) and linked(c) != ref:
             continue
         if text(c.get("type")) in _ADDRESS_TYPES or c.get("internal"):
             continue
         pool.append(c)
     if not pool:
         return None, 0
-    pool.sort(key=lambda c: (not (ref and clean_id(c.get("salla_customer_id")) == ref),
+    pool.sort(key=lambda c: (not (ref and linked(c) == ref),
                              not c.get("active", True), bool(c.get("parent_id")), c["id"]))
     return pool[0]["id"], len(pool)
+
+
+# Salla's customer id on orders from guest (unregistered) buyers: the SAME id for every
+# one of them (GET /customers/<id> answers 403 "Customer Not Registered In Your Store"),
+# while name/mobile/email are each buyer's own. Default of salla.backend's Guest
+# Customer IDs; more can be added there without a release.
+GUEST_CUSTOMER_IDS_DEFAULT = "187661634"
+_ID_LIST_SEP_RE = re.compile(r"[,;\s]+")
+
+
+def parse_id_list(value):
+    """A typed list of ids -> frozenset of ids, e.g. "1, 2;3 4" -> {"1", "2", "3", "4"}.
+    Commas, semicolons and any whitespace (newlines too) separate; each token goes
+    through clean_id ("None"/"null" dropped). None / "" -> empty frozenset."""
+    return frozenset(t for t in map(clean_id, _ID_LIST_SEP_RE.split(text(value))) if t)
+
+
+def buyer_ref(ref, guest_ids):
+    """The Salla customer id to dedup on and save: clean_id(ref), or "" when it is a
+    shared guest id (it must never pick a contact, nor be written on one)."""
+    if isinstance(guest_ids, str):
+        # A raw string would match by substring ("1876" in "187661634").
+        guest_ids = parse_id_list(guest_ids)
+    ref = clean_id(ref)
+    return "" if ref in (guest_ids or ()) else ref
+
+
+def same_buyer(contact, buyer):
+    """May the contact found by Salla customer id be this order's buyer? -> bool
+
+    Safety net for a shared id Salla starts using that is not yet in Guest Customer IDs.
+    `contact` = {"phone", "mobile", "email"} as Odoo holds them (False/None allowed),
+    `buyer` = {"phone" (E.164 KSA or ""), "email" (clean or "")}. Only a positive
+    mismatch says no: a buyer without phone and email, or a contact without any of the
+    three, has nothing to compare and stays True (the id alone decides, as before)."""
+    c, b = contact or {}, buyer or {}
+    phone, email = text(b.get("phone")), text(b.get("email"))
+    if not phone and not email:
+        return True
+    if not any(text(c.get(k)) for k in ("phone", "mobile", "email")):
+        return True
+    if phone and phone in (e164_ksa(c.get("phone")), e164_ksa(c.get("mobile"))):
+        return True
+    return bool(email) and email == clean_email(c.get("email"))
 
 
 # ================================================================== F5: invoices, payments

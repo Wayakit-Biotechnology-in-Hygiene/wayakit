@@ -91,6 +91,10 @@
                                 <field name="salesperson_id"/>
                                 <field name="auto_confirm"/>
                                 <field name="last_order_sync"/>
+                                <!-- Admin only (groups= in Python too): ids Salla shares
+                                     between guest buyers, never used to pick a contact. -->
+                                <field name="guest_customer_ids" groups="base.group_system"
+                                       placeholder="187661634"/>
                             </group>
                             <group string="Order Lines">
                                 <!-- All three must carry the 15% sales tax, or the Odoo total

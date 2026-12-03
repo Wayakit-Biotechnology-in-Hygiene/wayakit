@@ -6550,6 +6550,442 @@ def test_is_coupon_code_conflict_shapes():
     assert not mapping.is_coupon_code_conflict(422, None)
 
 
+# --- Guest customer id (Salla sends ONE customer.id for every unregistered buyer) -----
+# Production bug: customer.id 187661634 arrives on orders of DIFFERENT guest buyers (the
+# rest of `customer` is each buyer's own). Dedup by salla_customer_id first attached 6
+# strangers to the first guest's contact. All data below is fabricated.
+
+GUEST = "187661634"
+GUESTS = frozenset({GUEST})
+
+
+def _guest_phone(n):
+    """+96650000000n, a fabricated valid KSA mobile (n = 1..9)."""
+    return "+96650000000%d" % n
+
+
+def test_guest_customer_ids_default():
+    assert mapping.GUEST_CUSTOMER_IDS_DEFAULT == "187661634"
+    assert mapping.parse_id_list(mapping.GUEST_CUSTOMER_IDS_DEFAULT) == GUESTS
+
+
+def test_parse_id_list_separators_and_noise():
+    p = mapping.parse_id_list
+    out = p("1, 2;3\n4\t5  6\r\n7 ,; 8")
+    assert isinstance(out, frozenset), type(out)
+    assert out == frozenset({"1", "2", "3", "4", "5", "6", "7", "8"}), out
+    # Duplicates and surrounding whitespace collapse.
+    assert p("  187661634 ,187661634;\n187661634  ") == GUESTS
+    # Empty tokens, "None"/"null" (a str(None) upstream) are dropped, never an id.
+    assert p(",,; ;\n") == frozenset()
+    assert p("None") == frozenset()
+    assert p("none, NULL ,null") == frozenset()
+    assert p("None,187661634, null") == GUESTS
+    # Absent values: None, "", whitespace, and Odoo's False for an empty Char field.
+    for empty in (None, "", "   ", "\n", False):
+        assert p(empty) == frozenset(), repr(empty)
+    # Tokens are strings (membership is tested with clean_id(ref), a string).
+    assert all(isinstance(t, str) for t in p("1, 2"))
+    # Near misses stay distinct ids: no prefix/substring merging.
+    assert p("187661634 1876616340 87661634") == frozenset(
+        {"187661634", "1876616340", "87661634"})
+
+
+def test_parse_id_list_int():
+    # A bare int (e.g. a default typed as a number) is one id, never iterated/crashing.
+    assert mapping.parse_id_list(187661634) == GUESTS
+
+
+def test_buyer_ref():
+    br = mapping.buyer_ref
+    # Salla's JSON carries customer.id as an int; mapping.buyer() gives a string.
+    for ref in (187661634, "187661634", " 187661634 ", "187661634\n"):
+        assert br(ref, GUESTS) == "", repr(ref)
+    # Registered customers keep their id, cleaned, as a string.
+    assert br(555000111, GUESTS) == "555000111"
+    assert br(" 555000111 ", GUESTS) == "555000111"
+    # Near misses are NOT the guest id.
+    assert br("1876616340", GUESTS) == "1876616340"
+    assert br("87661634", GUESTS) == "87661634"
+    # Absent refs stay absent (never the literal "None").
+    for ref in (None, "", "None", "null", False):
+        assert br(ref, GUESTS) == "", repr(ref)
+    # Empty guest list = feature off: the old behaviour.
+    assert br("187661634", frozenset()) == "187661634"
+    assert br(187661634, ()) == "187661634"
+    # Several guest ids configured; any container that supports `in` works.
+    many = mapping.parse_id_list("187661634\n999000999")
+    assert br(999000999, many) == "" and br("187661634", many) == ""
+    assert br("999000999", {"999000999"}) == ""
+    assert br("999000999", ("999000999",)) == ""
+    # A raw string as guest_ids is parsed, never a substring test ("1876" in "187661634").
+    assert br("1876", "187661634") == "1876"
+    assert br("187661634", "187661634, 999000999") == ""
+    assert br("187661634", None) == "187661634"
+
+
+def test_same_buyer_match_rules():
+    sb = mapping.same_buyer
+    b_phone = {"phone": E164, "email": ""}
+    b_email = {"phone": "", "email": "test@example.com"}
+    b_both = {"phone": E164, "email": "test@example.com"}
+    # Buyer with nothing to compare -> True (nothing contradicts the id).
+    for buyer in ({"phone": "", "email": ""}, {}, {"phone": None, "email": None}):
+        assert sb({"phone": "+966500000009", "mobile": False, "email": "x@example.com"},
+                  buyer), buyer
+    # Contact with none of the three -> True (nothing to contradict).
+    for contact in ({"phone": False, "mobile": False, "email": False},
+                    {"phone": None, "mobile": None, "email": None},
+                    {"phone": "", "mobile": "", "email": ""}, {}):
+        assert sb(contact, b_both), contact
+    # Phone match, whatever format Ops typed, in `phone` or in `mobile`.
+    for typed in ("050 123 4567", "0501234567", "+966 50 123 4567", "00966501234567",
+                  "966501234567", "501234567", "+966501234567",
+                  "٠٥٠١٢٣٤٥٦٧"):
+        assert sb({"phone": typed, "mobile": False, "email": False}, b_phone), typed
+        assert sb({"phone": False, "mobile": typed, "email": False}, b_phone), typed
+    # One of phone/mobile matching is enough.
+    assert sb({"phone": "0500000009", "mobile": "050 123 4567", "email": False}, b_phone)
+    assert sb({"phone": "050 123 4567", "mobile": "0500000009", "email": False}, b_phone)
+    # Email match: case and surrounding spaces ignored.
+    for typed in ("test@example.com", " Test@Example.COM ", "TEST@EXAMPLE.COM\n"):
+        assert sb({"phone": False, "mobile": False, "email": typed}, b_email), typed
+    # Phone differs but email matches (and vice versa) -> True.
+    assert sb({"phone": "0500000009", "mobile": False, "email": "TEST@example.com"}, b_both)
+    assert sb({"phone": "0501234567", "mobile": False, "email": "other@example.com"}, b_both)
+
+
+def test_same_buyer_mismatch():
+    sb = mapping.same_buyer
+    b_both = {"phone": E164, "email": "test@example.com"}
+    # Both differ -> False.
+    assert not sb({"phone": "0500000009", "mobile": False, "email": "other@example.com"},
+                  b_both)
+    # One digit off.
+    assert not sb({"phone": "+966501234568", "mobile": False, "email": False},
+                  {"phone": E164, "email": ""})
+    # Buyer has only a phone, contact has only an (unrelated) email -> False: the
+    # contact holds data and none of it is the buyer's.
+    assert not sb({"phone": False, "mobile": False, "email": "other@example.com"},
+                  {"phone": E164, "email": ""})
+    assert not sb({"phone": "0500000009", "mobile": None, "email": None},
+                  {"phone": "", "email": "test@example.com"})
+
+
+def test_same_buyer_empty_never_equals_empty():
+    """"" == "" must never count as a match: an unusable contact number (landline,
+    foreign, junk) normalises to "", and a buyer without phone also has "". Same for an
+    unusable contact email vs a buyer without email."""
+    sb = mapping.same_buyer
+    # Contact landline (e164 -> "") + other email; buyer: email only, different.
+    assert not sb({"phone": "0112345678", "mobile": False, "email": "other@example.com"},
+                  {"phone": "", "email": "test@example.com"})
+    # Contact junk email (clean_email -> "") + other phone; buyer: phone only, different.
+    assert not sb({"phone": "0500000009", "mobile": False, "email": "not-an-email"},
+                  {"phone": E164, "email": ""})
+    # Contact foreign mobile only; buyer: KSA phone + email, neither on the contact.
+    assert not sb({"phone": "+525512345678", "mobile": False, "email": False},
+              {"phone": E164, "email": "test@example.com"})
+    # And the positive control: same contact, buyer email matches -> True.
+    assert sb({"phone": "0112345678", "mobile": False, "email": "Test@example.com"},
+              {"phone": "", "email": "test@example.com"})
+
+
+def test_pick_partner_guest_linked_counts_as_unlinked():
+    pp = mapping.pick_partner
+    holder = {"id": 5, "salla_customer_id": GUEST}       # the first guest, as in prod
+    # Without guest_ids (old call): linked to another id -> not eligible (unchanged).
+    assert pp([holder], "") == (None, 0)
+    assert pp([holder], "555000111") == (None, 0)
+    # With guest_ids: the guest id is no link at all.
+    assert pp([holder], "", GUESTS) == (5, 1)
+    assert pp([holder], "", guest_ids=GUESTS) == (5, 1)
+    assert pp([holder], "555000111", GUESTS) == (5, 1)
+    # Whitespace / int-like stored value still recognised as the guest id.
+    assert pp([{"id": 5, "salla_customer_id": " 187661634 "}], "", GUESTS) == (5, 1)
+    # Among unlinked contacts the old order applies (lowest id); guest-linked is not
+    # preferred as "linked to this ref".
+    assert pp([holder, {"id": 3}], "", GUESTS) == (3, 2)
+    assert pp([{"id": 3}, holder], "", GUESTS) == (3, 2)
+    # Linked to THIS registered ref still beats a guest-linked one, any order.
+    mine = {"id": 50, "salla_customer_id": "555000111"}
+    assert pp([holder, mine], "555000111", GUESTS) == (50, 2)
+    assert pp([mine, holder], "555000111", GUESTS) == (50, 2)
+    # A guest ref passed by mistake behaves like no ref.
+    assert pp([holder, {"id": 9, "salla_customer_id": "77"}], "77", GUESTS) == (9, 2)
+    assert pp([holder, {"id": 3}], GUEST, GUESTS) == (3, 2)
+    # A contact linked to another REAL id stays excluded with guest_ids given.
+    other = {"id": 4, "salla_customer_id": "999000999"}
+    assert pp([other], "", GUESTS) == (None, 0)
+    assert pp([other, holder], "555000111", GUESTS) == (5, 1)
+    # Internal / address rows stay excluded even when guest-linked.
+    assert pp([dict(holder, internal=True)], "", GUESTS) == (None, 0)
+    for t in ("delivery", "invoice", "other", "private"):
+        assert pp([dict(holder, type=t)], "", GUESTS) == (None, 0), t
+    # Archived guest-linked loses to an active unlinked one, as any archived contact.
+    assert pp([dict(holder, id=1, active=False), {"id": 40}], "", GUESTS) == (40, 2)
+    # Empty guest_ids (feature off) = old behaviour.
+    assert pp([holder], "", frozenset()) == (None, 0)
+    assert pp([holder], "", ()) == (None, 0)
+
+
+def test_pick_partner_guest_deterministic_any_order():
+    import itertools
+    cands = [{"id": 31, "salla_customer_id": GUEST}, {"id": 17, "active": False},
+             {"id": 22, "parent_id": 9}, {"id": 45}, {"id": 12, "type": "invoice"},
+             {"id": 8, "salla_customer_id": "x"}, {"id": 9, "internal": True}]
+    results = {mapping.pick_partner(list(p), "", GUESTS)
+               for p in itertools.permutations(cands)}
+    assert results == {(31, 4)}, results
+
+
+# Simulation of sale_order._salla_partner's decision chain over an in-memory contact
+# table, using ONLY the real pure helpers. Mirrors the fixed design: guest ids ignored
+# (buyer_ref), a contact found by Salla id reused only if same_buyer(), then mobile
+# (pick_partner with guest_ids), then email, then a new contact; never write a guest id.
+
+def _sim_order(ref, n=None, email=None, phone=None):
+    cust = {"id": ref, "first_name": "Test", "last_name": "Buyer %s" % (n or "X")}
+    if phone is not None:
+        cust.update(mobile=phone, mobile_code="+966")
+    elif n is not None:
+        cust.update(mobile="50000000%d" % n, mobile_code="+966")
+    if email is not None:
+        cust["email"] = email
+    elif n is not None:
+        cust["email"] = "test%d@example.com" % n
+    return {"id": 9000000 + (n or 0), "customer": cust, "delivery_method": "pickup"}
+
+
+def _sim_resolve(db, buyer, guest_ids):
+    """-> (contact id or "GUEST", notes). Mutates `db` like create/fill_empty would."""
+    notes = []
+    ref = mapping.buyer_ref(buyer.get("ref"), guest_ids)
+    phone, email = buyer.get("phone") or "", buyer.get("email") or ""
+    partner = None
+    if ref:
+        found = sorted((c for c in db if mapping.clean_id(c.get("salla_customer_id")) == ref
+                        and not c.get("internal")),
+                       key=lambda c: (not c.get("active", True), c["id"]))
+        same = [c for c in found if mapping.same_buyer(c, buyer)]
+        if found and not same:
+            notes.append("not reused: id matches but phone and email differ")
+            ref = ""                # matched like an id-less order; the id is not saved
+        partner = same[0] if same else None
+    if partner is None and phone:
+        cands = [c for c in db if phone in (mapping.e164_ksa(c.get("phone")),
+                                            mapping.e164_ksa(c.get("mobile")))]
+        pid, _ = mapping.pick_partner(cands, ref, guest_ids)
+        partner = next((c for c in db if c["id"] == pid), None)
+    if partner is None and email:
+        cands = [c for c in db if mapping.clean_email(c.get("email")) == email]
+        pid, _ = mapping.pick_partner(cands, ref, guest_ids)
+        partner = next((c for c in db if c["id"] == pid), None)
+    if partner is None and not (ref or phone or email):
+        return "GUEST", notes
+    if partner is None:
+        partner = {"id": max([c["id"] for c in db] + [100]) + 1,
+                   "salla_customer_id": ref or False, "phone": phone or False,
+                   "mobile": phone or False, "email": email or False}
+        db.append(partner)
+        return partner["id"], notes
+    incoming = {"salla_customer_id": ref or False, "email": email or False}
+    if phone and not partner.get("phone") and not partner.get("mobile"):
+        incoming.update(phone=phone, mobile=phone)
+    # A guest id held from before the fix counts as empty (reviewer fix #1).
+    current = dict(partner, salla_customer_id=mapping.buyer_ref(
+        partner.get("salla_customer_id"), guest_ids) or False)
+    partner.update(mapping.fill_empty(current, incoming))
+    return partner["id"], notes
+
+
+def _sim_resolve_old(db, buyer):
+    """The pre-fix chain (no guest list, no same_buyer): reproduces the bug."""
+    ref = buyer.get("ref") or ""
+    hit = [c for c in db if mapping.clean_id(c.get("salla_customer_id")) == ref] if ref else []
+    if hit:
+        return hit[0]["id"]
+    pid, _ = mapping.pick_partner([c for c in db if buyer["phone"] and buyer["phone"] in (
+        mapping.e164_ksa(c.get("phone")), mapping.e164_ksa(c.get("mobile")))], ref)
+    if pid:
+        return pid
+    new = {"id": max([c["id"] for c in db] + [100]) + 1, "salla_customer_id": ref,
+           "phone": buyer["phone"], "mobile": buyer["phone"], "email": buyer["email"]}
+    db.append(new)
+    return new["id"]
+
+
+def _sale_order_fn(name):
+    path = os.path.join(os.path.dirname(__file__), "..", "models", "sale_order.py")
+    with open(path, encoding="utf-8") as f:
+        tree = ast.parse(f.read())
+    fns = {n.name: n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
+    return ast.unparse(fns[name])
+
+
+def test_salla_partner_guest_wiring_static():
+    """_salla_partner (needs Odoo, so read as source): the guest list is parsed from the
+    backend, the ref goes through buyer_ref BEFORE the id search, the id search keeps
+    only same_buyer() hits and drops the ref when none passes, and both phone/email
+    picks get the guest list."""
+    src = _sale_order_fn("_salla_partner")
+    assert "mapping.parse_id_list(backend.sudo().guest_customer_ids)" in src
+    i_ref = src.index("ref = mapping.buyer_ref(buyer.get('ref'), guest_ids)")
+    i_search = src.index("('salla_customer_id', '=', ref)")
+    assert i_ref < i_search
+    assert "buyer.get('ref') or ''" not in src, "raw ref must not be used"
+    i_same = src.index("mapping.same_buyer(")
+    assert i_search < i_same < src.index("partner = found[:1]")
+    tail = src[i_same:src.index("partner = found[:1]")]
+    assert "ref = ''" in tail and "found = same" in tail, tail
+    assert src.count("guest, _('mobile number'), notes, guest_ids)") == 1
+    assert src.count("guest, _('email'), notes, guest_ids)") == 1
+    # Reviewer fix #1: a held guest id counts as empty for fill_empty.
+    assert ("'salla_customer_id': mapping.buyer_ref(partner.salla_customer_id, "
+            "guest_ids) or False") in src
+    pick = _sale_order_fn("_salla_pick")
+    assert "for p in partners], ref, guest_ids)" in pick, pick
+
+
+def test_guest_scenario_buyer_shape():
+    # Salla's real shape: customer.id is an int. buyer() keeps it as the ref string;
+    # buyer_ref() is what drops it.
+    b = mapping.buyer(_sim_order(187661634, 1))
+    assert b["ref"] == GUEST and b["phone"] == _guest_phone(1), b
+    assert b["email"] == "test1@example.com"
+    assert mapping.buyer_ref(b["ref"], GUESTS) == ""
+
+
+def test_guest_scenario_old_chain_reproduces_bug():
+    db = []
+    ids = [_sim_resolve_old(db, mapping.buyer(_sim_order(187661634, n))) for n in range(1, 8)]
+    assert len(set(ids)) == 1 and len(db) == 1, ids     # 7 buyers on one contact
+
+
+def test_guest_scenario_seven_guests_fresh_db():
+    db = []
+    buyers = [mapping.buyer(_sim_order(187661634, n)) for n in range(1, 8)]
+    ids = [_sim_resolve(db, b, GUESTS)[0] for b in buyers]
+    assert len(set(ids)) == 7, ids
+    assert ids[0] not in ids[1:]
+    # Each contact holds its own buyer's phone/email, and never the guest id.
+    for n, pid in enumerate(ids, 1):
+        c = next(c for c in db if c["id"] == pid)
+        assert c["phone"] == c["mobile"] == _guest_phone(n), (n, c["phone"])
+        assert c["email"] == "test%d@example.com" % n
+        assert not c["salla_customer_id"], c
+    # Same guest buying again (same mobile, ref still the guest id) -> her contact.
+    again = mapping.buyer(_sim_order(187661634, 3))
+    assert _sim_resolve(db, again, GUESTS) == (ids[2], [])
+    assert len(db) == 7
+    # Same guest again with only her email (no mobile this time) -> her contact.
+    by_mail = mapping.buyer(_sim_order(187661634, 5, phone=""))
+    assert by_mail["phone"] == "" and _sim_resolve(db, by_mail, GUESTS)[0] == ids[4]
+    # Guest with nothing but the guest id -> the shared guest, not a new contact.
+    bare = mapping.buyer({"id": 1, "customer": {"id": 187661634}})
+    assert _sim_resolve(db, bare, GUESTS) == ("GUEST", [])
+    assert len(db) == 7
+    assert not any(c["salla_customer_id"] for c in db)
+
+
+def test_guest_scenario_contact_already_holding_guest_id():
+    """Production today: the first guest's contact carries salla_customer_id 187661634."""
+    first = {"id": 101, "salla_customer_id": GUEST, "phone": "050 000 0001",
+             "mobile": False, "email": "test1@example.com", "active": True, "type": "contact"}
+    db = [first]
+    # The other six never land on her contact.
+    for n in range(2, 8):
+        pid, notes = _sim_resolve(db, mapping.buyer(_sim_order(187661634, n)), GUESTS)
+        assert pid != 101, (n, pid)
+        assert notes == [], notes
+    assert len(db) == 7
+    # She is still matched by her own phone (guest link = no link for pick_partner).
+    pid, _ = _sim_resolve(db, mapping.buyer(_sim_order(187661634, 1)), GUESTS)
+    assert pid == 101
+    # Her contact is not touched: the guest id stays only because it was already there,
+    # her hand-typed phone is kept.
+    assert first["phone"] == "050 000 0001" and first["mobile"] is False
+    # By email alone she is found too.
+    pid, _ = _sim_resolve(db, mapping.buyer(_sim_order(187661634, 1, phone="")), GUESTS)
+    assert pid == 101
+    # None of the six new contacts got the guest id.
+    assert [c["id"] for c in db if c["salla_customer_id"]] == [101]
+
+
+def test_guest_holder_registers_later():
+    """A contact holding the guest id (saved before the fix) whose buyer later registers:
+    matched by her phone, the guest id is replaced by her real id. Guest orders never
+    write the guest id, nor overwrite a real one."""
+    holder = {"id": 101, "salla_customer_id": GUEST, "phone": "050 000 0001",
+              "mobile": False, "email": "test1@example.com", "active": True}
+    fresh = {"id": 102, "salla_customer_id": False, "phone": _guest_phone(2),
+             "mobile": _guest_phone(2), "email": "test2@example.com", "active": True}
+    db = [holder, fresh]
+    # Guest orders: same contacts, nothing written about ids.
+    assert _sim_resolve(db, mapping.buyer(_sim_order(187661634, 1)), GUESTS) == (101, [])
+    assert _sim_resolve(db, mapping.buyer(_sim_order(187661634, 2)), GUESTS) == (102, [])
+    assert holder["salla_customer_id"] == GUEST          # untouched, never re-written
+    assert fresh["salla_customer_id"] is False           # the guest id is never written
+    # Why the fix is needed: plain fill_empty sees the guest id as a value and keeps it.
+    assert mapping.fill_empty(holder, {"salla_customer_id": "555000555"}) == {}
+    # She registers: same phone, registered id -> her contact, now with her real id.
+    b = mapping.buyer(_sim_order(555000555, 1))
+    assert b["ref"] == "555000555"
+    assert _sim_resolve(db, b, GUESTS) == (101, [])
+    assert holder["salla_customer_id"] == "555000555", holder["salla_customer_id"]
+    assert holder["phone"] == "050 000 0001" and len(db) == 2
+    # Next registered order with a new phone, same e-mail -> found by id directly.
+    b = mapping.buyer(_sim_order(555000555, 9, email="test1@example.com"))
+    assert _sim_resolve(db, b, GUESTS) == (101, [])
+    # The guest that never registered registers too: id written on her contact.
+    assert _sim_resolve(db, mapping.buyer(_sim_order(555000666, 2)), GUESTS) == (102, [])
+    assert fresh["salla_customer_id"] == "555000666"
+    # A REAL id is never replaced: another registered id with her phone -> new contact.
+    pid, _ = _sim_resolve(db, mapping.buyer(_sim_order(555000777, 1, email="")), GUESTS)
+    assert pid not in (101, 102) and holder["salla_customer_id"] == "555000555"
+    assert len(db) == 3
+    # A later GUEST order with her phone never puts the guest id back on any contact.
+    # (Pre-existing rule, unchanged by the fix: an id-less order never reuses a contact
+    # linked to a real Salla id, so it lands on the unlinked-or-new one, not on 101.)
+    pid, _ = _sim_resolve(db, mapping.buyer(_sim_order(187661634, 1, email="")), GUESTS)
+    assert pid != 101 and holder["salla_customer_id"] == "555000555"
+    assert not any(c["salla_customer_id"] == GUEST for c in db if c["id"] != 101)
+
+
+def test_registered_customer_safety_net():
+    reg = {"id": 200, "salla_customer_id": "555000111", "phone": _guest_phone(8),
+           "mobile": _guest_phone(8), "email": "reg@example.com", "active": True}
+    db = [reg]
+    # Changed phone, kept e-mail -> still reused by id; her phone is not overwritten.
+    b = mapping.buyer(_sim_order(555000111, 9, email="REG@example.com "))
+    assert b["ref"] == "555000111" and b["phone"] == _guest_phone(9)
+    assert _sim_resolve(db, b, GUESTS) == (200, [])
+    assert reg["phone"] == _guest_phone(8) and len(db) == 1
+    # Kept phone, changed e-mail -> reused too.
+    b = mapping.buyer(_sim_order(555000111, 8, email="new@example.com"))
+    assert _sim_resolve(db, b, GUESTS) == (200, [])
+    # Nothing to compare (no phone, no e-mail) -> the id alone is trusted.
+    b = mapping.buyer({"id": 1, "customer": {"id": 555000111}})
+    assert _sim_resolve(db, b, GUESTS) == (200, [])
+    # Same id but BOTH phone and e-mail differ -> not reused, a note, a new contact.
+    b = mapping.buyer(_sim_order(555000111, 7, email="stranger@example.com"))
+    pid, notes = _sim_resolve(db, b, GUESTS)
+    assert pid != 200 and len(notes) == 1, (pid, notes)
+    assert len(db) == 2
+    new = next(c for c in db if c["id"] == pid)
+    assert not new["salla_customer_id"], new        # the doubtful id is not copied
+    assert new["phone"] == _guest_phone(7) and new["email"] == "stranger@example.com"
+    assert reg["email"] == "reg@example.com" and reg["phone"] == _guest_phone(8)
+    # A contact with no phone/email at all, linked by id -> reused (nothing contradicts).
+    bare = {"id": 300, "salla_customer_id": "777000777", "phone": False, "mobile": False,
+            "email": False}
+    db.append(bare)
+    b = mapping.buyer(_sim_order(777000777, 6, email="six@example.com"))
+    assert _sim_resolve(db, b, GUESTS) == (300, [])
+    assert bare["phone"] == _guest_phone(6) and bare["email"] == "six@example.com"
+
+
+
 if __name__ == "__main__":
     for fn in [test_signature_valid, test_signature_wrong_secret,
                test_signature_tampered_one_byte, test_signature_missing_or_empty_header,
@@ -6782,7 +7218,24 @@ if __name__ == "__main__":
                # Review rewards, tester pass 3 (stringified nulls fall through)
                test_review_id_from_webhook_null_text_falls_through,
                test_review_webhook_order_hint_null_text_falls_through,
-               test_review_webhook_ids_bool_blank_and_numbers]:
+               test_review_webhook_ids_bool_blank_and_numbers,
+               # Guest customer id shared by unregistered buyers (fix 2026-12-03)
+               test_guest_customer_ids_default,
+               test_parse_id_list_separators_and_noise,
+               test_parse_id_list_int,
+               test_buyer_ref,
+               test_same_buyer_match_rules,
+               test_same_buyer_mismatch,
+               test_same_buyer_empty_never_equals_empty,
+               test_pick_partner_guest_linked_counts_as_unlinked,
+               test_pick_partner_guest_deterministic_any_order,
+               test_guest_scenario_buyer_shape,
+               test_guest_scenario_old_chain_reproduces_bug,
+               test_guest_scenario_seven_guests_fresh_db,
+               test_guest_scenario_contact_already_holding_guest_id,
+               test_registered_customer_safety_net,
+               test_salla_partner_guest_wiring_static,
+               test_guest_holder_registers_later]:
         fn()
         print(fn.__name__, "OK")
     print("all passed")
