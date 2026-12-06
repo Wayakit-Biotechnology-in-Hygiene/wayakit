@@ -7,9 +7,10 @@
                "uploaded to Salla, bulk product upload from a master sheet + images ZIP "
                "(hidden, upsert by SKU, dry-run first), one coupon per order for a "
                "star review (created in Salla, e-mail + WhatsApp from Odoo), order "
-               "attribution (UTM) and abandoned carts for reporting.",
+               "attribution (UTM) and abandoned carts (reporting copy + one draft "
+               "quotation per open cart).",
     "category": "Sales",
-    "version": "17.0.5.4.1",
+    "version": "17.0.5.5.0",
     "author": "Wayakit",
     "website": "https://wayakit.com",
     "license": "LGPL-3",
