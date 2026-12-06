@@ -116,7 +116,7 @@
                     <field name="salla_utm_content"/>
                     <group expand="0" string="Salla attribution">
                         <filter name="groupby_campaign" string="Campaign" context="{'group_by': 'campaign_id'}"/>
-                        <filter name="groupby_utm_source" string="UTM Source" context="{'group_by': 'source_id'}"/>
+                        <filter name="groupby_utm_source" string="UTM Source" context="{'group_by': 'salla_utm_source'}"/>
                         <filter name="groupby_utm_medium" string="UTM Medium" context="{'group_by': 'medium_id'}"/>
                         <filter name="groupby_salla_ad" string="Salla Ad (UTM Content)" context="{'group_by': 'salla_utm_content'}"/>
                     </group>
