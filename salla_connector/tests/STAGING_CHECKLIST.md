@@ -1,4 +1,4 @@
-# salla_connector: staging checklist (odoo.sh `mainTest` build): F1 (A-I), F2a (J-N), F2b (O), F2a post-meeting (P), F3 (Q), F5 (R), F8 (S), review rewards (W), guest customer id (X), address changed after the import (Y), order attribution and abandoned carts (Z)
+# salla_connector: staging checklist (odoo.sh `mainTest` build): F1 (A-I), F2a (J-N), F2b (O), F2a post-meeting (P), F3 (Q), F5 (R), F8 (S), review rewards (W), guest customer id (X), address changed after the import (Y), order attribution and abandoned carts (Z), abandoned-cart quotations (AA)
 
 Manual run by a human on the odoo.sh staging build. There is no local Odoo.
 Run the standalone suite first: `python3 salla_connector/tests/test_mapping.py` must end in `all passed`.
@@ -2377,7 +2377,7 @@ Before pushing: `python3 salla_connector/tests/test_mapping.py` and
     - Sales > Orders > Salla Abandoned Carts: one row per cart in the dashboard, State **Open**; the form title (**Salla Cart ID**) is the full 19-digit number (compare the last digits with the dashboard); **Salla Status** (`new`, `reminder_sent`, `not_updated`, `moved_to_store`, `sending_error`), **Reminder Status** and **Reminder Channel** (e.g. `email,mobile`) as the dashboard shows; **Cart Created** in your browser's time = the dashboard's time (Riyadh) when your browser is on Riyadh time.
     - Open the cart of this step: **2** lines, quantities **2** and **1**, **SKU** of P1 / P2, each line's **Product** = the Odoo product with that SKU (a SKU not in Odoo: Product empty, SKU and **Product Name (Salla)** still shown, and the line appears under **SKU Not in Odoo** in Salla Abandoned Cart Products), **Unit Price (excl. VAT)**, **VAT %** (15, or 0 if the dashboard shows 0) and line **Total** as in the dashboard. Cart **Subtotal**, **Salla Discount** and **Total** equal to the dashboard (the discount is stored as Salla sends it, even if it looks like 10 % of the total although Total = Subtotal). **Coupon** empty unless the cart had one.
     - **Customer** filled only if that demo customer is already an Odoo contact with the same Salla customer id (filter **Known Customer**); otherwise empty. **City** shown. **No** name, phone, e-mail or checkout link anywhere on the form.
-    - Shell: the `res.partner` count is **unchanged** (no contact created).
+    - Shell: the `res.partner` count is **unchanged** (no contact created). (Only up to 17.0.5.4.x. From 17.0.5.5.0 the sync may create contacts for cart quotations: see section AA.)
     - **Salla Abandoned Cart Products** pivot (rows = SKU) shows Quantity 2 for P1 and 1 for P2 from this cart (plus other carts' lines).
 265. **Re-run: no duplicates.** Press **Sync Abandoned Carts Now** on the demo backend (sales manager or admin). Notification: `N cart(s) listed: 0 new, N updated, 0 reopened, 0 gone (0 recovered), 0 failed.` Expected: same number of carts (no second row for the same Salla cart id), **Last Seen** updated, **First Seen** unchanged. Change the quantity of P2 to **3** in the storefront cart if possible and sync again: the cart's lines now show 2 and 3 (lines replaced, not added), Total updated.
 266. **Gone.** In the demo storefront empty that cart (remove the items) or wait until Salla drops it from the list; sync again. Expected: notification `... N gone ...` (at least 1); the cart is **Gone** with **Gone At** set; filters **Open / Gone** show it in the right place; nothing deleted. If the same cart comes back in Salla's list later, the next sync shows it in `reopened` and it is **Open** again (its Recovered Order, if any, cleared).
@@ -2436,3 +2436,150 @@ Before pushing: `python3 salla_connector/tests/test_mapping.py` and
 271. **Record.** Ticket: the printed lines of 257, 257a (which backends were `skipped`), 258, 263 (counts, and whether a batch was blocked) and 268, the Source written down in 261, which of 259/260/263/267 were **not run** and why. Only fake/demo values and counts; no real customer data.
 272. **After production go-live (read only, Odoo MCP points to prod).** After the next real Salla orders from Meta ads: count of Salla orders with Campaign set (`campaign_id != False`), a "sales by campaign" group-by, and count of **Open** abandoned carts (`salla.abandoned.cart`, `state = open`) and their `amount_total` sum, carts with `recovered_order_id` set. Open one recent Meta order and check UTM Campaign / Term / Content against the campaign name in Ads Manager (names only, no customer data). Running "Salla: Fill Order Attribution" in **prod** is Mafer's decision (it makes one Salla API call per old order, in batches of 100).
 273. **Before running "Salla: Fill Order Attribution" in prod (read only, Odoo MCP).** Prod is not neutralized, so the guard of 257a does not apply there and every backend's orders are read; `salla_connector.neutralized_store_ids` must **not** exist in prod (check it read-only: `ir.config_parameter` with that key -> no record). The backfill writes up to 100 Salla orders per click (most of them confirmed). An automation that fires on *any* write of a sale order would run once per order (e.g. a WhatsApp or e-mail send to 100 real customers). Through the Odoo MCP, list `base.automation` records with model `sale.order`, `trigger` in (`on_write`, `on_create_or_write`) and **empty** `trigger_field_ids`; for each, note its name, `filter_domain` and action(s). If any could send a message or change data on a Salla order whose only change is the `salla_*` / Campaign / Source / Medium fields: **do not run** the backfill in prod until Mafer decides (narrow the rule's trigger fields by hand in the UI, or skip the backfill). No rules found: OK to run (Mafer's decision). Write the rule names (not customer data) in the ticket.
+
+## AA. A draft quotation for every open abandoned cart (17.0.5.5.0)
+
+What changed, in plain words:
+- Every **open** Salla abandoned cart now also has a **draft quotation** (an unconfirmed sale order) in
+  **Sales > Orders > Quotations**, like Odoo's own website carts. Filter **Salla Abandoned Carts**; in the list
+  a yellow badge **Abandoned cart**; on the form a yellow ribbon **Salla Cart** and the field **Salla Abandoned
+  Cart** (Other Info). The cart form shows its **Quotation**.
+- The quotation is never confirmed, never sent and has **no website** (so the website-2 campaigns "Abandoned
+  Carts" / "abandoned_cart_2hr" and website_sale's own cart e-mail never pick it). It is created and changed
+  without chatter messages, tracking or followers.
+- Its customer: the contact with the cart's Salla customer id; otherwise a contact is **found or created from
+  the cart's customer** exactly like the order import does (by mobile, then e-mail; country SA; E.164 phone).
+  **This is new: the sync can now create contacts.** A contact created this way has **no Salesperson** (prod
+  automations e-mail new contacts of certain salespersons). A cart without any customer data gets no quotation,
+  and neither does a cart in which **no** item has a SKU known to Odoo (it stays only in Salla Abandoned Carts).
+- Lines: each cart item whose SKU is in Odoo, at Salla's unit price without VAT; an item Odoo does not know
+  becomes a **note line** ("Not in Odoo, left out of this quotation: ...") next to at least one product line.
+  If a cart loses its last known item (only unknown SKUs left), its draft quotation is **cancelled** (not deleted;
+  the cart remembers it "parked" it) and comes back to draft as soon as a known item is in the cart again. The lines are rewritten **only when
+  the cart changes** (or a missing SKU appears in Odoo), so a salesperson's edit survives until then.
+- Cart gone **without** a purchase -> quotation **cancelled**. Cart **bought** -> quotation **deleted** (only the
+  real imported order remains) and the cart shows **Recovered Order**. An order imported after its cart was
+  already closed as "not bought" (inside the recovery window) deletes that cancelled quotation at import. Cart
+  listed again -> quotation back to **draft** (or a new one). A quotation someone sent or confirmed by hand is
+  never touched again; one deleted by hand is not recreated while the cart stays listed. **A quotation
+  cancelled by hand stays cancelled only while its cart stays listed: if the cart leaves Salla's list and later
+  reappears (same cart id), the quotation comes back to draft** (accepted: the cart is a new open spell).
+- Side effect to tell Ops: every quotation takes a sale order number (S0xxxx); deleted ones leave gaps in the
+  numbering. Sale order numbers are not invoice numbers (ZATCA is not affected).
+
+Runs on the **demo store `461067869`** only (the 257a guard still applies: on staging only stores listed in
+`salla_connector.neutralized_store_ids` sync). Contacts and quotations created here are demo data. No Odoo user
+is created. Never paste customer names, phones or e-mails into the ticket: ids and counts only.
+
+Before pushing: `python3 salla_connector/tests/test_mapping.py`, `python3 salla_connector/tests/test_attribution_carts.py`
+and `python3 salla_connector/tests/test_cart_quotations.py` all end in `all passed`.
+
+274. **Build, upgrade, guard still in place.** Apps > Salla Connector shows **17.0.5.5.0**. The staging database persists across pushes, so: Scheduled Actions > "Salla: Sync Abandoned Carts" must still be **archived** (step 256; if the upgrade re-activated it, archive it again before anything else) and System Parameters > `salla_connector.neutralized_store_ids` still `461067869`. Shell, read only:
+    ```python
+    ICP = env["ir.config_parameter"].sudo()
+    print(ICP.get_param("database.is_neutralized"), ICP.get_param("salla_connector.neutralized_store_ids"),
+          env.ref("salla_connector.ir_cron_salla_abandoned_carts").active)
+    SO = env["sale.order"]
+    print([f for f in ("salla_abandoned_cart_id", "salla_cart_quotation", "salla_cart_badge") if f not in SO._fields],
+          [f for f in ("quotation_ids", "quotation_id", "quotation_made", "quotation_parked", "quotation_fingerprint")
+           if f not in env["salla.abandoned.cart"]._fields])
+    b = env["salla.backend"].search([("store_id", "=", "461067869")], limit=1)
+    print(b.id, bool(b.pricelist_id), bool(b.warehouse_id), b.salesperson_id.id or False, bool(b.website_id))
+    ```
+    Expected: `True 461067869 False`, then `[] []`, then the demo backend id, `True True`, the backend's salesperson id (or `False`), and `False` (no website on the backend). A truthy last value: **STOP AA**, the quotations would still be created without website, but the order import is not; tell the lead.
+275. **Automations that could fire on a cart quotation or a cart contact (shell, read only; repeat it in prod by MCP before go-live, step 287).** A quotation is a new `sale.order` (draft, partner set, no website, `salla_cart_quotation` True); a cart contact is a new `res.partner` without Salesperson.
+    ```python
+    A = env["base.automation"].with_context(active_test=False)
+    for a in A.search([("model_id.model", "in", ("sale.order", "res.partner")), ("active", "=", True)]):
+        print(a.id, a.model_id.model, a.trigger, a.trigger_field_ids.mapped("name"),
+              a.filter_pre_domain, a.filter_domain, a.name)
+    if "marketing.campaign" in env:
+        for c in env["marketing.campaign"].search([("model_name", "in", ("sale.order", "res.partner")),
+                                                    ("state", "=", "running")]):
+            print("campaign", c.id, c.model_name, c.domain, c.name)
+    ```
+    For each line decide, and write the decision in the ticket (rule names and ids only):
+    - `sale.order` rules with trigger `on_create` / `on_create_or_write` (with or without trigger fields such as `partner_id` / `state`), and campaigns on `sale.order` whose domain does not require `state` = sale, a `salla_order_id`, or a website: they **will** see every cart quotation. If such a rule sends a message (e-mail / WhatsApp), changes the contact (e.g. tags) or changes the order: **STOP AA**, tell the lead and Mafer (add `salla_cart_quotation = False` to the rule's domain by hand, or accept).
+    - `res.partner` rules on create and campaigns on `res.partner`: they will see every contact created from a cart. Same decision.
+    - Rules that only fire on `state` = sale / confirmed, on `salla_status`, or on website orders: fine.
+276. **First sync with quotations.** In the demo storefront (if a logged-in demo customer can add to cart) leave one cart with **2 x P1 + 3 x P2** and one item whose SKU is not in Odoo (P3, see the demo store preparation of section J), without paying. Shell, before (write the numbers down):
+    ```python
+    import datetime
+    T0 = datetime.datetime.utcnow().replace(microsecond=0)
+    print(T0, env["res.partner"].with_context(active_test=False).search_count([]),
+          env["sale.order"].search_count([("salla_cart_quotation", "=", True)]),
+          env["mail.mail"].search_count([]), env["mail.message"].search_count([]))
+    ```
+    Then on the demo backend press **Sync Abandoned Carts Now**. Expected:
+    - Notification `N cart(s) listed: ... Quotations: Q created, 0 updated, 0 restored, 0 cancelled, 0 removed (bought), 0 failed; C new contact(s).` with `Q` = open carts that have customer data. Log line (INFO, counts only): `Salla backend <name>: abandoned carts -> ... recovered (0 late), 0 failed; quotations: Q created, 0 updated, 0 restored, 0 cancelled, 0 removed (bought), K without customer, 0 failed; C new contact(s)`. No `no cart quotations (...)` WARNING (that one means the backend lacks a pricelist/warehouse: **STOP AA**).
+    - Sales > Orders > Quotations, filter **Salla Abandoned Carts**: `Q` quotations, all **Quotation** (draft), badge **Abandoned cart**, Source Document `Salla cart <19-digit cart id>`, Salesperson = the backend's salesperson (step 274), **no** Website.
+    - The quotation of this step's cart: ribbon **Salla Cart**; lines P1 qty **2** and P2 qty **3** at the cart's unit price **excluding VAT** (compare with the cart's lines in Sales > Orders > Salla Abandoned Carts: same Unit Price (excl. VAT)); taxes from the product (15 %); and one **note** line `Not in Odoo, left out of this quotation: <name> (SKU <sku>), <qty> x <price> excl. VAT` for P3. Its total = P1 and P2 only.
+    - Chatter of the quotation: **empty** (no "Quotation created", no followers added).
+    - The cart's form shows **Quotation** = this quotation, and Customer filled.
+    - Shell, after:
+      ```python
+      Q = env["sale.order"].search([("salla_cart_quotation", "=", True)])
+      print(len(Q), set(Q.mapped("state")), any(Q.mapped("website_id")), any(Q.mapped("salla_order_id")),
+            any(Q.mapped("client_order_ref")), any(Q.mapped("salla_backend_id")), all(Q.mapped("cart_recovery_email_sent")))
+      print(env["mail.mail"].search_count([("create_date", ">=", T0)]),
+            env["mail.message"].search_count([("model", "=", "sale.order"), ("res_id", "in", Q.ids)]),
+            env["whatsapp.message"].search_count([("create_date", ">=", T0)]) if "whatsapp.message" in env else "n/a")
+      ```
+      Expected: `Q {'draft'} False False False False True`, then `0 0 0` (or `n/a` for WhatsApp). Any e-mail, chatter message or WhatsApp created by this sync: **STOP AA**, developer (and find the rule of 275 that did it).
+    If the storefront cannot hold a cart (maintenance), use the carts the demo dashboard already has and write which bullets could be checked.
+277. **Customers and new contacts.** Shell, read only:
+    ```python
+    guest = env.ref("salla_connector.partner_salla_guest")
+    new = env["res.partner"].with_context(active_test=False).search([("create_date", ">=", T0)])
+    print(len(new), new.mapped("user_id").ids, set(new.mapped("country_id.code")),
+          [bool(p.phone) and p.phone.startswith("+9665") for p in new], guest in Q.mapped("partner_id"))
+    C = env["salla.abandoned.cart"].search([("state", "=", "open")])
+    print([(c.id, bool(c.partner_id), bool(c.quotation_id), c.quotation_id.partner_id == c.partner_id) for c in C])
+    ```
+    Expected: the number of new contacts = `C` of 276; `[]` (none has a Salesperson); `{'SA'}`; every `True` (a phone is either a KSA mobile in E.164 or empty, so the first value can be `False` only for a contact without phone); `False` (the shared Salla Guest Customer never gets a cart quotation). Second line: every open cart with a quotation has the same Customer as its quotation; a cart without customer data shows `False False`. A cart of the shared guest id (`187661634`) is matched by mobile/e-mail like an order, never by that id.
+277a. **A contact created from a real cart payload (reviewer S4: never run before).** The cart customer must NOT already be an Odoo contact. Use a **new demo customer account** on the demo storefront (store `461067869`): register with obviously fake data you make up for this test, e.g. name `X TEST AA Cart`, a mobile `5000000NN` whose `+9665000000NN` is not on any staging contact, e-mail `x-test-aa-cart@example.com`, city Riyadh. Never a real person's name, number or e-mail. Before registering, check the made-up mobile and e-mail are free:
+    ```python
+    SO = env["sale.order"]; b = env["salla.backend"].search([("store_id", "=", "461067869")], limit=1)
+    print(SO._salla_match_ids(b, phone="+9665000000NN"), SO._salla_match_ids(b, email="x-test-aa-cart@example.com"))
+    ```
+    Expected: two empty results (otherwise pick other digits / another e-mail). If the storefront cannot register a customer or hold a cart (maintenance), write "277a not run: <reason>" and keep this step open for prod (287).
+    Logged in as that customer, leave a cart with **2 x P1 + 3 x P2** without paying. Note its Salla customer id (demo dashboard > Customers > the customer > id in the URL). Sync. Then, in the same shell session as 276 (it uses `T0`):
+    ```python
+    cart = env["salla.abandoned.cart"].search([("salla_cart_id", "=", "<cart id from the dashboard>")])
+    p, q = cart.partner_id, cart.quotation_id
+    print(bool(p), p.create_date >= T0 if p else None, p.name, p.phone, p.mobile, p.email,
+          p.country_id.code, p.salla_customer_id, p.user_id.id or False,
+          (p.street, p.street2, p.zip), p.city, p.parent_id.id or False, p.type, p.company_id.id or False)
+    print(q.partner_id == p, q.partner_invoice_id == p, q.partner_shipping_id == p, q.state, bool(q.website_id),
+          q.user_id == b.salesperson_id)
+    print(len(env["res.partner"].with_context(active_test=False).search([("salla_customer_id", "=", p.salla_customer_id)])))
+    ```
+    Expected:
+    - first line: `True True X TEST AA Cart +9665000000NN +9665000000NN x-test-aa-cart@example.com SA <the Salla customer id> False (False, False, False) Riyadh False contact` and the company `1` or `False`. Same rules as an imported buyer: the mobile only in E.164 and only if it is a KSA mobile (a foreign number leaves phone/mobile empty), e-mail lower-cased, country SA, Salla customer id written (unless it is the shared guest id `187661634`, which is never written), **no Salesperson**, **no street / street2 / zip** (a cart has no address; only the city).
+    - second line: `True True True draft False True` (the quotation uses that contact for customer, invoice and delivery; Salesperson of the quotation = the backend's).
+    - third line: `1` (one contact with that Salla id).
+    - **STOP AA**, developer, if: the contact has a **Salesperson**; it has a street, zip, phone, mobile or e-mail that is not the made-up value above (data of another person); its name is not the customer's; it is the shared "Salla Guest Customer" or an internal user's contact; or a second contact was created for the same customer.
+    - Run the sync again: `0 new contact(s)`, same contact, same quotation.
+    - Clean-up: leave the contact (demo data, fake values only) or archive it after 284; never delete a contact that an imported order uses.
+278. **Re-run: nothing rewritten.** Press **Sync Abandoned Carts Now** again. Expected: `Quotations: 0 created, 0 updated, ...; 0 new contact(s).` Then on the quotation of 276 change P2's quantity by hand to **5** and save; sync again: still `0 updated` and the quotation still shows **5** (the cart did not change, the hand edit survives).
+279. **Cart changed in Salla.** In the storefront change P1 in that cart to **4** (or add an item). Sync. Expected: `1 updated`; the quotation's lines are the cart's again (P1 **4**, P2 **3**: the hand edit of 278 is replaced, because the customer changed the cart). No chatter message, still draft.
+279a. **A cart with only unknown SKUs gets no quotation.** With a demo customer who IS an Odoo contact, leave a cart with **2 x P3** only (P3 = a SKU not in Odoo). Sync. Expected: the cart appears in Sales > Orders > Salla Abandoned Carts (Open, its line with SKU and no Product), its **Quotation** field is **empty**, `Quotations: 0 created`, and no quotation for that customer under the filter **Salla Abandoned Carts**. A quotation with only a note line (total 0): **STOP AA**, developer. Write down whether the storefront allowed it.
+279b. **Last known item swapped for an unknown one, then back.** On the cart of 276 (P1 and P2 known, P3 unknown), remove P1 and P2 so only **P3** is left (qty **2**). Sync. Expected: `... 1 cancelled ...`; the cart stays **Open**; its quotation is **Cancelled** (not deleted, same quotation number), lines unchanged, no chatter message, no e-mail. Shell: `print(env["salla.abandoned.cart"].browse(<cart id>).quotation_parked)` -> `True`. Sync again without changing the cart: nothing (`0 cancelled, 0 restored`). Now add **3 x P2** back. Sync. Expected: `1 restored`; the **same** quotation is back to **Quotation** (draft) with P2 qty **3** and the P3 note line; `quotation_parked` -> `False`. A new quotation number instead, or the quotation still cancelled: **STOP AA**, developer.
+    Control: cancel a draft cart quotation **by hand** (Cancel button) while its cart stays listed and unchanged with known items; sync: it stays **Cancelled** (`0 restored`), because only the sync's own parking is undone automatically.
+280. **SKU appears in Odoo.** Optional, only if an Odoo product with P3's SKU can be created and archived again without harm on staging: create it, sync. Expected: `1 updated`, the note line becomes a product line (qty and price from the cart); for the cart of 279a (only P3), the quotation is now **created** (`1 created`). Archive the product again afterwards (the cart of 279a would then park its quotation on the next sync: `1 cancelled`, as in 279b). Otherwise write "280 not run".
+281. **Deleted by hand is not recreated.** Delete (Action > Delete) the quotation of ANOTHER open cart. Sync. Expected: `0 created`, the cart stays open with an empty Quotation field, no new quotation.
+282. **Gone without a purchase.** Empty the cart of 276 in the storefront (or wait until Salla drops it). Sync. Expected: notification `... 1 gone (0 recovered) ... Quotations: 0 created, 0 updated, 0 restored, 1 cancelled ...`; the cart is **Gone**; its quotation is **Cancelled** (still visible with the filter, badge still there), no cancellation e-mail (the mail count of 276 unchanged), no chatter message.
+283. **Listed again.** If the same customer fills the same cart again (Salla keeps the cart id) and it is listed again: sync -> `1 reopened`, `1 restored`, the quotation is back to **Quotation** (draft) with the cart's current lines. If the storefront creates a new cart id instead, write that down (then it is a new cart with a new quotation; the cancelled one stays).
+    Also by design (accepted, reviewer nit 1): a quotation **cancelled by hand** comes back to draft in the same way when its cart leaves Salla's list and later reappears with the same cart id; only while the cart stays listed does a hand cancel hold (control of 279b).
+284. **Bought.** With an open cart of a demo customer who is an Odoo contact, complete the purchase (or, with the checkout in maintenance, create a dashboard order for the same customer with **2 x P1**). After the order is imported:
+    - In the log: if the cart was already Gone (closed as not bought) and the order falls inside the window: `Salla order <id>: 1 abandoned cart(s) recovered at import`, and the cancelled quotation is **deleted** at once. If the cart was still open, the import asks the cart sync to run ~10 minutes later; on staging the cart cron is archived (256), so that run does not happen: press **Sync Abandoned Carts Now** yourself. (In prod the cron is active and the quotation disappears ~10 minutes after the import.)
+    - After a sync: the cart is **Gone**, **Recovered Order** = the imported order, and its quotation is **gone** (`env["sale.order"].search_count([("salla_abandoned_cart_id", "=", <cart id>)])` -> `0`). Notification `... (1 recovered) ... 1 removed (bought) ...`. Only the real Salla order remains for that customer; it was imported normally (confirmed, invoiced as in sections J-R).
+    - The imported order's delivery address went onto the customer's contact itself if that contact was created from the cart and had no other orders (a cart quotation does not count as another order: Y rules), not onto a new delivery child.
+    If neither path is possible, write "284 not run".
+285. **Sent or confirmed by hand is never touched.** Not reproduced on staging (it would need a cart quotation to be e-mailed or confirmed). Covered by `test_step_sent_or_confirmed_never_touched` and `test_gone_action_table` in `tests/test_cart_quotations.py` (the park/restore rules of 279a-279b by `test_step_park_and_restore_sequence`). Rule for the team: never confirm a "Salla Cart" quotation; the real order comes from Salla.
+286. **Record.** Ticket: the printed lines of 274, 275 (rule/campaign ids, names and your decision), 276, 277 and 277a (counts, True/False and the made-up test values only), the notifications of 276-284 (including 279a and 279b), and which steps were **not run** and why. No customer names, phones or e-mails.
+287. **Before production (read only, Odoo MCP points to prod).** Mafer decides the go-live after these:
+    - Repeat 275 by MCP on prod: `base.automation` on `sale.order` / `res.partner` (active, trigger, trigger fields, domains) and running `marketing.campaign` on those models. Any rule or campaign that would message a customer, tag a contact or change an order for a new draft quotation without website, or for a new contact without salesperson: fix its domain by hand first (Mafer) or do not deploy.
+    - If 277a could not run on staging: after the first prod run, check by MCP (read only) a few contacts created by it (`res.partner` with `create_date` = the run time and a `salla_customer_id`): `user_id` empty, `country_id` SA, phone/mobile either empty or `+9665...`, no street. Report counts and True/False only, never the names or numbers.
+    - Open carts today and how many have no Customer (`salla.abandoned.cart`, `state = open`, `partner_id = False`): that is the most contacts the first run can create (69 open carts on 2026-12-06). Tell Ops that the contacts list grows by up to that number.
+    - After the first prod run: `sale.order` with `salla_cart_quotation = True` grouped by `state` (expect only draft = open carts with a customer), none with `website_id`; no `mail.mail` / `whatsapp.message` created at that time for those partners; the log line's `new contact(s)` count. Check again after the next real Salla order of a customer who had a cart: the cart is recovered and its quotation gone.

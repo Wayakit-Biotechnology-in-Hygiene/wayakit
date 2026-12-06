@@ -9,6 +9,9 @@
                 <xpath expr="//div[@name='button_box']" position="after">
                     <widget name="web_ribbon" title="Salla" bg_color="text-bg-info"
                             invisible="not salla_order_id"/>
+                    <!-- v17.0.5.5.0: a copy of a Salla abandoned cart, not an order. -->
+                    <widget name="web_ribbon" title="Salla Cart" bg_color="text-bg-warning"
+                            invisible="not salla_cart_quotation"/>
                 </xpath>
                 <xpath expr="//field[@name='client_order_ref']" position="after">
                     <field name="salla_reference" readonly="1" invisible="not salla_order_id"/>
@@ -25,6 +28,9 @@
                     <field name="salla_push_error" readonly="1" invisible="not salla_push_error"/>
                     <field name="salla_alerted_status" readonly="1" invisible="not salla_alerted_status"/>
                     <field name="salla_invoice_failed" readonly="1" invisible="not salla_invoice_failed"/>
+                    <field name="salla_cart_quotation" invisible="1"/>
+                    <field name="salla_abandoned_cart_id" readonly="1" invisible="not salla_cart_quotation"
+                           groups="sales_team.group_sale_salesman_all_leads"/>
                 </xpath>
                 <!-- Review rewards: the order's single coupon, read-only. -->
                 <xpath expr="//page[@name='other_information']" position="inside">
@@ -94,6 +100,9 @@
                 <field name="partner_id" position="after">
                     <field name="salla_reference" string="Salla" widget="badge"
                            decoration-info="salla_reference" optional="show"/>
+                    <!-- v17.0.5.5.0: abandoned-cart quotations, mixed with the rest. -->
+                    <field name="salla_cart_badge" widget="badge"
+                           decoration-warning="salla_cart_badge" optional="show"/>
                 </field>
             </field>
         </record>
@@ -106,6 +115,8 @@
                 <xpath expr="//search" position="inside">
                     <separator/>
                     <filter name="salla_orders" string="Salla Orders" domain="[('salla_order_id', '!=', False)]"/>
+                    <filter name="salla_abandoned_carts" string="Salla Abandoned Carts"
+                            domain="[('salla_cart_quotation', '=', True)]"/>
                     <filter name="salla_total_mismatch" string="Salla Total Mismatch"
                             domain="[('salla_total_mismatch', '=', True)]"/>
                     <filter name="salla_push_failed" string="Salla Push Failed"

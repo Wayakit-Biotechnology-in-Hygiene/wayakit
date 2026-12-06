@@ -23,6 +23,7 @@
                            decoration-info="state == 'open'" decoration-muted="state == 'gone'"/>
                     <field name="is_recovered" column_invisible="True"/>
                     <field name="recovered_order_id"/>
+                    <field name="quotation_id" optional="show"/>
                     <field name="last_seen_at" optional="hide"/>
                     <field name="salla_cart_id" optional="hide"/>
                 </tree>
@@ -52,6 +53,7 @@
                                 <field name="reminder_channel"/>
                                 <field name="coupon_code"/>
                                 <field name="recovered_order_id"/>
+                                <field name="quotation_id"/>
                                 <field name="is_recovered" invisible="1"/>
                             </group>
                             <group>
@@ -147,7 +149,9 @@
             <field name="help" type="html">
                 <p class="o_view_nocontent_smiling_face">No abandoned carts yet</p>
                 <p>The "Salla: Sync Abandoned Carts" scheduled action copies them from Salla
-                    every 2 hours (or use "Sync Abandoned Carts Now" on the Salla backend).</p>
+                    every 2 hours (or use "Sync Abandoned Carts Now" on the Salla backend).
+                    Each open cart also has a draft quotation in Sales > Quotations
+                    (filter "Salla Abandoned Carts").</p>
             </field>
         </record>
 
