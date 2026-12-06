@@ -21,4 +21,28 @@ action = {
     },
 }</field>
     </record>
+
+    <!-- v17.0.5.4.0: attribution (UTM) of Salla orders imported before it. Action menu
+         of the sale order list, admins only. Works on ALL Salla orders, whatever is
+         selected, 100 per click (one Salla API call each, at most ~60 s of calls): click
+         again until "Left: 0". On a neutralized (staging) database only the stores listed
+         in the system parameter salla_connector.neutralized_store_ids are called. -->
+    <record id="action_salla_backfill_attribution" model="ir.actions.server">
+        <field name="name">Salla: Fill Order Attribution</field>
+        <field name="model_id" ref="sale.model_sale_order"/>
+        <field name="binding_model_id" ref="sale.model_sale_order"/>
+        <field name="binding_view_types">list</field>
+        <field name="groups_id" eval="[(4, ref('base.group_system'))]"/>
+        <field name="state">code</field>
+        <field name="code">res = model._salla_backfill_attribution()
+action = {
+    "type": "ir.actions.client",
+    "tag": "display_notification",
+    "params": {
+        "title": "Salla order attribution",
+        "message": "Filled from Salla: %(updated)s (with UTM: %(with_utm)s). Campaign/source/medium filled from the stored UTM: %(natives)s. Not found in Salla: %(unknown)s. Failed, retried next click: %(failed)s. Skipped (neutralized database, Salla refused the token, or time limit): %(skipped)s. Orders checked: %(orders)s. Left: %(remaining)s." % res,
+        "sticky": True,
+    },
+}</field>
+    </record>
 </odoo>

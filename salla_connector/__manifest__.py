@@ -6,9 +6,10 @@
                "Salla cancellations applied, ZATCA invoices/credit notes created, paid and "
                "uploaded to Salla, bulk product upload from a master sheet + images ZIP "
                "(hidden, upsert by SKU, dry-run first), one coupon per order for a "
-               "star review (created in Salla, e-mail + WhatsApp from Odoo).",
+               "star review (created in Salla, e-mail + WhatsApp from Odoo), order "
+               "attribution (UTM) and abandoned carts for reporting.",
     "category": "Sales",
-    "version": "17.0.5.0.7",
+    "version": "17.0.5.0.8",
     "author": "Wayakit",
     "website": "https://wayakit.com",
     "license": "LGPL-3",
@@ -26,6 +27,7 @@
     "external_dependencies": {"python": ["requests"]},
     "data": [
         "security/ir.model.access.csv",
+        "security/salla_abandoned_cart_security.xml",
         "data/salla_data.xml",
         # Before the backend views: their "Upload Products" menu uses its action.
         "views/salla_product_upload_views.xml",
@@ -34,6 +36,7 @@
         "views/sale_order_views.xml",
         "views/account_move_views.xml",
         "views/salla_review_queue_views.xml",
+        "views/salla_abandoned_cart_views.xml",
         "data/salla_review_data.xml",
         "data/salla_cron.xml",
         "data/salla_server_actions.xml",

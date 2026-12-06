@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- v17.0.5.4.0: KSA and Mexico are separate operations: a user only sees the carts
+         of the companies selected in the switcher (standard multi-company rule). -->
+    <record id="rule_salla_abandoned_cart_company" model="ir.rule">
+        <field name="name">Salla abandoned cart: multi-company</field>
+        <field name="model_id" ref="model_salla_abandoned_cart"/>
+        <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
+    </record>
+    <record id="rule_salla_abandoned_cart_line_company" model="ir.rule">
+        <field name="name">Salla abandoned cart line: multi-company</field>
+        <field name="model_id" ref="model_salla_abandoned_cart_line"/>
+        <field name="domain_force">['|', ('cart_id.company_id', '=', False), ('cart_id.company_id', 'in', company_ids)]</field>
+    </record>
+</odoo>

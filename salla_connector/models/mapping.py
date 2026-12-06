@@ -745,7 +745,53 @@ def normalize_order(order):
         # "shipping" / "pickup" / "" (not PII): the incomplete-address alert skips
         # pickup orders. Absent from the light API detail = unknown, alerted as shipping.
         "delivery_method": delivery_method(order),
+        # v17.0.5.4.0: marketing attribution (UTM), not PII.
+        "attribution": order_attribution(order),
     }
+
+
+# ------------------------------------------------------------------ attribution
+# v17.0.5.4.0. VALIDATED on production (2026-12-06, 30 orders, light detail): source =
+# "store" / "buy_now"; source_details.{utm_source, utm_medium, utm_campaign, utm_term,
+# utm_content, device}; campaign.{source, medium, campaign} repeats the first three.
+# source_details also holds ip and user-agent: never read here.
+ATTRIBUTION_KEYS = ("source", "utm_source", "utm_medium", "utm_campaign", "utm_term",
+                    "utm_content", "device")
+ATTRIBUTION_MAX_LEN = 128
+# utm_* key -> campaign.* key read when source_details has nothing for it.
+_CAMPAIGN_FALLBACK = {"utm_source": "source", "utm_medium": "medium",
+                      "utm_campaign": "campaign"}
+
+
+def _attr_value(value):
+    """One attribution value as a short single-line string: ad platforms put free text
+    (campaign and ad names) here, so whitespace is collapsed and the length capped."""
+    if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+        return ""
+    if isinstance(value, float) and not math.isfinite(value):
+        return ""
+    return " ".join(str(value).split())[:ATTRIBUTION_MAX_LEN]
+
+
+def order_attribution(order):
+    """{source, utm_source, utm_medium, utm_campaign, utm_term, utm_content, device} of
+    an order detail, every value a str ("" when missing). utm_source/medium/campaign fall
+    back to campaign.source/medium/campaign when source_details has none."""
+    out = dict.fromkeys(ATTRIBUTION_KEYS, "")
+    if not isinstance(order, dict):
+        return out
+    details = order.get("source_details")
+    details = details if isinstance(details, dict) else {}
+    campaign = order.get("campaign")
+    campaign = campaign if isinstance(campaign, dict) else {}
+    out["source"] = _attr_value(order.get("source"))
+    out["device"] = _attr_value(details.get("device"))
+    for key in ("utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content"):
+        value = _attr_value(details.get(key))
+        if not value and key in _CAMPAIGN_FALLBACK:
+            value = _attr_value(campaign.get(_CAMPAIGN_FALLBACK[key]))
+        out[key] = value
+    return out
 
 
 def _method_slug(value):
@@ -3804,3 +3850,161 @@ def review_page_is_old(items, since):
     dates = [salla_date(i.get("created_at")) for i in items if isinstance(i, dict)]
     dates = [d for d in dates if d]
     return bool(dates) and all(d < since for d in dates)
+
+
+# ================================================================== abandoned carts
+# v17.0.5.4.0, read-only reporting copy of Salla's abandoned carts (GET /carts/abandoned,
+# scope carts.read). Field names VALIDATED on production (2026-12-06, 69 carts): id is
+# 19 digits (kept as str), customer.id int, items[].{id, product_id (the product, not the
+# variant), sku, product_name, quantity, amounts.{price_without_tax, tax.{percent,
+# amount}, total}}, reminder None or {status, channel, ...}. customer.{name, mobile,
+# email, avatar} and checkout_url are personal data / a payment link: never read here.
+
+def _cart_line(item):
+    amounts = item.get("amounts")
+    amounts = amounts if isinstance(amounts, dict) else {}
+    return {
+        "line_id": clean_id(item.get("id")),
+        "salla_product_id": clean_id(item.get("product_id")),
+        "sku": text(item.get("sku")),
+        "name": text(item.get("product_name")),
+        "quantity": money(item.get("quantity")) or 0.0,
+        "price_unit": money(amounts.get("price_without_tax")) or 0.0,
+        "tax_percent": money(_dig(amounts, "tax.percent")) or 0.0,
+        "total": money(amounts.get("total")) or 0.0,
+    }
+
+
+def _cart_coupon(cart):
+    coupon = cart.get("coupon")
+    if isinstance(coupon, dict):
+        return text(coupon.get("code"))
+    coupons = cart.get("coupons")
+    for entry in coupons if isinstance(coupons, list) else []:
+        if isinstance(entry, dict) and text(entry.get("code")):
+            return text(entry.get("code"))
+    return ""
+
+
+def normalize_abandoned_cart(cart):
+    """One abandoned cart of the listing -> dict without personal data, or None (not a
+    dict, no id). Money as floats (0.0 when absent), dates naive UTC (or None)."""
+    if not isinstance(cart, dict):
+        return None
+    cid = clean_id(cart.get("id"))
+    if not cid:
+        return None
+    customer = cart.get("customer")
+    customer = customer if isinstance(customer, dict) else {}
+    reminder = cart.get("reminder")
+    reminder = reminder if isinstance(reminder, dict) else {}
+    total_raw = cart.get("total")
+    items = cart.get("items")
+    return {
+        "id": cid,
+        "status": text(cart.get("status")),
+        "reminder_status": text(reminder.get("status")),
+        "reminder_channel": text(reminder.get("channel")),
+        "total": money(total_raw) or 0.0,
+        "subtotal": money(cart.get("subtotal")) or 0.0,
+        # Semantics unclear (≈10 % of the total while total == subtotal on prod): stored
+        # as Salla sends it, labelled "Salla Discount".
+        "discount": money(cart.get("total_discount")) or 0.0,
+        "currency": text(cart.get("currency")).upper() or _currency(total_raw)
+                    or _currency(cart.get("subtotal")),
+        "created_at": salla_date(cart.get("created_at")),
+        "updated_at": salla_date(cart.get("updated_at")),
+        "customer_ref": clean_id(customer.get("id")),
+        "city": text(customer.get("city")),
+        "coupon_code": _cart_coupon(cart),
+        "lines": [_cart_line(i) for i in (items if isinstance(items, list) else [])
+                  if isinstance(i, dict)],
+    }
+
+
+def carts_to_close(seen_ids, open_ids, complete):
+    """Ids of `open_ids` (carts open in Odoo) missing from `seen_ids` (this run's
+    listing), as str. Only after a COMPLETE listing: a cart on a page never read is not
+    gone, and closing it would also guess a wrong recovery."""
+    if complete is not True:
+        return set()
+    seen = {clean_id(i) for i in seen_ids or ()}
+    return {i for i in (clean_id(i) for i in open_ids or ()) if i and i not in seen}
+
+
+def recovery_match(cart_created_at, gone_at, orders, grace_minutes=60):
+    """Order id that most likely recovered a cart, or None: the EARLIEST of `orders`
+    ((order_id, created) pairs, naive UTC) inside [cart_created_at, gone_at + grace],
+    both ends inclusive; None if a bound is None.
+    The caller passes as `cart_created_at` the LOWER bound of the window: the cart's
+    last sighting minus the grace (an order placed while the cart was still listed did
+    not empty it: a buy_now purchase skips the cart), never before the cart existed.
+    `created` = the order's import time (create_date), not date_order, which Odoo
+    rewrites on confirmation. The grace covers the 2 h cron gap and the import lag.
+    A heuristic for reporting, never used to change an order."""
+    if cart_created_at is None or gone_at is None:
+        return None
+    until = gone_at + timedelta(minutes=grace_minutes)
+    hits = [(when, str(oid), oid) for oid, when in orders or ()
+            if when is not None and cart_created_at <= when <= until]
+    return min(hits)[2] if hits else None
+
+
+def recovery_window_start(cart_created_at, last_seen_at, grace_minutes=60):
+    """Lower bound for recovery_match: last_seen_at - grace, but never before the cart
+    was created; the one that exists when the other is None; None if both are."""
+    if last_seen_at is None:
+        return cart_created_at
+    start = last_seen_at - timedelta(minutes=grace_minutes)
+    return max(start, cart_created_at) if cart_created_at is not None else start
+
+
+def cart_listing_step(pagination, batch_len, page, read_count):
+    """After reading page `page` of the cart listing -> (next page or None, complete).
+    `batch_len` = items on this page, `read_count` = items read so far INCLUDING it.
+    Real shape (prod 2026-12-06): {"count", "total", "perPage", "currentPage",
+    "totalPages", "links": {"next"}}.
+    complete=True only when the listing provably ended: a dict pagination with a usable
+    `total`, no further page, and read_count >= total (>=: a cart abandoned mid-run
+    shifts items across pages). Missing/unknown pagination, a page other than the one
+    asked for, or fewer items than `total` -> incomplete: open carts missing from an
+    incomplete listing must never be closed. An empty page ends the listing; it is
+    complete only under the same count rule (empty page 1 with total 0 = no carts)."""
+    if not isinstance(pagination, dict):
+        return None, False
+    total = money(pagination.get("total"))
+    complete = total is not None and total >= 0 and read_count >= total
+    if not batch_len:
+        return None, complete
+    served = current_page(pagination)
+    if served is not None and served != page:
+        return None, False
+    nxt = next_page(pagination)
+    if nxt:
+        return nxt, False
+    return None, complete
+
+
+def cart_line_key(line, price_digits=4):
+    """Comparable key of a cart line (normalize_abandoned_cart line shape), rounded the
+    way Odoo stores it (quantity and total to 2 decimals, VAT % to 4, unit price to
+    min(price_digits, 4): the caller passes the "Product Price" precision, 7 on prod but
+    possibly 2 elsewhere) so a stored line and the same line read again compare equal:
+    no rewrite every run."""
+    return (text(line.get("line_id")), text(line.get("salla_product_id")),
+            text(line.get("sku")), text(line.get("name")),
+            round(money(line.get("quantity")) or 0.0, 2),
+            round(money(line.get("price_unit")) or 0.0, min(int(price_digits), 4)),
+            round(money(line.get("tax_percent")) or 0.0, 4),
+            round(money(line.get("total")) or 0.0, 2))
+
+
+def store_allowed(store_id, neutralized, allowed_ids):
+    """May this backend call Salla? Always on a live database. On a NEUTRALIZED one (a
+    staging copy of prod: database.is_neutralized) only stores listed in `allowed_ids`
+    (the salla_connector.neutralized_store_ids parameter, ids separated by commas or
+    spaces): a copied prod backend would otherwise spend prod's single-use refresh
+    token. Missing or empty parameter -> nothing allowed."""
+    if not neutralized:
+        return True
+    return bool(clean_id(store_id)) and clean_id(store_id) in parse_id_list(allowed_ids)

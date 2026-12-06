@@ -7,3 +7,4 @@ from . import sale_order
 from . import stock_picking
 from . import account_move
 from . import salla_review
+from . import salla_abandoned_cart

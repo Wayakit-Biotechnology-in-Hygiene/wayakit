@@ -1,0 +1,231 @@
+<odoo>
+    <data>
+        <!-- v17.0.5.4.0: reporting copy of Salla's abandoned carts. Filled only by the
+             cron / "Sync Abandoned Carts Now": no create/edit/delete in the UI. -->
+        <record id="salla_abandoned_cart_tree" model="ir.ui.view">
+            <field name="name">salla.abandoned.cart.tree</field>
+            <field name="model">salla.abandoned.cart</field>
+            <field name="arch" type="xml">
+                <tree create="false" edit="false" delete="false"
+                      decoration-muted="state == 'gone' and not is_recovered"
+                      decoration-success="is_recovered">
+                    <field name="cart_created_at"/>
+                    <field name="salla_status"/>
+                    <field name="partner_id"/>
+                    <field name="customer_city"/>
+                    <field name="currency_id" column_invisible="True"/>
+                    <field name="amount_total" sum="Total"/>
+                    <field name="amount_discount" optional="show"/>
+                    <field name="line_count"/>
+                    <field name="coupon_code" optional="hide"/>
+                    <field name="reminder_status" optional="hide"/>
+                    <field name="state" widget="badge"
+                           decoration-info="state == 'open'" decoration-muted="state == 'gone'"/>
+                    <field name="is_recovered" column_invisible="True"/>
+                    <field name="recovered_order_id"/>
+                    <field name="last_seen_at" optional="hide"/>
+                    <field name="salla_cart_id" optional="hide"/>
+                </tree>
+            </field>
+        </record>
+
+        <record id="salla_abandoned_cart_form" model="ir.ui.view">
+            <field name="name">salla.abandoned.cart.form</field>
+            <field name="model">salla.abandoned.cart</field>
+            <field name="arch" type="xml">
+                <form create="false" edit="false" delete="false">
+                    <header>
+                        <field name="state" widget="statusbar"/>
+                    </header>
+                    <sheet>
+                        <widget name="web_ribbon" title="Recovered" bg_color="text-bg-success"
+                                invisible="not is_recovered"/>
+                        <div class="oe_title">
+                            <h1><field name="salla_cart_id"/></h1>
+                        </div>
+                        <group>
+                            <group>
+                                <field name="partner_id"/>
+                                <field name="customer_city"/>
+                                <field name="salla_status"/>
+                                <field name="reminder_status"/>
+                                <field name="reminder_channel"/>
+                                <field name="coupon_code"/>
+                                <field name="recovered_order_id"/>
+                                <field name="is_recovered" invisible="1"/>
+                            </group>
+                            <group>
+                                <field name="currency_id" invisible="1"/>
+                                <field name="amount_subtotal"/>
+                                <field name="amount_discount"/>
+                                <field name="amount_total"/>
+                                <field name="cart_created_at"/>
+                                <field name="cart_updated_at"/>
+                                <field name="first_seen_at"/>
+                                <field name="last_seen_at"/>
+                                <field name="gone_at"/>
+                                <field name="backend_id"/>
+                                <field name="company_id" groups="base.group_multi_company"/>
+                            </group>
+                        </group>
+                        <field name="line_ids">
+                            <tree>
+                                <field name="product_id"/>
+                                <field name="sku"/>
+                                <field name="name"/>
+                                <field name="quantity"/>
+                                <field name="currency_id" column_invisible="True"/>
+                                <field name="price_unit"/>
+                                <field name="tax_percent"/>
+                                <field name="price_total" sum="Total"/>
+                                <field name="salla_product_id" optional="hide"/>
+                            </tree>
+                        </field>
+                    </sheet>
+                </form>
+            </field>
+        </record>
+
+        <record id="salla_abandoned_cart_pivot" model="ir.ui.view">
+            <field name="name">salla.abandoned.cart.pivot</field>
+            <field name="model">salla.abandoned.cart</field>
+            <field name="arch" type="xml">
+                <pivot string="Salla Abandoned Carts" sample="1">
+                    <field name="cart_created_at" interval="week" type="row"/>
+                    <field name="state" type="col"/>
+                    <field name="amount_total" type="measure"/>
+                </pivot>
+            </field>
+        </record>
+
+        <record id="salla_abandoned_cart_graph" model="ir.ui.view">
+            <field name="name">salla.abandoned.cart.graph</field>
+            <field name="model">salla.abandoned.cart</field>
+            <field name="arch" type="xml">
+                <graph string="Salla Abandoned Carts" type="bar" sample="1">
+                    <field name="cart_created_at" interval="day"/>
+                    <field name="amount_total" type="measure"/>
+                </graph>
+            </field>
+        </record>
+
+        <record id="salla_abandoned_cart_search" model="ir.ui.view">
+            <field name="name">salla.abandoned.cart.search</field>
+            <field name="model">salla.abandoned.cart</field>
+            <field name="arch" type="xml">
+                <search>
+                    <field name="partner_id"/>
+                    <field name="customer_city"/>
+                    <field name="coupon_code"/>
+                    <field name="salla_cart_id"/>
+                    <field name="line_ids" string="Product (SKU or name)"
+                           filter_domain="['|', '|', ('line_ids.sku', 'ilike', self), ('line_ids.name', 'ilike', self), ('line_ids.product_id', 'ilike', self)]"/>
+                    <filter name="open" string="Open" domain="[('state', '=', 'open')]"/>
+                    <filter name="gone" string="Gone" domain="[('state', '=', 'gone')]"/>
+                    <filter name="recovered" string="Recovered" domain="[('is_recovered', '=', True)]"/>
+                    <separator/>
+                    <filter name="reminder_sent" string="Reminder Sent"
+                            domain="['|', ('salla_status', '=', 'reminder_sent'), ('reminder_status', '!=', False)]"/>
+                    <filter name="with_customer" string="Known Customer" domain="[('partner_id', '!=', False)]"/>
+                    <separator/>
+                    <filter name="cart_created" string="Cart Created" date="cart_created_at"/>
+                    <group expand="0" string="Group By">
+                        <filter name="groupby_salla_status" string="Salla Status" context="{'group_by': 'salla_status'}"/>
+                        <filter name="groupby_state" string="State" context="{'group_by': 'state'}"/>
+                        <filter name="groupby_city" string="City" context="{'group_by': 'customer_city'}"/>
+                        <filter name="groupby_created" string="Cart Created" context="{'group_by': 'cart_created_at:week'}"/>
+                    </group>
+                </search>
+            </field>
+        </record>
+
+        <record id="salla_abandoned_cart_action" model="ir.actions.act_window">
+            <field name="name">Salla Abandoned Carts</field>
+            <field name="res_model">salla.abandoned.cart</field>
+            <field name="view_mode">tree,form,pivot,graph</field>
+            <field name="search_view_id" ref="salla_abandoned_cart_search"/>
+            <field name="help" type="html">
+                <p class="o_view_nocontent_smiling_face">No abandoned carts yet</p>
+                <p>The "Salla: Sync Abandoned Carts" scheduled action copies them from Salla
+                    every 2 hours (or use "Sync Abandoned Carts Now" on the Salla backend).</p>
+            </field>
+        </record>
+
+        <!-- Line level: which products are left in carts. -->
+        <record id="salla_abandoned_cart_line_tree" model="ir.ui.view">
+            <field name="name">salla.abandoned.cart.line.tree</field>
+            <field name="model">salla.abandoned.cart.line</field>
+            <field name="arch" type="xml">
+                <tree create="false" edit="false" delete="false">
+                    <field name="cart_created_at"/>
+                    <field name="cart_id"/>
+                    <field name="product_id"/>
+                    <field name="sku"/>
+                    <field name="name" optional="hide"/>
+                    <field name="quantity" sum="Quantity"/>
+                    <field name="currency_id" column_invisible="True"/>
+                    <field name="price_total" sum="Total"/>
+                    <field name="state"/>
+                </tree>
+            </field>
+        </record>
+
+        <record id="salla_abandoned_cart_line_pivot" model="ir.ui.view">
+            <field name="name">salla.abandoned.cart.line.pivot</field>
+            <field name="model">salla.abandoned.cart.line</field>
+            <field name="arch" type="xml">
+                <pivot string="Products in Salla Abandoned Carts" sample="1">
+                    <field name="sku" type="row"/>
+                    <field name="quantity" type="measure"/>
+                    <field name="price_total" type="measure"/>
+                </pivot>
+            </field>
+        </record>
+
+        <record id="salla_abandoned_cart_line_search" model="ir.ui.view">
+            <field name="name">salla.abandoned.cart.line.search</field>
+            <field name="model">salla.abandoned.cart.line</field>
+            <field name="arch" type="xml">
+                <search>
+                    <field name="product_id"/>
+                    <field name="sku"/>
+                    <field name="name"/>
+                    <filter name="open" string="Open Carts" domain="[('state', '=', 'open')]"/>
+                    <filter name="gone" string="Gone Carts" domain="[('state', '=', 'gone')]"/>
+                    <filter name="no_product" string="SKU Not in Odoo" domain="[('product_id', '=', False)]"/>
+                    <separator/>
+                    <filter name="cart_created" string="Cart Created" date="cart_created_at"/>
+                    <group expand="0" string="Group By">
+                        <filter name="groupby_product" string="Product" context="{'group_by': 'product_id'}"/>
+                        <filter name="groupby_sku" string="SKU" context="{'group_by': 'sku'}"/>
+                        <filter name="groupby_created" string="Cart Created" context="{'group_by': 'cart_created_at:week'}"/>
+                    </group>
+                </search>
+            </field>
+        </record>
+
+        <record id="salla_abandoned_cart_line_action" model="ir.actions.act_window">
+            <field name="name">Salla Abandoned Cart Products</field>
+            <field name="res_model">salla.abandoned.cart.line</field>
+            <field name="view_mode">pivot,tree</field>
+            <field name="search_view_id" ref="salla_abandoned_cart_line_search"/>
+        </record>
+
+        <!-- Readers = "All Documents" salesmen and managers (an own-documents salesman
+             must not browse every customer's carts). Under Sales > Orders, not Reporting:
+             Odoo 17 shows Sales > Reporting to sales managers only, which would hide these
+             menus from the All Documents users they are meant for. -->
+        <menuitem id="menu_salla_abandoned_carts"
+                  name="Salla Abandoned Carts"
+                  parent="sale.sale_order_menu"
+                  action="salla_abandoned_cart_action"
+                  groups="sales_team.group_sale_salesman_all_leads"
+                  sequence="60"/>
+        <menuitem id="menu_salla_abandoned_cart_lines"
+                  name="Salla Abandoned Cart Products"
+                  parent="sale.sale_order_menu"
+                  action="salla_abandoned_cart_line_action"
+                  groups="sales_team.group_sale_salesman_all_leads"
+                  sequence="61"/>
+    </data>
+</odoo>

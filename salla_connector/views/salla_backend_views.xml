@@ -12,6 +12,8 @@
                                 groups="sales_team.group_sale_manager" invisible="not import_orders"/>
                         <button name="action_process_order_queue" type="object" string="Process Order Queue"
                                 groups="sales_team.group_sale_manager" invisible="not import_orders"/>
+                        <button name="action_sync_abandoned_carts" type="object" string="Sync Abandoned Carts Now"
+                                groups="sales_team.group_sale_manager" invisible="not import_orders"/>
                         <button name="action_open_product_upload" type="object" string="Upload Products"
                                 groups="sales_team.group_sale_manager"/>
                         <!-- System only: it spends the single-use refresh token. -->
