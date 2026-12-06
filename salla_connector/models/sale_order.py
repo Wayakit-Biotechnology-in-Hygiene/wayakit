@@ -261,7 +261,7 @@ class SaleOrder(models.Model):
         return partner
 
     @api.model
-    def _salla_partner(self, backend, buyer, new_contact_vals=None, write_existing=True):
+    def _salla_partner(self, backend, buyer):
         """Customer and delivery address of a Salla order. -> (partner, shipping, notes)
 
         `buyer` = mapping.buyer(order). `notes` = [(kind, text)] for the order's chatter
@@ -287,14 +287,7 @@ class SaleOrder(models.Model):
         order's address on itself. A contact whose address is a different one keeps it
         and the order ships to a delivery child (reused when the same street/city comes
         again), country SA too because sale.order computes the fiscal position from
-        partner_shipping_id.
-
-        `new_contact_vals`: merged into the vals of a contact created here, nothing else
-        (v17.0.5.5.0 cart quotations pass user_id False: prod automations e-mail a
-        contact created with certain salespersons). `write_existing` False (cart
-        quotations): a contact found by id/mobile/e-mail is returned untouched, so a
-        cart never writes on an existing contact (and never wakes its on-write
-        automations); the order import fills its empty fields later as usual."""
+        partner_shipping_id."""
         notes = []
         Partner = self.env["res.partner"].with_context(active_test=False)
         guest = self.env.ref("salla_connector.partner_salla_guest", raise_if_not_found=False) \
@@ -380,7 +373,6 @@ class SaleOrder(models.Model):
             vals.update(addr_vals if addr else {"city": buyer.get("city") or False})
             if code:
                 vals["x_national_short_code"] = code
-            vals.update(new_contact_vals or {})
             return Partner.create(vals), Partner.browse(), notes
 
         incoming = {"country_id": country.id if country else False,
@@ -409,7 +401,7 @@ class SaleOrder(models.Model):
             shipping = self._salla_delivery(partner, addr, code, country,
                                             self._salla_delivery_contact(buyer, partner))
         vals = mapping.fill_empty(current, incoming)
-        if vals and write_existing:
+        if vals:
             partner.write(vals)
         return partner, shipping, notes
 
@@ -545,14 +537,9 @@ class SaleOrder(models.Model):
         # edit. A delivery child (type=delivery) keeps its own and stays editable.
         if partner.parent_id and partner.type == "contact":
             return True
-        # A draft/cancelled abandoned-cart quotation (v17.0.5.5.0) does not count: it is
-        # a disposable copy of the cart, removed once the cart is bought, and the
-        # customer's first real order would otherwise never get its address in place.
         return bool(self.sudo().with_context(active_test=False).search_count([
             ("id", "!=", self.id), "|", "|", ("partner_id", "=", partner.id),
-            ("partner_invoice_id", "=", partner.id), ("partner_shipping_id", "=", partner.id),
-            "|", ("salla_cart_quotation", "=", False),
-            ("state", "not in", list(mapping.QUOTATION_OWNED_STATES))],
+            ("partner_invoice_id", "=", partner.id), ("partner_shipping_id", "=", partner.id)],
             limit=1))
 
     def _salla_address_vals(self, address, country, has_code, current=None):
@@ -1245,9 +1232,6 @@ class SaleOrder(models.Model):
         # order would read as short of its own quantity (Trendyol Phase 5).
         so._salla_notify_new_order(plan)
         so._salla_confirm_if_paid()
-        # v17.0.5.5.0: a cart already closed as "not bought" whose order arrives now is
-        # recovered after all; its cancelled quotation goes. Own savepoint, never raises.
-        so._salla_cart_recovery_safe()
         return so
 
     # ------------------------------------------------------------- totals
