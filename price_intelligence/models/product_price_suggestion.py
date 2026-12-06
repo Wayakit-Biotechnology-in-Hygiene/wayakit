@@ -4,6 +4,7 @@ from odoo import models, fields, api
 
 class ProductPriceSuggestion(models.Model):
     _name = 'product.price.suggestion'
+    _inherit = ['product.price.change.mixin']
     _description = 'Product Price Suggestion'
     _order = 'last_update_date desc'
 
@@ -23,6 +24,9 @@ class ProductPriceSuggestion(models.Model):
     market_min_found = fields.Float(string='Market Min Found')
     market_max_found = fields.Float(string='Market Max Found')
     competitors_count = fields.Integer(string='Competitors Count')
+
+    def _price_change_current(self):
+        return {rec.id: (rec.product_id_str, rec.suggested_price, rec.last_update_date) for rec in self}
 
     @api.model
     def create(self, vals):

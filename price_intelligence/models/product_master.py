@@ -11,6 +11,7 @@ _logger = logging.getLogger(__name__)
 
 class ProductMaster(models.Model):
     _name = 'product.master'
+    _inherit = ['product.price.change.mixin']
     _description = 'Master Product Table'
 
     create_date = fields.Datetime(string="Creation Date")
@@ -787,6 +788,21 @@ class ProductMaster(models.Model):
                 if suggestion.suggested_price > 0:
                     current_profit = suggestion.suggested_price - record.unit_cost_sar
                     record.ai_predicted_margin = current_profit / suggestion.suggested_price
+
+    def _price_change_current(self):
+        """Current price of each product: its newest `product.price.suggestion` (one search)."""
+        product_ids = [pid for pid in self.mapped('product_id') if pid]
+        latest = {}
+        if product_ids:
+            for suggestion in self.env['product.price.suggestion'].search(
+                    [('product_id_str', 'in', product_ids)], order='last_update_date desc, id desc'):
+                latest.setdefault(suggestion.product_id_str, suggestion)
+        result = {}
+        for record in self:
+            suggestion = latest.get(record.product_id)
+            result[record.id] = ((record.product_id, suggestion.suggested_price, suggestion.last_update_date)
+                                 if suggestion else (record.product_id, 0.0, False))
+        return result
 
     _rec_name = 'product_name'
 
