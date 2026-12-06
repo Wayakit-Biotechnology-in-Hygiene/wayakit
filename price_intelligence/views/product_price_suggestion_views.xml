@@ -104,6 +104,36 @@
                                 </div>
                             </group>
                         </group>
+                        <notebook>
+                            <page string="Competitors Used" name="competitors_used">
+                                <div class="text-muted" style="font-size: 0.85rem; margin-bottom: 8px;">
+                                <i class="fa fa-info-circle"/> Up to 25 competitor products of the latest run: the ones that set the market
+                                minimum and maximum (bold) and the ones the price ceiling is computed from (blue). The prediction model also
+                                learns from the other competitor rows of the product type, so this list explains the market band, not the
+                                model's own estimate.
+                            </div>
+                                <field name="competitor_ids" nolabel="1">
+                                    <tree string="Competitors Used" create="false" edit="false" delete="false"
+                                      decoration-bf="sets_min or sets_max" decoration-info="in_ceiling and not (sets_min or sets_max)">
+                                        <field name="name"/>
+                                        <field name="brand"/>
+                                        <field name="source"/>
+                                        <field name="url" widget="url" text="Open" optional="show"/>
+                                        <field name="capture_date" optional="show"/>
+                                        <field name="price_sar"/>
+                                        <field name="size"/>
+                                        <field name="size_uom"/>
+                                        <field name="price_per_unit"/>
+                                        <field name="origin" optional="show"/>
+                                        <field name="source_channel" optional="hide"/>
+                                        <field name="is_reference" optional="show"/>
+                                        <field name="sets_min"/>
+                                        <field name="sets_max"/>
+                                        <field name="in_ceiling" optional="show"/>
+                                    </tree>
+                                </field>
+                            </page>
+                        </notebook>
                     </sheet>
                 </form>
             </field>
