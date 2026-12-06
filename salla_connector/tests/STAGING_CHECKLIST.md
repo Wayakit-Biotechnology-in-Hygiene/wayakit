@@ -1,4 +1,4 @@
-# salla_connector: staging checklist (odoo.sh `mainTest` build): F1 (A-I), F2a (J-N), F2b (O), F2a post-meeting (P), F3 (Q), F5 (R), F8 (S), option images spike (T), photo per size (U), delivery contact phone/email (V), review rewards (W), guest customer id (X), address changed after the import (Y)
+# salla_connector: staging checklist (odoo.sh `mainTest` build): F1 (A-I), F2a (J-N), F2b (O), F2a post-meeting (P), F3 (Q), F5 (R), F8 (S), option images spike (T), photo per size (U), delivery contact phone/email (V), review rewards (W), guest customer id (X), address changed after the import (Y), order attribution and abandoned carts (Z)
 
 Manual run by a human on the odoo.sh staging build. There is no local Odoo.
 Run the standalone suite first: `python3 salla_connector/tests/test_mapping.py` must end in `all passed`.
@@ -2407,3 +2407,160 @@ real configuration), so run them all.
 253. **UI look (read only, do not save anything).** Open a real Salla order whose delivery address is a separate contact (Delivery Address field different from Customer). The **National Address Short Code** field is now right after **Delivery Address** and shows the code of the Delivery Address (open that contact to compare). If that delivery address has no code, the field is **empty** (it never shows the customer's code, which may be another building). Close without saving. (The round-1 bug, the form saving the customer's code onto the delivery address, is checked in step 251.)
 254. **Record.** Ticket: the printed lines of 235-252 (including 251a-251c) (they contain only fake values) and anything different from the expected output. No real customer names, phones, addresses or codes.
 255. **After production go-live (read only).** In the odoo.sh production log, look for `delivery address updated`, `delivery address moved` or `delivery address shipped` lines (order ids only), and on those orders check the internal note. For the next orders imported with an incomplete address, check that the Ops activity "Salla: incomplete delivery address" appears once, 30-60 minutes after the import.
+
+## Z. Order attribution (UTM) and abandoned carts (17.0.5.4.0)
+
+What changed, in plain words:
+- **Attribution.** When Odoo imports a Salla order it now keeps where the buyer came from, as Salla
+  recorded it: the **source** (`store`, `buy_now`, ...), the **UTM** tags of the link the buyer clicked
+  (*utm_source* = who sent the visit, e.g. `meta`; *utm_medium* = `paid`; *utm_campaign* = the ad
+  campaign name; *utm_term* = the ad set; *utm_content* = the ad) and the **device** (`mobile`,
+  `desktop`). They are written once, at import, on the order's **Other Info** tab (group **Salla
+  attribution**), and also on Odoo's own **Campaign / Source / Medium** fields, so the Sales reports
+  can group by campaign. The buyer's IP address and browser are **never** stored. If the UTM part
+  fails, the order is imported anyway, without UTM.
+- **Fill old orders.** An admin-only action, **"Salla: Fill Order Attribution"** (Action menu of the
+  sale order list), asks Salla once per old Salla order without attribution and fills it.
+- **Abandoned carts.** A new scheduled action, **"Salla: Sync Abandoned Carts"** (every 2 hours), reads
+  the store's abandoned carts into **Sales > Orders > Salla Abandoned Carts** (amounts, coupon,
+  city, lines with product and SKU; **Salla Abandoned Cart Products** next to it lists the lines).
+  The menus are for "User: All Documents" and above (a salesman who sees only his own documents does not get them); each user only sees the carts of the
+  companies selected in the company switcher (KSA and Mexico stay separate).
+  The backend form has a **Sync Abandoned Carts Now** button that does the same at once. It stores **no** customer name, phone, e-mail or checkout link, and it never
+  creates contacts: the Customer field is filled only when the Salla customer already is a contact.
+  A cart that disappears from Salla's list becomes **Gone** (only when the whole list was read). If
+  that customer placed a Salla order between the cart's creation and 1 hour after it went away, the
+  cart shows that order as **Recovered Order** (guests cannot be linked; accepted).
+
+**The demo store's checkout is in maintenance (2026-12).** While it is, no storefront order can be
+placed, so the UTM part (259-260) cannot be checked on staging: the order is created from the Salla
+dashboard instead (261) and the UTM check moves to production (272). Write "259-260 not run: demo
+checkout in maintenance" in the ticket rather than skipping silently.
+
+Everything runs on the **demo store `461067869`** and the KSA company (id 1). Shell steps are read-only
+or roll back. **No Odoo user is created** anywhere in this section. Never quote a real customer, phone,
+e-mail, IP or checkout link in the ticket; campaign names and counts are fine.
+
+Before pushing: `python3 salla_connector/tests/test_mapping.py` and
+`python3 salla_connector/tests/test_attribution_carts.py` both end in `all passed`.
+
+256. **FIRST, before anything else: archive the new cart cron on staging.** odoo.sh switches staging crons off when it neutralizes the database, but a cron **created by a module upgrade** after that is created **active**, so "Salla: Sync Abandoned Carts" may run (every 2 hours) before you reach 257. The code has a guard (257a: on a neutralized database it only calls stores listed in a system parameter, and the parameter does not exist yet, so a run now only logs `skipped`), but archive the cron anyway. As admin, right after the upgrade: Settings > Technical > Scheduled Actions > search `Salla: Sync Abandoned Carts` > open it > Action > **Archive** (or untick Active and save). Then search the log for `abandoned carts`: only `skipped, the database is neutralized ...` lines (or none) are fine; an `abandoned carts -> N listed ...` line before 257a: **STOP Z**, write down its counts, developer (the guard did not hold). Every cart sync in this section is then started by hand: **Run Manually** works on an archived scheduled action (Odoo 17 shows the button by type, not by Active), or the backend button.
+256a. **Build and upgrade.** Build green; Apps > Salla Connector shows **17.0.5.4.0** (press **Upgrade** if the build did not). No ERROR in the build log for `salla_connector`. As admin:
+    - Settings > Technical > Scheduled Actions: **"Salla: Sync Abandoned Carts"** exists (xmlid `salla_connector.ir_cron_salla_abandoned_carts`), active, every **2 hours**, model *Salla Abandoned Cart*, code `model._cron_sync_abandoned_carts()`.
+    - Sales > Orders > list view > select one order > **Action**: **"Salla: Fill Order Attribution"** is listed. (Do not click it yet: step 263.)
+    - Menus **Sales > Orders > Salla Abandoned Carts** (list, form, pivot, graph) and **Salla Abandoned Cart Products** (pivot by SKU, list) open (empty is fine before 264). Cart search: filters Open, Gone, Recovered, Reminder Sent, Known Customer, date filter Cart Created; group by Salla Status / State / City / Cart Created. Products search: filters Open Carts, Gone Carts, **SKU Not in Odoo**.
+    - Sales > Orders search: filter **Salla With Campaign** and group-bys Campaign / UTM Source / UTM Medium / Salla Ad (UTM Content) exist.
+    - The demo backend form shows the button **Sync Abandoned Carts Now** (sales managers only, hidden when Import Orders is off; not clicked yet).
+    - The cart cron stays **archived** on staging (step 256): that is why 264 uses **Run Manually**. Never re-activate it on staging.
+257. **Which backends would the new code touch (shell, read only).** The cart cron reads every **active** backend with **Import Orders** on that holds a token; the fill action asks Salla about old orders of any backend.
+    ```python
+    SO = env["sale.order"]
+    for b in env["salla.backend"].with_context(active_test=False).search([]):
+        print(b.id, b.store_id == "461067869", b.import_orders, b.active,
+              SO.search_count([("salla_backend_id", "=", b.id)]),
+              SO.search_count([("salla_backend_id", "=", b.id), ("salla_order_id", "!=", False),
+                               ("salla_source", "in", (False, ""))]))
+    ```
+    Also, still read only: `print(env["ir.config_parameter"].sudo().get_param("database.is_neutralized"))`. It must print a truthy value (e.g. `True`) on staging. `None`/`False`: this database is not neutralized (staging crons, mails and tokens are live): **STOP Z** and ask the lead.
+    Expected for the loop: one line per backend: `id, is-demo, import_orders, active, Salla orders, orders without attribution`. Write all of them down. Normally only the demo backend (`True` in the 2nd value) shows `import_orders` **True**. Another active backend with Import Orders on (e.g. the real-store backend of S.11) is tolerated **only if 257a shows it `skipped`**; otherwise it would call the **real store's API from staging** with staging's copy of its tokens (Salla refresh tokens are single-use, CLAUDE.md §4). Note: the staging backend that points to the demo store may hold the orders copied from production (its Store ID was changed to the demo in §14 of the module doc); their Salla ids do not exist in the demo store (see 263).
+257a. **Neutralized-database guard (the parameter is set by hand on staging only; never in prod).** On a neutralized database the cart sync (cron and button) and the attribution fill only call stores listed in the system parameter `salla_connector.neutralized_store_ids`; missing or empty = no store at all.
+    1. Shell, read only: `print(repr(env["ir.config_parameter"].sudo().get_param("salla_connector.neutralized_store_ids")))` -> `None` (not created yet). If it already has a value, write it down and check it holds only `461067869`.
+    2. **With the parameter missing**: Scheduled Actions > "Salla: Sync Abandoned Carts" > **Run Manually**. Expected log, INFO, one per active backend with Import Orders on and a token: `Salla backend <name>: skipped, the database is neutralized and its store is not listed in salla_connector.neutralized_store_ids`; **no** `abandoned carts ->` line, no `GET /carts/abandoned` / HTTP line; shell `print(env["salla.abandoned.cart"].search_count([]))` -> `0`. On the demo backend form, **Sync Abandoned Carts Now** -> an error dialog saying the same (store not listed in the parameter, database neutralized); nothing created. An `abandoned carts ->` line or a cart created: **STOP Z**, developer.
+    3. **Set the parameter (staging only).** Settings > Technical > System Parameters > New: Key `salla_connector.neutralized_store_ids`, Value `461067869` (the demo store only). Save.
+    4. Run Manually again. Expected: the demo backend logs `abandoned carts -> N listed, ...` (checked in 264); **every other** backend of 257 with Import Orders on still logs `skipped ...`. A non-demo backend without `skipped`: **STOP Z** at once, archive the cron and the parameter, developer.
+    (Optional extra check, if the lead wants it: Value `999000111` (a made-up store), Run Manually -> the demo backend now logs `skipped`; set the value back to `461067869`.)
+258. **Fields and model (shell, read only).**
+    ```python
+    SO = env["sale.order"]
+    print([f for f in ("salla_source", "salla_utm_source", "salla_utm_medium", "salla_utm_campaign",
+                       "salla_utm_term", "salla_utm_content", "salla_device",
+                       "campaign_id", "source_id", "medium_id") if f not in SO._fields])
+    PII = ("name", "mobile", "phone", "email", "checkout", "avatar", "url", "user_agent", "ip_addr")
+    for m in ("salla.abandoned.cart", "salla.abandoned.cart.line"):
+        print(m, sorted(f for f in env[m]._fields
+                        if any(p in f for p in PII) and f != "display_name"))
+    ```
+    Expected: `[]` (every attribution field exists), then `salla.abandoned.cart []` and `salla.abandoned.cart.line ['name']` (the line's `name` is the product name). Any other field in those two lists, or one holding a customer name, mobile, e-mail, IP or checkout link: **STOP Z**, developer.
+259. **New order WITH UTM (only if the demo checkout works).** In a private browser window open the demo storefront with this link (fake campaign values):
+    `https://<demo-store-domain>/?utm_source=z-test-src&utm_medium=z-test-med&utm_campaign=z%20test%20campaign&utm_term=z-term-123&utm_content=z%20test%20ad`
+    Buy **2 x P1 + 1 x P2** (never 1 unit only) and pay with the demo method used in earlier sections. Wait for the import (webhook, or Run Manually on "Salla: Reconcile Orders"). On the Odoo order > **Other Info**:
+    - Group **Salla attribution**: Source `store`, UTM Source `z-test-src`, UTM Medium `z-test-med`, UTM Campaign `z test campaign`, UTM Term `z-term-123`, UTM Content `z test ad`, Device `mobile` or `desktop` (whichever you used).
+    - Odoo's own **Campaign** `z test campaign`, **Source** `z-test-src`, **Medium** `z-test-med`.
+    - No IP address or browser text anywhere on the form.
+    Shell: `print(env["utm.campaign"].search_count([("name", "=", "z test campaign")]))` -> `1`.
+    UTM fields empty although the link carried them: write down what Salla shows in the order's dashboard page (it may not keep UTM from the demo link) and tell the lead; it is checked again in prod (272).
+260. **Second order, same campaign: no duplicate campaign.** Same link, **3 x P2**. Expected: same values as 259 on the new order; the shell count of 259 still prints `1` (the existing campaign, source and medium are reused).
+261. **Order created from the Salla dashboard (works while the checkout is in maintenance).** In the demo store's dashboard create an order for an existing **demo** test customer with **2 x P1 + 2 x P2** and a non-zero coupon or discount if the dashboard allows. Expected: imported as usual (amount checks of the earlier sections still hold); **Salla Source** shows whatever Salla sends for dashboard orders, or `unknown` when Salla sends none (write it down; it is never empty after an import); UTM fields and Odoo's Campaign/Source/Medium **empty**; no ERROR or traceback in the log for this order. An import failure or a missing order here: **STOP Z**, developer (attribution must never block an import).
+262. **Attribution is written once.** On the order of 261 (or 259), change the status in the Salla dashboard (e.g. to In progress). After the webhook is processed, the Salla attribution group shows exactly the same values as before (nothing blanked, nothing overwritten).
+263. **Fill old orders (admin; after 257a).** The action works on ALL Salla orders without Salla Source, whatever is selected: each click fills up to **100** of them (one Salla API call each, newest first, at most 60 s per click), and also fills Campaign/Source/Medium from the stored UTM text where those are empty (no API). On staging it only calls the demo store (257a): orders of any other backend are never picked, only counted as **Skipped**. Shell, before: `print(env["sale.order"].search_count([("salla_order_id", "!=", False), ("salla_backend_id", "!=", False), ("salla_source", "in", (False, ""))]))`, write the number down (it is the sum of the last column of 257). Then as admin: Sales > Orders > list > select any order > Action > **Salla: Fill Order Attribution**. Expected:
+    - A sticky notification **"Salla order attribution"**: `Filled from Salla: N (with UTM: M). Campaign/source/medium filled from the stored UTM: X. Not found in Salla: K. Failed, retried next click: F. Skipped (neutralized database, Salla refused the token, or time limit): S. Orders checked: C. Left: L.` No error dialog.
+    - `Skipped` = **all** unfilled orders of non-demo backends (the sum of their last column in 257), on every click, plus orders left when the 60 s limit was reached. They are never picked, so the demo orders are reached even when thousands of copied prod orders sit above them.
+    - Orders copied from production under the demo backend have Salla ids the demo store does not know. Expected: **Not found in Salla** (Source `unknown`; any permanent 4xx such as 404 or 422 counts here). If instead the log shows `Salla backend <name>: attribution backfill stopped (HTTP 401)` or `(HTTP 403)`, the demo store refused the token: that backend is stopped for this click and its orders count as **Failed** (never `unknown`). Check **Test Connection** on the demo backend: red = token problem, **STOP Z**, developer. Green = the demo store answers 403 for order ids it does not know, so these copied orders will block every click: write "263: blocked by HTTP 403 on foreign ids (Failed F, Left L)", stop clicking, tell the developer.
+    - `Failed` above 0 without a `stopped (HTTP ...)` line: the odoo.sh log lines `Salla order <id>: attribution not read (<ErrorType>), retried on the next run` carry Odoo order ids only (temporary errors, retried next click). The same orders failing click after click with `Filled from Salla: 0`: write "263: batch blocked (Failed F, Left L unchanged)", stop clicking, tell the developer.
+    - Open two of the filled demo orders: the Salla attribution group is filled (old demo orders usually show only Source and Device; Source `unknown` = Salla sent none or no longer has the order).
+    - odoo.sh log line `Salla attribution backfill: C orders checked, N filled from Salla (M with UTM), X campaign/source/medium filled from the stored UTM, K unknown, F failed, S skipped, L left`: counts only (no customer names, phones, e-mails, IPs).
+    - Click again until `Left` stops going down. On staging `Left` ends at the skipped (non-demo) orders plus any failed ones, not 0 (dev's example: 150 orders of a blocked backend + 5 demo orders -> demo 5 filled, `Skipped: 150`, `Left: 150`). Then one more click: `Filled from Salla: 0` and the orders of the previous bullets are unchanged (filled orders are never read again). A Campaign/Source/Medium someone set by hand on an old order is kept.
+264. **Abandoned cart appears (cron).** If the demo storefront lets a logged-in **demo** customer add to cart: add **2 x P1 + 1 x P2**, then leave without paying (do not use a real person's account). If the storefront is unavailable, use whatever abandoned carts the demo dashboard already shows (Customers > Abandoned carts) and write down how many. Shell, before: `print(env["res.partner"].search_count([]))`. Then Scheduled Actions > **"Salla: Sync Abandoned Carts"** > **Run Manually** (runs as OdooBot). Expected:
+    - odoo.sh log, INFO, counts only: `Salla backend <backend name>: abandoned carts -> N listed, N created, N updated, N reopened, N closed, N recovered, N failed` with `listed` = the dashboard's count, `created` = the same on this first run, `failed` 0, and **no** `(listing incomplete)` at the end. Only the demo backend gets this line; any other backend with Import Orders on logs `skipped ...` (257a).
+    - Sales > Orders > Salla Abandoned Carts: one row per cart in the dashboard, State **Open**; the form title (**Salla Cart ID**) is the full 19-digit number (compare the last digits with the dashboard); **Salla Status** (`new`, `reminder_sent`, `not_updated`, `moved_to_store`, `sending_error`), **Reminder Status** and **Reminder Channel** (e.g. `email,mobile`) as the dashboard shows; **Cart Created** in your browser's time = the dashboard's time (Riyadh) when your browser is on Riyadh time.
+    - Open the cart of this step: **2** lines, quantities **2** and **1**, **SKU** of P1 / P2, each line's **Product** = the Odoo product with that SKU (a SKU not in Odoo: Product empty, SKU and **Product Name (Salla)** still shown, and the line appears under **SKU Not in Odoo** in Salla Abandoned Cart Products), **Unit Price (excl. VAT)**, **VAT %** (15, or 0 if the dashboard shows 0) and line **Total** as in the dashboard. Cart **Subtotal**, **Salla Discount** and **Total** equal to the dashboard (the discount is stored as Salla sends it, even if it looks like 10 % of the total although Total = Subtotal). **Coupon** empty unless the cart had one.
+    - **Customer** filled only if that demo customer is already an Odoo contact with the same Salla customer id (filter **Known Customer**); otherwise empty. **City** shown. **No** name, phone, e-mail or checkout link anywhere on the form.
+    - Shell: the `res.partner` count is **unchanged** (no contact created).
+    - **Salla Abandoned Cart Products** pivot (rows = SKU) shows Quantity 2 for P1 and 1 for P2 from this cart (plus other carts' lines).
+265. **Re-run: no duplicates.** Press **Sync Abandoned Carts Now** on the demo backend (sales manager or admin). Notification: `N cart(s) listed: 0 new, N updated, 0 reopened, 0 gone (0 recovered), 0 failed.` Expected: same number of carts (no second row for the same Salla cart id), **Last Seen** updated, **First Seen** unchanged. Change the quantity of P2 to **3** in the storefront cart if possible and sync again: the cart's lines now show 2 and 3 (lines replaced, not added), Total updated.
+266. **Gone.** In the demo storefront empty that cart (remove the items) or wait until Salla drops it from the list; sync again. Expected: notification `... N gone ...` (at least 1); the cart is **Gone** with **Gone At** set; filters **Open / Gone** show it in the right place; nothing deleted. If the same cart comes back in Salla's list later, the next sync shows it in `reopened` and it is **Open** again (its Recovered Order, if any, cleared).
+267. **Recovered.** With a cart of a demo customer who IS an Odoo contact (Customer filled in 264), complete the purchase (or, with the checkout in maintenance, create a dashboard order for the same customer). After the order is imported, sync. Expected: notification `... (1 recovered) ...`; the cart is **Gone** and **Recovered Order** = that Salla order (filter **Recovered** shows it). The order must be dated between the cart's creation and 1 hour after Gone At; an earlier order of the same customer never counts. A cart without Customer is never linked to an order (accepted). If neither path is possible on the demo store, write "267 not run".
+268. **Access rights, menus and companies, without creating users (shell, read only).** Uses users that already exist; nothing is written.
+    ```python
+    G = lambda x: env.ref("sales_team." + x)
+    sm, al, mg = G("group_sale_salesman"), G("group_sale_salesman_all_leads"), G("group_sale_manager")
+    U = env["res.users"]
+    internal = [("share", "=", False), ("active", "=", True)]
+    salesman = U.search(internal + [("groups_id", "in", sm.id), ("groups_id", "not in", al.id)], limit=1)
+    all_docs = U.search(internal + [("groups_id", "in", al.id), ("groups_id", "not in", mg.id)], limit=1)
+    manager = U.search(internal + [("groups_id", "in", mg.id), ("id", "!=", env.ref("base.user_admin").id)], limit=1)
+    M = ("salla.abandoned.cart", "salla.abandoned.cart.line")
+    menus = env.ref("salla_connector.menu_salla_abandoned_carts") | env.ref("salla_connector.menu_salla_abandoned_cart_lines")
+    for label, u in (("salesman", salesman), ("all_docs", all_docs), ("manager", manager)):
+        if not u:
+            print(label, "no such user"); continue
+        print(label, [(m, [env[m].with_user(u).check_access_rights(op, raise_exception=False)
+                           for op in ("read", "write", "create", "unlink")]) for m in M],
+              "menus visible:", set(menus.ids) <= set(env["ir.ui.menu"].with_user(u)._visible_menu_ids()))
+    try:   # a sales manager (not superuser) must not be able to run the cron method
+        env["salla.abandoned.cart"].with_user(manager or salesman)._cron_sync_abandoned_carts()
+        print("cron callable: BAD")
+    except Exception as e:
+        print("cron refused:", type(e).__name__)
+    env.cr.rollback()
+    print(env.ref("salla_connector.action_salla_backfill_attribution").groups_id.mapped("full_name"))
+    # company rules: carts are KSA (company 1); seen from another company only, none are visible
+    for r in (env.ref("salla_connector.rule_salla_abandoned_cart_company"),
+              env.ref("salla_connector.rule_salla_abandoned_cart_line_company")):
+        print(r.model_id.model, r.active, r["global"], r.domain_force)
+    C = env["salla.abandoned.cart"]
+    print("cart companies:", sorted(set(C.sudo().search([]).mapped("company_id").ids)))
+    other = env["res.company"].search([("id", "!=", 1)], limit=1)
+    u = manager
+    if u and other and other in u.company_ids:
+        print("manager, KSA only:", C.with_user(u).with_company(1).with_context(allowed_company_ids=[1]).search_count([]),
+              "| other company only:", C.with_user(u).with_company(other).with_context(allowed_company_ids=[other.id]).search_count([]),
+              env["salla.abandoned.cart.line"].with_user(u).with_company(other).with_context(allowed_company_ids=[other.id]).search_count([]))
+    else:
+        print("company check: no manager with access to a second company")
+    ```
+    Expected:
+    - `salesman [('salla.abandoned.cart', [False, False, False, False]), ('salla.abandoned.cart.line', [False, False, False, False])] menus visible: False`: a salesman who sees only his own documents has **no** access and **no** menu. Any `True` here: **STOP Z**, developer.
+    - `all_docs [... [True, False, False, False] ...] menus visible: True`: "User: All Documents" reads the carts and **sees** both menus under Sales > Orders. `menus visible: False` here: **STOP Z**, developer (the menus do not reach the users they are for).
+    - `manager [... [True, True, True, True] ...] menus visible: True`.
+    - `no such user` on any line: write "268 not run for that role" (do **not** create one).
+    - `cron refused: AccessError` (only the scheduler, as superuser, runs it) and `['Administration / Settings']` (the fill action is admin only).
+    - Two rule lines, each `True True` (active, global) with a domain on `company_id in company_ids` (the line rule through `cart_id.company_id`).
+    - `cart companies: [1]` (KSA only) after 264.
+    - The company line: `manager, KSA only: N | other company only: 0 0` with `N` = the carts of 264. Anything above 0 for the other company: **STOP Z**, developer (KSA carts visible from Mexico). If no manager can switch to a second company, write the printed message instead.
+    An "All Documents" user with write/create/unlink, or `cron callable: BAD`: **STOP Z**, developer.
+269. **Incomplete read never closes carts.** Not reproducible by hand on staging (it needs Salla to fail in the middle of the list). Covered by `test_carts_to_close_incomplete_never_closes` in `tests/test_attribution_carts.py`. If the cron log ever shows one of these WARNINGs: `Salla backend <name>: /carts/abandoned listing not provably complete (N item(s) read, pagination total <total or None>); no cart closed`, `... stopped at the 30-page cap; listing incomplete, no cart closed`, `... page N has no data list; listing incomplete` (or the summary line ends with `(listing incomplete)`, or the button says `Listing incomplete: no cart was closed (see the server log).`), check that the run shows `0 closed` and no cart went **Gone** at that time. A line `abandoned cart <salla id> not stored (<ErrorType>)` or `not closed (<ErrorType>)` is a single cart that failed; `abandoned carts sync failed` (with a traceback) is the whole backend run: write down the error type for the developer. `N cart(s) without id skipped` means Salla sent carts without id (informative).
+270. **Clean-up.** Nothing to roll back (no shell writes). Cancel the demo orders of 259-261 in the Salla demo dashboard if they are in the way of later tests; leave the abandoned carts (they are demo data).
+271. **Record.** Ticket: the printed lines of 257, 257a (which backends were `skipped`), 258, 263 (counts, and whether a batch was blocked) and 268, the Source written down in 261, which of 259/260/263/267 were **not run** and why. Only fake/demo values and counts; no real customer data.
+272. **After production go-live (read only, Odoo MCP points to prod).** After the next real Salla orders from Meta ads: count of Salla orders with Campaign set (`campaign_id != False`), a "sales by campaign" group-by, and count of **Open** abandoned carts (`salla.abandoned.cart`, `state = open`) and their `amount_total` sum, carts with `recovered_order_id` set. Open one recent Meta order and check UTM Campaign / Term / Content against the campaign name in Ads Manager (names only, no customer data). Running "Salla: Fill Order Attribution" in **prod** is Mafer's decision (it makes one Salla API call per old order, in batches of 100).
+273. **Before running "Salla: Fill Order Attribution" in prod (read only, Odoo MCP).** Prod is not neutralized, so the guard of 257a does not apply there and every backend's orders are read; `salla_connector.neutralized_store_ids` must **not** exist in prod (check it read-only: `ir.config_parameter` with that key -> no record). The backfill writes up to 100 Salla orders per click (most of them confirmed). An automation that fires on *any* write of a sale order would run once per order (e.g. a WhatsApp or e-mail send to 100 real customers). Through the Odoo MCP, list `base.automation` records with model `sale.order`, `trigger` in (`on_write`, `on_create_or_write`) and **empty** `trigger_field_ids`; for each, note its name, `filter_domain` and action(s). If any could send a message or change data on a Salla order whose only change is the `salla_*` / Campaign / Source / Medium fields: **do not run** the backfill in prod until Mafer decides (narrow the rule's trigger fields by hand in the UI, or skip the backfill). No rules found: OK to run (Mafer's decision). Write the rule names (not customer data) in the ticket.

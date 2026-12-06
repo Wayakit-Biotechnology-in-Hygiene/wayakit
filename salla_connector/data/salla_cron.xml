@@ -81,5 +81,20 @@
             <field name="interval_type">minutes</field>
             <field name="numbercall">-1</field>
         </record>
+
+        <!-- v17.0.5.4.0: reporting copy of Salla's abandoned carts (read-only towards
+             Salla). Carts are only closed after a complete listing. No `active` field on
+             purpose: an upgrade must not switch it back on in a neutralized staging DB
+             (the code also skips stores not allowed there, _salla_store_allowed). -->
+        <record id="ir_cron_salla_abandoned_carts" model="ir.cron">
+            <field name="name">Salla: Sync Abandoned Carts</field>
+            <field name="model_id" ref="model_salla_abandoned_cart"/>
+            <field name="state">code</field>
+            <field name="code">model._cron_sync_abandoned_carts()</field>
+            <field name="user_id" ref="base.user_root"/>
+            <field name="interval_number">2</field>
+            <field name="interval_type">hours</field>
+            <field name="numbercall">-1</field>
+        </record>
     </data>
 </odoo>

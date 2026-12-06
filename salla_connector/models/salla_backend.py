@@ -63,6 +63,9 @@ QUEUE_MAX_ATTEMPTS = 10       # errors only; a missing SKU never fails the row
 # the 30 min cron interval so the interval run picks it up.
 QUEUE_RETRY_AFTER = timedelta(minutes=25)
 CURSOR_STALE_AFTER = timedelta(days=3)
+# v17.0.5.4.0: on a neutralized database (staging copy of prod) only these stores may be
+# called by the cart sync and the attribution backfill (ids separated by commas).
+NEUTRALIZED_STORES_PARAM = "salla_connector.neutralized_store_ids"
 
 
 class SallaApiError(UserError):
@@ -876,6 +879,23 @@ class SallaBackend(models.Model):
                 "sticky": warning,
             },
         }
+
+    def _salla_store_allowed(self):
+        """False on a neutralized database (staging built from a prod copy) unless this
+        backend's store is listed in NEUTRALIZED_STORES_PARAM: a copied prod backend
+        would call the REAL store and could spend prod's single-use refresh token.
+        Odoo's neutralization switches crons off, but a module upgrade creates new crons
+        active, and buttons/server actions run anyway. Used by the cart sync and the
+        attribution backfill only; the order import keeps its own setup steps."""
+        self.ensure_one()
+        ICP = self.env["ir.config_parameter"].sudo()
+        if mapping.store_allowed(self.sudo().store_id,
+                                 bool(ICP.get_param("database.is_neutralized")),
+                                 ICP.get_param(NEUTRALIZED_STORES_PARAM)):
+            return True
+        _logger.info("Salla backend %s: skipped, the database is neutralized and its store "
+                     "is not listed in %s", self.name, NEUTRALIZED_STORES_PARAM)
+        return False
 
     def action_test_connection(self):
         self.ensure_one()

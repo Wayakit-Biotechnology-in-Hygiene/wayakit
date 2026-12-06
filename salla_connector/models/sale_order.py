@@ -1,5 +1,6 @@
 import logging
 import threading
+import time
 from datetime import timedelta
 
 from markupsafe import Markup
@@ -7,6 +8,7 @@ from psycopg2 import errors as pg_errors
 
 from odoo import api, fields, models, SUPERUSER_ID, _
 from odoo.exceptions import AccessError, UserError
+from odoo.osv import expression
 from odoo.tools import html_escape
 
 from . import mapping
@@ -33,6 +35,23 @@ INCOMPLETE_ADDRESS_BATCH = 50
 # sale.order field <- key of mapping.ADDRESS_KEYS
 ADDRESS_FIELDS = {"street": "street", "street2": "street2", "city": "city", "zip": "zip",
                   "short_code": "x_national_short_code"}
+# v17.0.5.4.0 attribution: mapping.order_attribution key -> sale.order Char field.
+ATTRIBUTION_FIELDS = {"source": "salla_source", "utm_source": "salla_utm_source",
+                      "utm_medium": "salla_utm_medium", "utm_campaign": "salla_utm_campaign",
+                      "utm_term": "salla_utm_term", "utm_content": "salla_utm_content",
+                      "device": "salla_device"}
+# Native utm.mixin field, its model, and the attribution key that names the record.
+UTM_NATIVE_FIELDS = (("source_id", "utm.source", "utm_source"),
+                     ("medium_id", "utm.medium", "utm_medium"),
+                     ("campaign_id", "utm.campaign", "utm_campaign"))
+# salla_source when Salla sent none: never empty after the import, so the backfill
+# (which picks orders with an empty salla_source) does not re-read them on every click.
+UNKNOWN_SOURCE = "unknown"
+ATTRIBUTION_BATCH = 100       # orders per click of "Salla: Fill Order Attribution"
+# Stop calling Salla after this many seconds in one click: the click runs in an HTTP
+# worker, and hitting its time limit would roll back everything filled so far.
+ATTRIBUTION_TIME_BUDGET = 60
+UTM_LOCK_TIMEOUT = "3s"       # wait for a utm name another import is inserting
 
 
 class SaleOrder(models.Model):
@@ -103,6 +122,24 @@ class SaleOrder(models.Model):
         string="Incomplete Address Alerted", readonly=True, copy=False,
         help="Ops already got the activity saying this order's delivery address has no "
              "street or no national short code.")
+
+    # --- v17.0.5.4.0: marketing attribution as Salla recorded it, set once at import
+    # (it never changes). The raw values stay here; the native campaign/medium/source
+    # (utm.mixin) carry the same for Sales reports and grouping.
+    salla_source = fields.Char(
+        string="Salla Source", readonly=True, copy=False,
+        help="Where the order was placed in Salla (store, buy_now...). \"unknown\" = "
+             "Salla sent none (or the order could not be read when filling old orders).")
+    salla_utm_source = fields.Char(string="Salla UTM Source", readonly=True, copy=False)
+    salla_utm_medium = fields.Char(string="Salla UTM Medium", readonly=True, copy=False)
+    salla_utm_campaign = fields.Char(string="Salla UTM Campaign", readonly=True, copy=False)
+    salla_utm_term = fields.Char(
+        string="Salla UTM Term", readonly=True, copy=False,
+        help="Meta ads: the ad set name or id.")
+    salla_utm_content = fields.Char(
+        string="Salla UTM Content", readonly=True, copy=False,
+        help="Meta ads: the ad name.")
+    salla_device = fields.Char(string="Salla Device", readonly=True, copy=False)
 
     _sql_constraints = [
         ("salla_order_uniq", "unique(salla_order_id)",
@@ -916,6 +953,177 @@ class SaleOrder(models.Model):
             vals["is_delivery"] = True
         return vals
 
+    # ------------------------------------------------------------- attribution
+    # v17.0.5.4.0. Read-only towards Salla. Attribution is nice-to-have: nothing here may
+    # block, roll back or delay an order import.
+    @api.model
+    def _salla_utm_record(self, model, name):
+        """Id of the utm.source/medium/campaign called `name`, created when missing;
+        False when there is no name or it cannot be had. Own savepoint (flushed on exit):
+        utm names are UNIQUE, and a concurrent import creating the same one must cost
+        only this value, never the order."""
+        if not name:
+            return False
+        cr = self.env.cr
+        # The order import runs a whole batch in one transaction: a parallel import
+        # that inserted the same name holds the unique index until it commits, which
+        # can be minutes of API calls. Wait briefly, then go without (the backfill
+        # fills it later from the stored Char). SET LOCAL lasts until the end of the
+        # transaction, so the previous value is put back after the savepoint.
+        cr.execute("SHOW lock_timeout")
+        previous = cr.fetchone()[0]
+        try:
+            with cr.savepoint():
+                cr.execute("SET LOCAL lock_timeout = %s", (UTM_LOCK_TIMEOUT,))
+                return self.env["utm.mixin"].sudo()._find_or_create_record(model, name).id
+        except pg_errors.UniqueViolation:
+            # The other import committed it. Visible only if this transaction's
+            # snapshot (REPEATABLE READ) started after that commit; else the order goes
+            # without it and the next order with the same name links it.
+            found = self.env[model].sudo().with_context(active_test=False).search(
+                [("name", "=", name)], limit=1)
+            if not found:
+                _logger.warning("Salla: %s created concurrently and not visible yet; "
+                                "order imported without it", model)
+            return found.id
+        except Exception as e:
+            _logger.warning("Salla: %s could not be resolved (%s); order imported without "
+                            "it", model, type(e).__name__)
+            return False
+        finally:
+            cr.execute("SET LOCAL lock_timeout = %s", (previous,))
+
+    @api.model
+    def _salla_attribution_vals(self, attribution, current=None):
+        """sale.order vals for mapping.order_attribution(): the raw Char fields, plus the
+        native campaign/medium/source resolved (or created). `current` (an order): its
+        native fields already set are kept (someone chose them by hand)."""
+        attribution = attribution or {}
+        vals = {field: attribution.get(key) or False
+                for key, field in ATTRIBUTION_FIELDS.items()}
+        vals["salla_source"] = attribution.get("source") or UNKNOWN_SOURCE
+        for field, model, key in UTM_NATIVE_FIELDS:
+            if current is not None and current[field]:
+                continue
+            record_id = self._salla_utm_record(model, attribution.get(key))
+            if record_id:
+                vals[field] = record_id
+        return vals
+
+    @api.model
+    def _salla_backfill_attribution(self, limit=ATTRIBUTION_BATCH):
+        """Fill the attribution of Salla orders, `limit` per call. Two kinds:
+        - salla_source empty (imported before v17.0.5.4.0): one GET /orders/{id} each
+          (_salla_backfill_one), until `limit` are filled, none is left or the time
+          budget is spent. Failed orders are excluded from the next search of the same
+          click, so a run of failures never blocks the orders behind them. Idempotent:
+          a filled or "unknown" order is never read again. Orders of a backend that may
+          not call its store (neutralized database, see
+          salla.backend._salla_store_allowed) are not even searched, only counted as
+          skipped.
+        - salla_source set, a Char UTM value stored but its native campaign/medium/
+          source empty (a utm name clash at import): resolved from the Char, no API.
+        Counts only in the log. sudo: admin-only server action (groups_id), and the
+        company switcher must not hide KSA orders. Writes sale orders only, never the
+        salla.backend row (token refresh rule, salla_backend.py)."""
+        Order = self.sudo().with_context(active_test=False)
+        counts = {"orders": 0, "updated": 0, "with_utm": 0, "unknown": 0, "failed": 0,
+                  "skipped": 0, "natives": 0}
+        natives = Order.search(self._salla_missing_native_domain(), order="id desc",
+                               limit=limit)
+        for order in natives:
+            vals = self._salla_attribution_vals(
+                {key: order[field] or "" for key, field in ATTRIBUTION_FIELDS.items()},
+                current=order)
+            native = {f: vals[f] for f, _model, _key in UTM_NATIVE_FIELDS if f in vals}
+            if native:
+                order.write(native)
+                counts["natives"] += 1
+        # Backends that may call their store, filtered BEFORE the search: skipped orders
+        # keep an empty salla_source, and searching them first would fill every batch
+        # with the same blocked orders while the allowed ones are never reached.
+        backends = self.env["salla.backend"].sudo().with_context(active_test=False).search(
+            [])
+        allowed = backends.filtered(lambda b: b._salla_store_allowed())
+        blocked = Order.search_count(self._salla_no_attribution_domain()
+                                     + [("salla_backend_id", "not in", allowed.ids)])
+        counts["skipped"] = blocked
+        deadline = time.monotonic() + ATTRIBUTION_TIME_BUDGET
+        dead, tried, done = set(), set(), 0   # dead: backends that answered 401/403
+        while done < limit and time.monotonic() <= deadline:
+            # Re-searched past the orders already tried in this click: a batch of
+            # failures never stops the click from reaching the orders behind them.
+            orders = Order.search(
+                self._salla_no_attribution_domain()
+                + [("salla_backend_id", "in", list(set(allowed.ids) - dead)),
+                   ("id", "not in", list(tried))],
+                order="id desc", limit=limit - done)
+            if not orders:
+                break
+            for order in orders:
+                tried.add(order.id)
+                backend = order.salla_backend_id
+                if backend.id in dead or time.monotonic() > deadline:
+                    continue
+                counts["orders"] += 1
+                outcome = self._salla_backfill_one(order, backend, dead)
+                counts[outcome] += 1
+                if outcome in ("updated", "with_utm", "unknown"):
+                    done += 1
+                if outcome == "with_utm":
+                    counts["updated"] += 1
+        counts["remaining"] = Order.search_count(self._salla_no_attribution_domain()) + \
+            Order.search_count(self._salla_missing_native_domain())
+        _logger.info("Salla attribution backfill: %(orders)s orders checked, %(updated)s "
+                     "filled from Salla (%(with_utm)s with UTM), %(natives)s campaign/"
+                     "source/medium filled from the stored UTM, %(unknown)s unknown, "
+                     "%(failed)s failed, %(skipped)s skipped, %(remaining)s left", counts)
+        return counts
+
+    @api.model
+    def _salla_backfill_one(self, order, backend, dead):
+        """One GET /orders/{id} -> "updated" | "with_utm" | "unknown" | "failed".
+        401/403 adds the backend to `dead` (token revoked or scope missing: every order
+        of it would fail the same way; never "unknown", that would hide them for good).
+        A per-order permanent answer (404 gone, 422...) -> "unknown", so it is not
+        picked again; anything else stays empty and is retried next click."""
+        try:
+            with self.env.cr.savepoint():
+                res = backend._request("GET", "/orders/%s" % order.salla_order_id)
+                data = res.get("data") if isinstance(res, dict) else None
+                attribution = mapping.order_attribution(data)
+                order.write(self._salla_attribution_vals(attribution, current=order))
+        except Exception as e:
+            status = getattr(e, "http_status", None)
+            if status in (401, 403):
+                dead.add(backend.id)
+                _logger.warning("Salla backend %s: attribution backfill stopped (HTTP %s)",
+                                backend.name, status)
+                return "failed"
+            if not mapping.is_permanent_error(status):
+                _logger.warning("Salla order %s: attribution not read (%s), retried on the "
+                                "next run", order.id, type(e).__name__)
+                return "failed"
+            order.write({"salla_source": UNKNOWN_SOURCE})
+            return "unknown"
+        return "with_utm" if attribution["utm_source"] or attribution["utm_campaign"] \
+            else "updated"
+
+    @api.model
+    def _salla_no_attribution_domain(self):
+        return [("salla_order_id", "!=", False), ("salla_backend_id", "!=", False),
+                ("salla_source", "in", [False, ""])]
+
+    @api.model
+    def _salla_missing_native_domain(self):
+        """Orders with a stored Char UTM value whose native field is empty."""
+        pairs = [[(char, "not in", [False, ""]), (native, "=", False)]
+                 for native, _model, key in UTM_NATIVE_FIELDS
+                 for char in [ATTRIBUTION_FIELDS[key]]]
+        return expression.AND([
+            [("salla_order_id", "!=", False), ("salla_source", "not in", [False, ""])],
+            expression.OR(pairs)])
+
     @api.model
     def _create_from_salla(self, backend, order, plan, products, buyer=None):
         """Create the sale.order for one normalized Salla order. Returns the order, or
@@ -967,6 +1175,13 @@ class SaleOrder(models.Model):
         # Studio field: lives in the DB, not in git. Write it only where it exists.
         if "x_studio_channel" in self._fields:
             vals["x_studio_channel"] = "B2C"
+        # Outside the order savepoint (each utm record in its own): a utm name clash with
+        # a concurrent import must not look like the order race below. Never blocks.
+        try:
+            vals.update(self._salla_attribution_vals(order.get("attribution")))
+        except Exception as e:
+            _logger.warning("Salla order %s: attribution not stored (%s)", order["id"],
+                            type(e).__name__)
         try:
             # Partner and order in ONE savepoint: a race loser must not leave behind a
             # duplicate contact for the customer.

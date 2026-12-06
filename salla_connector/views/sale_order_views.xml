@@ -46,6 +46,24 @@
                         </group>
                     </group>
                 </xpath>
+                <!-- v17.0.5.4.0: marketing attribution as Salla recorded it (native
+                     Campaign/Medium/Source are in Tracking, same page). -->
+                <xpath expr="//page[@name='other_information']" position="inside">
+                    <group string="Salla attribution" name="salla_attribution"
+                           invisible="not salla_order_id">
+                        <group>
+                            <field name="salla_source" readonly="1"/>
+                            <field name="salla_utm_source" readonly="1"/>
+                            <field name="salla_utm_medium" readonly="1"/>
+                            <field name="salla_utm_campaign" readonly="1"/>
+                        </group>
+                        <group>
+                            <field name="salla_utm_term" readonly="1"/>
+                            <field name="salla_utm_content" readonly="1"/>
+                            <field name="salla_device" readonly="1"/>
+                        </group>
+                    </group>
+                </xpath>
                 <!-- Ops retry after a failed push. Rights are re-checked in Python. -->
                 <xpath expr="//header" position="inside">
                     <button name="action_salla_push_status" type="object" string="Push Status to Salla"
@@ -92,6 +110,16 @@
                             domain="[('salla_total_mismatch', '=', True)]"/>
                     <filter name="salla_push_failed" string="Salla Push Failed"
                             domain="[('salla_push_pending', '!=', False), ('salla_push_next_try', '=', False)]"/>
+                    <filter name="salla_with_campaign" string="Salla With Campaign"
+                            domain="[('salla_order_id', '!=', False), ('campaign_id', '!=', False)]"/>
+                    <field name="salla_utm_campaign"/>
+                    <field name="salla_utm_content"/>
+                    <group expand="0" string="Salla attribution">
+                        <filter name="groupby_campaign" string="Campaign" context="{'group_by': 'campaign_id'}"/>
+                        <filter name="groupby_utm_source" string="UTM Source" context="{'group_by': 'source_id'}"/>
+                        <filter name="groupby_utm_medium" string="UTM Medium" context="{'group_by': 'medium_id'}"/>
+                        <filter name="groupby_salla_ad" string="Salla Ad (UTM Content)" context="{'group_by': 'salla_utm_content'}"/>
+                    </group>
                 </xpath>
             </field>
         </record>
