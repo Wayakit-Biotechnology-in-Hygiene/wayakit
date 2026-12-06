@@ -41,9 +41,13 @@ ATTRIBUTION_FIELDS = {"source": "salla_source", "utm_source": "salla_utm_source"
                       "utm_term": "salla_utm_term", "utm_content": "salla_utm_content",
                       "device": "salla_device"}
 # Native utm.mixin field, its model, and the attribution key that names the record.
-UTM_NATIVE_FIELDS = (("source_id", "utm.source", "utm_source"),
-                     ("medium_id", "utm.medium", "utm_medium"),
+# Source is not here: Odoo's Source of every Salla order is the channel, SALLA_UTM_SOURCE
+# (Mafer, 2026-12-06); who sent the visit (utm_source, e.g. "meta") stays in
+# salla_utm_source.
+UTM_NATIVE_FIELDS = (("medium_id", "utm.medium", "utm_medium"),
                      ("campaign_id", "utm.campaign", "utm_campaign"))
+SALLA_UTM_SOURCE = "Salla"
+NATIVE_UTM_FIELD_NAMES = ("source_id",) + tuple(f for f, _m, _k in UTM_NATIVE_FIELDS)
 # salla_source when Salla sent none: never empty after the import, so the backfill
 # (which picks orders with an empty salla_source) does not re-read them on every click.
 UNKNOWN_SOURCE = "unknown"
@@ -1008,6 +1012,10 @@ class SaleOrder(models.Model):
             record_id = self._salla_utm_record(model, attribution.get(key))
             if record_id:
                 vals[field] = record_id
+        if current is None or not current.source_id:
+            record_id = self._salla_utm_record("utm.source", SALLA_UTM_SOURCE)
+            if record_id:
+                vals["source_id"] = record_id
         return vals
 
     @api.model
@@ -1035,7 +1043,7 @@ class SaleOrder(models.Model):
             vals = self._salla_attribution_vals(
                 {key: order[field] or "" for key, field in ATTRIBUTION_FIELDS.items()},
                 current=order)
-            native = {f: vals[f] for f, _model, _key in UTM_NATIVE_FIELDS if f in vals}
+            native = {f: vals[f] for f in NATIVE_UTM_FIELD_NAMES if f in vals}
             if native:
                 order.write(native)
                 counts["natives"] += 1
@@ -1116,10 +1124,11 @@ class SaleOrder(models.Model):
 
     @api.model
     def _salla_missing_native_domain(self):
-        """Orders with a stored Char UTM value whose native field is empty."""
+        """Orders with a stored Char UTM value whose native field is empty, or without
+        Odoo's Source (always SALLA_UTM_SOURCE, no Char needed)."""
         pairs = [[(char, "not in", [False, ""]), (native, "=", False)]
                  for native, _model, key in UTM_NATIVE_FIELDS
-                 for char in [ATTRIBUTION_FIELDS[key]]]
+                 for char in [ATTRIBUTION_FIELDS[key]]] + [[("source_id", "=", False)]]
         return expression.AND([
             [("salla_order_id", "!=", False), ("salla_source", "not in", [False, ""])],
             expression.OR(pairs)])
