@@ -251,10 +251,10 @@
                             </page>
                             <page string="Competitors Used" name="competitors_used">
                                 <div class="text-muted" style="font-size: 0.85rem; margin-bottom: 8px;">
-                                <i class="fa fa-info-circle"/> Up to 25 competitor products of the latest run: the ones that set the market
-                                minimum and maximum (bold) and the ones the price ceiling is computed from (blue). The prediction model also
-                                learns from the other competitor rows of the product type, so this list explains the market band, not the
-                                model's own estimate.
+                                <i class="fa fa-info-circle"/> Every competitor product of this product type in the latest run, sorted: the ones that set the market
+                                minimum and maximum (bold), then the ones the price ceiling is computed from (blue), then the rest.
+                                The price also depends on Wayakit's own quotes and on the margin floor, so this list explains the
+                                market band, not the exact price.
                             </div>
                                 <field name="ai_competitor_ids" nolabel="1">
                                     <tree string="Competitors Used" create="false" edit="false" delete="false"

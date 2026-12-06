@@ -5,11 +5,12 @@ from odoo import models, fields
 class ProductPriceSuggestionCompetitor(models.Model):
     """A competitor product that sets the market band of one price suggestion.
 
-    The Price Intelligence pipeline uploads, with each suggestion, at most 25 market rows: the ones
-    that set the band's minimum and maximum and the ones that set its ceiling. The prediction model
-    itself uses every competitor row of the product type, so these lines explain the band, not the
-    model's own estimate. They belong to one suggestion and go away with it (the pipeline deletes the
-    previous batch of suggestions after each run), so only the latest run is kept.
+    The Price Intelligence pipeline uploads, with each suggestion, every market row of its product
+    type (one line per competitor product), sorted: the rows that set the band's minimum and maximum,
+    then the ones the price ceiling is computed from, then the rest. The price also depends on
+    Wayakit's own quotes and on the margin floor, so the lines explain the market band, not the exact
+    price. They belong to one suggestion and go away with it (the pipeline deletes the previous batch
+    of suggestions after each run), so only the latest run is kept.
     """
     _name = 'product.price.suggestion.competitor'
     _description = 'Competitor Product Used in a Price Suggestion'
