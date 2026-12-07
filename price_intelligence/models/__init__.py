@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+from . import price_change_mixin
+from . import product_price_suggestion_competitor
 from . import product_price_suggestion
 from . import product_master
 from . import product_classification
