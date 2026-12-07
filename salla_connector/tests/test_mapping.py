@@ -2502,12 +2502,12 @@ def test_completed_constants():
     assert mapping.COMPLETED_STATUS == "completed"
     assert mapping.PRE_COMPLETED_STATUSES == set(_PRE_COMPLETED)
     assert mapping.COMPLETED_OR_LATER_STATUSES == set(_AHEAD) | {"completed"}
-    assert mapping.SILENT_STATUSES == {"completed"}
+    # SILENT_STATUSES removed (Mafer, 2026-12-07): "completed" follows the SMS flag
+    assert not hasattr(mapping, "SILENT_STATUSES")
     assert mapping.COMPLETED_DELAY_DEFAULT == 60
-    # no status is both before and at/after completed, or both silent and shipped
+    # no status is both before and at/after completed
     assert not mapping.PRE_COMPLETED_STATUSES & mapping.COMPLETED_OR_LATER_STATUSES
     assert not mapping.PRE_COMPLETED_STATUSES & mapping.CANCEL_STATUSES
-    assert "shipped" not in mapping.SILENT_STATUSES
 
 
 def test_pushed_at_least_ranks():
@@ -2708,31 +2708,34 @@ def test_manual_push_target_branches():
             assert mapping.manual_push_target(pending, ship, "skip", True) == "shipped"
 
 
-def test_status_sms_completed_never_ships_follow_flag():
-    for slug in ("completed", "Completed", " COMPLETED "):
-        for flag in (True, False, None, 1, 0):
-            assert mapping.status_sms(slug, flag) is False, (slug, flag)
-    for slug in ("shipped", " Shipped ", "SHIPPED"):
+def test_status_sms_completed_and_shipped_follow_flag():
+    # Mafer, 2026-12-07: "completed" follows the backend flag like "shipped" (a status
+    # change sent with no SMS may make Salla hold back the Aramex label's SMS too)
+    for slug in ("completed", "Completed", " COMPLETED ", "shipped", " Shipped ",
+                 "SHIPPED"):
         assert mapping.status_sms(slug, True) is True, slug
         assert mapping.status_sms(slug, 1) is True, slug
         for flag in (False, None, 0, ""):
             assert mapping.status_sms(slug, flag) is False, (slug, flag)
-    # SMS only on shipped (2026-12-07): the in_progress POST before an invoice upload and
-    # any other status Odoo might set are silent whatever the flag
-    for slug in ("in_progress", "In Progress", "delivered", "under_review", "", None,
-                 "fake_custom_status"):
+    # every other status Odoo might set is silent whatever the flag (the in_progress
+    # POST before an invoice upload included)
+    for slug in ("in_progress", "In Progress", "under_review", "processing", "delivered",
+                 "delivering", "closed", "canceled", "", None, "fake_custom_status",
+                 "completed_x", "shipped2"):
         for flag in (True, 1, False, None):
             assert mapping.status_sms(slug, flag) is False, (slug, flag)
     # what actually goes to Salla
-    assert mapping.status_payload("completed", mapping.status_sms("completed", True)) == \
-        {"slug": "completed", "send_status_sms": False}
-    assert mapping.status_payload("shipped", mapping.status_sms("shipped", True)) == \
-        {"slug": "shipped", "send_status_sms": True}
-    assert mapping.status_payload("shipped", mapping.status_sms("shipped", False)) == \
-        {"slug": "shipped", "send_status_sms": False}
-    # both steps of a "completed first" push: SMS only on shipped
-    sms = [mapping.status_sms(s, True) for s in mapping.push_steps("shipped", "in_progress", "", **_SC)]
-    assert sms == [False, True], sms
+    for slug in ("completed", "shipped"):
+        assert mapping.status_payload(slug, mapping.status_sms(slug, True)) == \
+            {"slug": slug, "send_status_sms": True}
+        assert mapping.status_payload(slug, mapping.status_sms(slug, False)) == \
+            {"slug": slug, "send_status_sms": False}
+    # both steps of a "completed first" push text the customer when the flag is on
+    # (two SMS in a row: completed, then shipped); none when it is off
+    steps = mapping.push_steps("shipped", "in_progress", "", **_SC)
+    assert steps == ["completed", "shipped"], steps
+    assert [mapping.status_sms(s, True) for s in steps] == [True, True]
+    assert [mapping.status_sms(s, False) for s in steps] == [False, False]
 
 
 def test_waybill_hold_alert_when_completed_still_to_come():
@@ -2858,7 +2861,7 @@ def _call_args(src, callee):
 def test_completed_wiring_static():
     """The pure rules above are what the Odoo code actually calls (no local Odoo)."""
     post = _sale_order_fn("_salla_post_status")
-    # every status POST goes through status_sms: only "shipped" can text the customer
+    # every status POST goes through status_sms: only "shipped"/"completed" can text
     assert _call_args(post, "mapping.status_sms") == ["slug", "backend.send_status_sms"]
     assert "self.salla_pushed_status = slug" in post
     # the in_progress POST before an invoice upload too (no SMS since 2026-12-07)
@@ -3592,6 +3595,478 @@ def test_tracking_action_sequence():
     order["field"] = ""                                              # Ops clear it
     assert receive("C3") == "write" and order["field"] == "C3"
     assert order["notes"] == 5, order
+
+
+# v17.0.6.1.0: the "shipped" push carries the Aramex tracking number as `note` (Salla
+# shows it in the customer's status SMS), in ONE language: English for an "en*"
+# customer, Arabic otherwise. `note` is documented, not yet seen working.
+# Fake AWBs only (8-15 ASCII digits): never a real waybill number.
+
+_AWB = "12345678901"
+_NOTE_EN = ("Aramex tracking number: {n}\n"
+            "Track your shipment: https://www.aramex.com/track/shipments")
+_NOTE_AR = ("رقم الشحنة (أرامكس): {n}\n"
+            "تتبع الشحنة: https://www.aramex.com/track/shipments")
+
+
+def test_awb_number():
+    assert mapping._AWB_RE.pattern == "[0-9]{8,15}"
+    # clean numbers: spaces of any kind removed, Arabic-Indic digits converted
+    assert mapping.awb_number(" 44 1234 5678 ") == "4412345678"
+    assert mapping.awb_number("4412\t3456\n78") == "4412345678"
+    assert mapping.awb_number("١٢٣٤٥٦٧٨٩٠") == "1234567890"           # Arabic-Indic
+    assert mapping.awb_number("۱۲۳۴۵۶۷۸۹۰") == "1234567890"           # Persian
+    assert mapping.awb_number(12345678901) == "12345678901"          # int
+    assert mapping.awb_number(12345678.0) == "12345678"              # float from JSON
+    # length boundaries: 8 and 15 accepted, 7 and 16 refused
+    assert mapping.awb_number("12345678") == "12345678"
+    assert mapping.awb_number("1" * 15) == "1" * 15
+    for bad in ("1234567", "1" * 16, "1234567890123456", "9" * 200):
+        assert mapping.awb_number(bad) == "", bad
+    # anything that is not only digits: no note (a typo, a reference, another carrier)
+    for bad in ("AB12345678", "12345678-9", "1234.5678", "+12345678", "12345678X",
+                "FAKE-AWB-0001", "SA1234567890", "１２３４５６７８",          # fullwidth
+                "12345678‏", "١٢٣٤٥٦٧", "12 345 67"):
+        assert mapping.awb_number(bad) == "", bad
+    # empty-like values
+    for empty in ("", None, False, True, 0, 0.0, "0", "null", "None", "   ", [], {}):
+        assert mapping.awb_number(empty) == "", empty
+    # the result is always ASCII digits only (safe in an SMS and in the chatter)
+    assert mapping.awb_number("٠٠٠١٢٣٤٥٦٧").isascii()
+
+
+def test_customer_lang():
+    cl = mapping.customer_lang
+    assert cl({"customer": {"lang": "EN"}}) == "en"
+    assert cl({"customer": {"language": "ar"}}) == "ar"
+    assert cl({"customer": {"lang": "", "language": "en"}}) == "en"
+    assert cl({"customer": {"lang": None, "language": "EN-US"}}) == "en-us"
+    assert cl({"customer": {"lang": "ar", "language": "en"}}) == "ar"     # lang wins
+    assert cl({"customer": {"lang": "  En_GB  "}}) == "en_gb"
+    assert cl({"customer": {"lang": "x" * 40}}) == "x" * 16                # capped
+    for missing in (None, {}, [], "en", {"customer": None}, {"customer": "en"},
+                    {"customer": {}}, {"customer": {"lang": None}},
+                    {"customer": {"lang": "", "language": ""}},
+                    {"customer": {"name": "Fake Buyer"}}, {"lang": "en"}):
+        assert cl(missing) == "", missing
+
+
+def test_tracking_note_exact_text():
+    assert mapping.ARAMEX_PUBLIC_TRACKING_URL == "https://www.aramex.com/track/shipments"
+    assert mapping.ARAMEX_SHIPPING_COMPANY == "ARAMEX"
+    ar = mapping.tracking_note(_AWB)
+    assert ar == _NOTE_AR.format(n=_AWB), ar
+    en = mapping.tracking_note(_AWB, "", "en")
+    assert en == _NOTE_EN.format(n=_AWB), en
+    for note in (ar, en):
+        lines = note.split("\n")
+        assert len(lines) == 2 and note.count(_AWB) == 1, note
+        assert not note.startswith("\n") and not note.endswith("\n")
+    # one language only, never both
+    assert "Aramex" not in ar and "أرامكس" not in en
+    assert not re.search("[؀-ۿ]", en)
+    # the status payload carries it unchanged (UTF-8 JSON, newline kept)
+    body = mapping.status_payload("shipped", True, note=ar)
+    assert body == {"slug": "shipped", "send_status_sms": True, "note": ar}, body
+    assert json.loads(json.dumps(body, ensure_ascii=False))["note"] == ar
+    assert json.loads(json.dumps(body))["note"] == ar
+
+
+def test_tracking_note_language():
+    en = _NOTE_EN.format(n=_AWB)
+    ar = _NOTE_AR.format(n=_AWB)
+    for lang in ("en", "EN", "en-US", "EN-US", "en_GB", " en ", "english", "En"):
+        assert mapping.tracking_note(_AWB, "", lang) == en, lang
+    # anything else, unknown or missing: Arabic (the store's language)
+    for lang in ("", None, False, "ar", "AR", "ar-SA", "fr", "ur", "e", "n", "ne"):
+        assert mapping.tracking_note(_AWB, "", lang) == ar, lang
+    # end to end from an order detail
+    for order, want in (({"customer": {"lang": "EN"}}, en),
+                        ({"customer": {"language": "en-us"}}, en),
+                        ({"customer": {"lang": "ar"}}, ar),
+                        ({"customer": {}}, ar), (None, ar)):
+        lang = mapping.customer_lang(order)
+        assert mapping.tracking_note(_AWB, False, lang) == want, order
+
+
+def test_tracking_note_number_cleaning():
+    for empty in (None, "", "   ", 0, 0.0, "0", "null", "NULL", "none", "None", "false",
+                  False, True, [], {}):
+        assert mapping.tracking_note(empty) == "", empty
+        assert mapping.tracking_note(empty, "ARAMEX", "en") == "", empty
+    # not an AWB: no note at all (never a half-right number to the customer)
+    for bad in ("FAKE-AWB-0001", "AB 12", "T1", "1234567", "1" * 16, "9" * 200):
+        assert mapping.tracking_note(bad) == "", bad
+        assert mapping.tracking_note(bad, "", "en") == "", bad
+    # the note carries the CLEAN number
+    note = mapping.tracking_note("  1234 5678 901\t", "", "en")
+    assert note == _NOTE_EN.format(n=_AWB), note
+    assert mapping.tracking_note("١٢٣٤٥٦٧٨٩٠١", "", "en") == _NOTE_EN.format(n=_AWB)
+    assert "Aramex tracking number: 12345678\n" in mapping.tracking_note(12345678.0, "",
+                                                                         "en")
+
+
+def test_tracking_note_shipping_company():
+    # empty company = Aramex (Salla's courier); "ARAMEX" in any case / spacing
+    for company in ("", None, False, "ARAMEX", "aramex", " Aramex ", "ARAMEX\n"):
+        for lang in ("", "en"):
+            assert mapping.tracking_note(_AWB, company, lang) != "", (company, lang)
+    # another carrier set by hand on the order: no Aramex note at all
+    for company in ("SMSA", "smsa", "DHL", "SPL", "OTHER", "ARAMEX EXPRESS", "aramex2"):
+        for lang in ("", "en"):
+            assert mapping.tracking_note(_AWB, company, lang) == "", (company, lang)
+
+
+def test_status_payload_note_optional():
+    # no note / empty-like note: the body is exactly as before v17.0.6.1.0
+    for note in (None, "", "   ", False):
+        for slug in ("shipped", "completed", "in_progress"):
+            body = mapping.status_payload(slug, True, note=note)
+            assert body == {"slug": slug, "send_status_sms": True}, (note, body)
+    assert mapping.status_payload("shipped", False) == {"slug": "shipped",
+                                                         "send_status_sms": False}
+    assert json.dumps(mapping.status_payload("shipped", True)) == \
+        '{"slug": "shipped", "send_status_sms": true}'
+    # a note is stripped, never "None"
+    assert mapping.status_payload("shipped", True, note="  N1  ")["note"] == "N1"
+    assert "note" not in mapping.status_payload("shipped", True, note=None)
+    # end to end: shipped with the SMS flag carries the note
+    note = mapping.tracking_note(_AWB)
+    body = mapping.status_payload("shipped", mapping.status_sms("shipped", True), note=note)
+    assert body["send_status_sms"] is True and body["note"] == note
+
+
+def test_retry_without_note():
+    assert tuple(mapping.NOTE_REFUSED_STATUSES) == (400, 422)
+    note = mapping.tracking_note(_AWB)
+    # Salla refused the body (400 / 422): the plain status may go once more
+    for code in (400, 422, "422", " 400 ", 422.0):
+        assert mapping.retry_without_note(note, code) is True, code
+    # anything else would fail the same without the note, or Salla may have applied it
+    for code in (None, "", 401, 403, 404, 405, 409, 408, 425, 429, 500, 502, 503, 504,
+                 200, 201, 4220, 42, "abc", "4xx", [], {}):
+        assert mapping.retry_without_note(note, code) is False, code
+    # no note sent: never a "without note" resend
+    for empty in ("", None, "   ", False):
+        assert mapping.retry_without_note(empty, 422) is False, empty
+        assert mapping.retry_without_note(empty, 400) is False, empty
+
+
+def test_status_reached():
+    sr = mapping.status_reached
+    # shipped: shipped or later only (completed is BEFORE shipped)
+    for status in ("shipped", "delivering", "delivered", "closed", "Shipped", "CLOSED"):
+        assert sr("shipped", status) is True, status
+    for status in ("completed", "in_progress", "under_review", "processing", "",
+                   None, "canceled", "cancelled", "refunded", "restored", "garbage"):
+        assert sr("shipped", status) is False, status
+    # completed: completed or later
+    for status in ("completed", "shipped", "delivering", "delivered", "closed"):
+        assert sr("completed", status) is True, status
+    for status in ("in_progress", "under_review", "processing", "", None, "canceled"):
+        assert sr("completed", status) is False, status
+    # any other slug: plain equality (canonical: case, "-" and " ")
+    assert sr("in_progress", "in_progress") is True
+    assert sr("in_progress", "In-Progress") is True
+    assert sr("in_progress", "completed") is False
+    assert sr("", "") is False and sr(None, None) is False and sr("", "shipped") is False
+    # it reads the same status the push re-reads from Salla
+    for raw, want in (({"status": {"slug": "shipped"}}, True),
+                      ({"status": "delivered"}, True),
+                      ({"status": {"slug": "completed"}}, False),
+                      ({"status": {"customized": {"slug": "shipped"}}}, True), ({}, False)):
+        assert sr("shipped", mapping.order_status(raw)) is want, raw
+
+
+def test_tracking_note_wiring_static():
+    post = _sale_order_fn("_salla_post_status")
+    assert post.startswith("def _salla_post_status(self, slug, lang=''):"), post[:80]
+    # the note is built only for "shipped" and only when the Studio field exists
+    assert "if slug == mapping.SHIPPED_STATUS and TRACKING_NUMBER_FIELD in self._fields:" \
+        in post, post
+    assert "number = mapping.awb_number(self[TRACKING_NUMBER_FIELD])" in post
+    assert "note = mapping.tracking_note(number, company, lang)" in post
+    assert "if SHIPPING_COMPANY_FIELD in self._fields else ''" in post
+    assert "number, note = ('', '')" in post or "number, note = '', ''" in post
+    assert post.count("mapping.tracking_note(") == 1
+    # first POST with the note; the resend (only on retry_without_note) without it
+    first = _call_args(post, "backend._request")
+    assert "payload=mapping.status_payload(slug, sms, note=note)" in first, first
+    assert "idempotent=idempotent" in first
+    assert "idempotent = slug != mapping.COMPLETED_STATUS" in post
+    i_try = post.index("except Exception as e:")
+    handler = post[i_try:post.index("self.salla_pushed_status = slug")]
+    i_guard = handler.index("if not mapping.retry_without_note(note, http_status):")
+    assert "http_status = getattr(e, 'http_status', None)" in handler, handler
+    assert handler[i_guard:].split("\n")[1].strip() == "raise", handler
+    # re-read Salla BEFORE the plain re-POST: already there -> no second POST (no 2nd SMS)
+    i_fetch = handler.index("raw = backend._fetch_order(self.salla_order_id)")
+    i_reached = handler.index(
+        "if raw and mapping.status_reached(slug, mapping.order_status(raw)):")
+    i_second = handler.index("backend._request(")
+    assert i_guard < i_fetch < i_reached < i_second, handler
+    second = _call_args(handler, "backend._request")
+    assert "payload=mapping.status_payload(slug, sms)" in second, second
+    assert "idempotent=idempotent" in second
+    assert handler.count("backend._request(") == 1 and "note=" not in _call_text(
+        handler, "backend._request")
+    reached = handler[i_reached:i_second]
+    assert "note_outcome = 'already'" in reached and "else:" in reached, reached
+    # the warning never carries the tracking value
+    warn = _call_args(handler, "_logger.warning")
+    assert not [a for a in warn if "number" in a or "note" == a.strip()], warn
+    # the SMS flag still goes through status_sms (in_progress never texts)
+    assert "sms = mapping.status_sms(slug, backend.send_status_sms)" in post
+    # recorded only after a POST went through
+    assert post.index("self.salla_pushed_status = slug") > i_try
+    # _salla_push_now: the language comes from the order it already re-read (no extra
+    # GET) and goes to EVERY status POST
+    now = _sale_order_fn("_salla_push_now")
+    assert now.count("backend._fetch_order(") == 1, now
+    assert "lang = mapping.customer_lang(raw)" in now
+    assert now.index("raw = backend._fetch_order(self.salla_order_id)") < \
+        now.index("lang = mapping.customer_lang(raw)") < now.index("self._salla_post_status(")
+    calls = re.findall(r"self\._salla_post_status\(([^)]*)\)", now)
+    assert calls == ["slug, lang=lang", "steps[-1], lang=lang"], calls
+
+
+class _FakeApiError(Exception):
+    def __init__(self, http_status):
+        super().__init__("HTTP %s" % http_status)
+        self.http_status = http_status
+
+
+class _FakeBackend:
+    def __init__(self, send_status_sms, answers, salla_status=None):
+        self.send_status_sms = send_status_sms
+        self.answers = list(answers)       # None = OK, int = raise that HTTP status,
+        #                                    "network" = raise without a status
+        self.salla_status = salla_status   # what _fetch_order sees: None = no order,
+        #                                    "raise" = the re-read fails (network)
+        self.calls = []
+        self.fetches = []
+
+    def _request(self, method, path, payload=None, idempotent=True):
+        self.calls.append((method, path, payload, idempotent))
+        answer = self.answers.pop(0) if self.answers else None
+        if answer == "network":
+            raise _FakeApiError(None)
+        if answer is not None:
+            raise _FakeApiError(answer)
+        return {"status": 201}
+
+    def _fetch_order(self, order_id):
+        # never consumes the POST answers
+        self.fetches.append(order_id)
+        if self.salla_status == "raise":
+            raise _FakeApiError(None)
+        if self.salla_status is None:
+            return None
+        return {"id": order_id, "status": {"slug": self.salla_status}}
+
+
+class _FakeOrder:
+    def __init__(self, backend, fields):
+        self.salla_backend_id = backend
+        self.salla_order_id = "900000801"
+        self.name = "S99901"
+        self.salla_pushed_status = False
+        self._fields = dict(fields)
+        self.notes = []
+
+    def ensure_one(self):
+        return self
+
+    def __getitem__(self, key):
+        return self._fields[key]
+
+    def message_post(self, body, subtype_xmlid=None):
+        self.notes.append(body)
+
+
+def _post_status_fn():
+    """sale.order._salla_post_status compiled outside Odoo, with fakes for the record,
+    the backend and the translation / logger globals (no local Odoo)."""
+    class _Log:
+        def __init__(self):
+            self.lines = []
+
+        def warning(self, msg, *args):
+            self.lines.append(("WARNING", msg % args))
+
+        def info(self, msg, *args):
+            self.lines.append(("INFO", msg % args))
+    log = _Log()
+    ns = {"mapping": mapping, "_": lambda s: s, "_logger": log,
+          "TRACKING_NUMBER_FIELD": _module_const("sale_order.py", "TRACKING_NUMBER_FIELD"),
+          "SHIPPING_COMPANY_FIELD": _module_const("sale_order.py", "SHIPPING_COMPANY_FIELD")}
+    src = _sale_order_fn("_salla_post_status")
+    exec(compile(src, "<_salla_post_status>", "exec"), ns)
+    return ns["_salla_post_status"], log
+
+
+_STUDIO = {"x_studio_tracking_number": " 1234 5678 901 ", "x_studio_shipping_company": False}
+_SENT = "Aramex tracking number %s sent to Salla as the status note." % _AWB
+_REFUSED = ("Salla refused the tracking note, so \"shipped\" was sent without it: the "
+            "customer's message has no Aramex tracking number.")
+_ALREADY = ("Salla refused the status with the tracking note, but the order was already "
+            "\"shipped\" in Salla: not sent again.")
+_SHIPPED_LINE = "Salla: order set to \"shipped\" in Salla (every delivery validated)."
+
+
+def _warnings(log):
+    return [l[1] for l in log.lines if l[0] == "WARNING"]
+
+
+def test_post_status_shipped_carries_note():
+    fn, log = _post_status_fn()
+    for lang, text_ in (("", _NOTE_AR), ("ar", _NOTE_AR), ("en", _NOTE_EN),
+                        ("EN-US", _NOTE_EN)):
+        be = _FakeBackend(True, [None])
+        order = _FakeOrder(be, _STUDIO)
+        fn(order, "shipped", lang=lang)
+        assert len(be.calls) == 1 and not be.fetches, (be.calls, be.fetches)
+        method, path, payload, idem = be.calls[0]
+        assert (method, path, idem) == ("POST", "/orders/900000801/status", True)
+        assert payload == {"slug": "shipped", "send_status_sms": True,
+                           "note": text_.format(n=_AWB)}, (lang, payload)
+        assert order.salla_pushed_status == "shipped"
+        assert order.notes == [_SHIPPED_LINE + " " + _SENT], order.notes
+    assert not _warnings(log)
+    # default lang (positional call without it): Arabic
+    be = _FakeBackend(True, [None])
+    fn(_FakeOrder(be, _STUDIO), "shipped")
+    assert be.calls[0][2]["note"] == _NOTE_AR.format(n=_AWB)
+    # SMS flag off: the note still goes (Salla shows it wherever it shows notes)
+    be = _FakeBackend(False, [None])
+    fn(_FakeOrder(be, _STUDIO), "shipped", lang="en")
+    assert be.calls[0][2]["send_status_sms"] is False and "note" in be.calls[0][2]
+
+
+def test_post_status_completed_never_carries_note():
+    fn, _log = _post_status_fn()
+    for sms in (True, False):
+        for lang in ("", "en", "ar"):
+            be = _FakeBackend(sms, [None])
+            order = _FakeOrder(be, _STUDIO)
+            fn(order, "completed", lang=lang)
+            assert len(be.calls) == 1 and not be.fetches, be.calls
+            method, path, payload, idem = be.calls[0]
+            # the SMS follows the backend flag (2026-12-07); never a note
+            assert payload == {"slug": "completed", "send_status_sms": sms}, payload
+            assert idem is False                  # a waybill is never re-POSTed blindly
+            assert order.salla_pushed_status == "completed"
+            assert order.notes == [
+                "Salla: order set to \"completed\" in Salla (%s), so Salla issues the "
+                "Aramex waybill." % ("SMS to the customer" if sms
+                                     else "no SMS to the customer")], order.notes
+    # completed refused (422) never takes the "without note" path: raised as before
+    be = _FakeBackend(True, [422], salla_status="completed")
+    order = _FakeOrder(be, _STUDIO)
+    try:
+        fn(order, "completed", lang="en")
+        raise AssertionError("422 on completed swallowed")
+    except _FakeApiError:
+        pass
+    assert len(be.calls) == 1 and not be.fetches and order.salla_pushed_status is False
+
+
+def test_post_status_no_note_cases():
+    fn, _log = _post_status_fn()
+    cases = (({}, False),                                                # no Studio fields
+             ({"x_studio_tracking_number": False}, False),               # field empty
+             ({"x_studio_tracking_number": "0"}, False),                 # not a number
+             ({"x_studio_tracking_number": "FAKE-AWB-0001"}, False),     # not an AWB
+             ({"x_studio_tracking_number": "1234567"}, False),           # 7 digits
+             ({"x_studio_tracking_number": _AWB,                         # other carrier
+               "x_studio_shipping_company": "SMSA"}, False),
+             ({"x_studio_tracking_number": _AWB,
+               "x_studio_shipping_company": "aramex"}, True),
+             ({"x_studio_tracking_number": _AWB}, True))                 # no company field
+    for fields, want_note in cases:
+        be = _FakeBackend(True, [None])
+        order = _FakeOrder(be, fields)
+        fn(order, "shipped", lang="en")
+        payload = be.calls[0][2]
+        assert ("note" in payload) == want_note, (fields, payload)
+        assert len(be.calls) == 1 and order.salla_pushed_status == "shipped"
+        assert (order.notes[0] == _SHIPPED_LINE) != want_note, order.notes
+    # other statuses never carry a note either
+    for slug in ("in_progress", "delivered"):
+        be = _FakeBackend(True, [None])
+        fn(_FakeOrder(be, _STUDIO), slug, lang="en")
+        assert "note" not in be.calls[0][2], slug
+
+
+def test_post_status_note_refused_falls_back():
+    fn, log = _post_status_fn()
+    # 400/422 with the note, Salla still before shipped (or the order not readable):
+    # re-read, then ONE plain re-POST, recorded, chatter says so
+    for code in (400, 422):
+        for salla_status in ("completed", "in_progress", None, "canceled"):
+            be = _FakeBackend(True, [code, None], salla_status=salla_status)
+            order = _FakeOrder(be, _STUDIO)
+            fn(order, "shipped", lang="en")
+            assert be.fetches == ["900000801"], be.fetches
+            assert len(be.calls) == 2, be.calls
+            assert "note" in be.calls[0][2] and be.calls[1][2] == {"slug": "shipped",
+                                                                    "send_status_sms": True}
+            assert be.calls[1][3] is True                     # same idempotent flag
+            assert order.salla_pushed_status == "shipped"
+            assert order.notes == [_SHIPPED_LINE + " " + _REFUSED], order.notes
+            warn = _warnings(log)[-1]
+            assert "sent without the note" in warn and ("HTTP %s" % code) in warn, warn
+            assert _AWB not in warn and "1234" not in warn, warn  # no tracking value
+    # 422 but Salla already shipped (or later): NO second POST (no second SMS)
+    for salla_status in ("shipped", "delivering", "delivered", "closed"):
+        be = _FakeBackend(True, [422, None], salla_status=salla_status)
+        order = _FakeOrder(be, _STUDIO)
+        fn(order, "shipped")
+        assert len(be.calls) == 1 and be.fetches == ["900000801"], (be.calls, salla_status)
+        assert order.salla_pushed_status == "shipped"
+        assert order.notes == [_SHIPPED_LINE + " " + _ALREADY], order.notes
+        warn = _warnings(log)[-1]
+        assert "already there in Salla" in warn and _AWB not in warn, warn
+    # the plain re-POST fails too: raised, nothing recorded, no chatter
+    for second in (422, 500, "network"):
+        be = _FakeBackend(True, [422, second], salla_status="completed")
+        order = _FakeOrder(be, _STUDIO)
+        try:
+            fn(order, "shipped")
+            raise AssertionError("second failure not raised: %s" % second)
+        except _FakeApiError:
+            pass
+        assert len(be.calls) == 2 and order.salla_pushed_status is False and \
+            not order.notes, second
+    # the re-read fails: raised, no second POST, nothing recorded
+    be = _FakeBackend(True, [422, None], salla_status="raise")
+    order = _FakeOrder(be, _STUDIO)
+    try:
+        fn(order, "shipped")
+        raise AssertionError("re-read failure swallowed")
+    except _FakeApiError:
+        pass
+    assert len(be.calls) == 1 and order.salla_pushed_status is False and not order.notes
+    # other errors with a note: no re-read, no resend (normal retry / give-up applies)
+    for code in (500, 429, 408, 401, 403, 404, 409, "network"):
+        be = _FakeBackend(True, [code], salla_status="completed")
+        order = _FakeOrder(be, _STUDIO)
+        try:
+            fn(order, "shipped")
+            raise AssertionError("error swallowed: %s" % code)
+        except _FakeApiError:
+            pass
+        assert len(be.calls) == 1 and not be.fetches, code
+        assert order.salla_pushed_status is False and not order.notes, code
+    # no note sent: a 422 is raised as before (never a pointless resend)
+    be = _FakeBackend(True, [422], salla_status="completed")
+    order = _FakeOrder(be, {})
+    try:
+        fn(order, "shipped")
+        raise AssertionError("422 without note swallowed")
+    except _FakeApiError:
+        pass
+    assert len(be.calls) == 1 and not be.fetches and order.salla_pushed_status is False
 
 
 def test_status_sms_in_progress_before_upload_is_silent():
@@ -8958,7 +9433,7 @@ if __name__ == "__main__":
                test_push_steps_never_sends_completed_twice_after_partial_failure,
                test_manual_push_target_pending_wins,
                test_manual_push_target_branches,
-               test_status_sms_completed_never_ships_follow_flag,
+               test_status_sms_completed_and_shipped_follow_flag,
                test_waybill_hold_alert_when_completed_still_to_come,
                test_waybill_hold_alert_idempotent,
                test_waybill_hold_alert_not_after_shipping,
@@ -8992,6 +9467,21 @@ if __name__ == "__main__":
                test_waybill_possible,
                test_tracking_action_table,
                test_tracking_action_sequence,
+               # v17.0.6.1.0: tracking number in the shipped SMS
+               test_awb_number,
+               test_customer_lang,
+               test_tracking_note_exact_text,
+               test_tracking_note_language,
+               test_tracking_note_number_cleaning,
+               test_tracking_note_shipping_company,
+               test_status_payload_note_optional,
+               test_retry_without_note,
+               test_status_reached,
+               test_tracking_note_wiring_static,
+               test_post_status_shipped_carries_note,
+               test_post_status_completed_never_carries_note,
+               test_post_status_no_note_cases,
+               test_post_status_note_refused_falls_back,
                test_cancel_action_not_shipped_cancels, test_cancel_action_shipped_alerts_only,
                test_cancel_action_posted_invoice_alerts, test_cancel_action_idempotent,
                # F5: invoices, payments, credit notes

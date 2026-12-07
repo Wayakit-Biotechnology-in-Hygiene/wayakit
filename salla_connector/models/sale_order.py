@@ -2074,23 +2074,64 @@ class SaleOrder(models.Model):
         return mapping.manual_push_target(self.salla_push_pending, self._salla_ship_decision(),
                                           self._salla_completed_decision(), uploaded)
 
-    def _salla_post_status(self, slug):
+    def _salla_post_status(self, slug, lang=""):
         """POST one status to Salla and record it at once (salla_pushed_status + note), so
-        a later failure of the next step never makes Odoo send this one again."""
+        a later failure of the next step never makes Odoo send this one again. `lang` =
+        the Salla customer's language from the order _salla_push_now just re-read (the
+        language of the tracking note; no extra GET here)."""
         self.ensure_one()
         backend = self.salla_backend_id
+        # v17.0.6.1.0: "shipped" carries the Aramex tracking number as its note (shown
+        # in the customer's status SMS). Never on "completed".
+        number, note = "", ""
+        if slug == mapping.SHIPPED_STATUS and TRACKING_NUMBER_FIELD in self._fields:
+            number = mapping.awb_number(self[TRACKING_NUMBER_FIELD])
+            company = self[SHIPPING_COMPANY_FIELD] \
+                if SHIPPING_COMPANY_FIELD in self._fields else ""
+            note = mapping.tracking_note(number, company, lang)
         # "completed" issues a waybill: never re-POSTed blindly after a timeout / 5xx
         # (Salla may have taken it); the next attempt re-reads Salla first and skips.
-        backend._request("POST", "/orders/%s/status" % self.salla_order_id,
-                         payload=mapping.status_payload(
-                             slug, mapping.status_sms(slug, backend.send_status_sms)),
-                         idempotent=slug != mapping.COMPLETED_STATUS)
+        sms = mapping.status_sms(slug, backend.send_status_sms)
+        path = "/orders/%s/status" % self.salla_order_id
+        idempotent = slug != mapping.COMPLETED_STATUS
+        note_outcome = "sent" if note else ""
+        try:
+            backend._request("POST", path, payload=mapping.status_payload(slug, sms, note=note),
+                             idempotent=idempotent)
+        except Exception as e:
+            http_status = getattr(e, "http_status", None)
+            if not mapping.retry_without_note(note, http_status):
+                raise
+            # 400/422: the body was refused. Re-read first: if Salla is somehow there
+            # already, a second POST would only send the customer a second SMS.
+            raw = backend._fetch_order(self.salla_order_id)
+            if raw and mapping.status_reached(slug, mapping.order_status(raw)):
+                note_outcome = "already"
+            else:
+                backend._request("POST", path, payload=mapping.status_payload(slug, sms),
+                                 idempotent=idempotent)
+                note_outcome = "refused"
+            _logger.warning("Salla order %s (%s): status %s with a tracking note refused "
+                            "(HTTP %s): %s", self.salla_order_id, self.name, slug,
+                            http_status, "already there in Salla" if
+                            note_outcome == "already" else "sent without the note")
         self.salla_pushed_status = slug
         if slug == mapping.COMPLETED_STATUS:
-            body = _("Salla: order set to \"%s\" in Salla (no SMS to the customer), so "
-                     "Salla issues the Aramex waybill.") % slug
+            body = _("Salla: order set to \"%s\" in Salla (%s), so Salla issues the "
+                     "Aramex waybill.") % (slug, _("SMS to the customer") if sms
+                                           else _("no SMS to the customer"))
         else:
             body = _("Salla: order set to \"%s\" in Salla (every delivery validated).") % slug
+            if note_outcome == "sent":
+                body += " " + _("Aramex tracking number %s sent to Salla as the status "
+                                "note.") % number
+            elif note_outcome == "refused":
+                body += " " + _("Salla refused the tracking note, so \"%s\" was sent "
+                                "without it: the customer's message has no Aramex tracking "
+                                "number.") % slug
+            elif note_outcome == "already":
+                body += " " + _("Salla refused the status with the tracking note, but the "
+                                "order was already \"%s\" in Salla: not sent again.") % slug
         self.message_post(body=body, subtype_xmlid="mail.mt_note")
         _logger.info("Salla order %s (%s): status %s pushed", self.salla_order_id,
                      self.name, slug)
@@ -2145,11 +2186,12 @@ class SaleOrder(models.Model):
                 steps = mapping.push_steps(target, self.salla_status,
                                            self.salla_pushed_status,
                                            **self._salla_completed_scope())
+                lang = mapping.customer_lang(raw)
                 for slug in steps[:-1]:
-                    self._salla_post_status(slug)
+                    self._salla_post_status(slug, lang=lang)
             # Own savepoint: a failure here keeps the step(s) Salla already accepted.
             with self.env.cr.savepoint():
-                self._salla_post_status(steps[-1])
+                self._salla_post_status(steps[-1], lang=lang)
                 self.write(clear)
         except Exception as e:
             return self._salla_push_failed(e, target=target, manual=manual)

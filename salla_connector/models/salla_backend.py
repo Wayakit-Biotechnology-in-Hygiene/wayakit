@@ -202,10 +202,10 @@ class SallaBackend(models.Model):
         domain=[("share", "=", False)])
     send_status_sms = fields.Boolean(
         string="Send Status SMS", default=True,
-        help="Sent with the \"shipped\" status Odoo pushes (send_status_sms): Salla "
-             "notifies the customer. On by default: customer messages come from Salla, "
-             "not Odoo. Off = silent. Every other status Odoo sets (in progress, "
-             "completed) never texts the customer.")
+        help="Sent with the \"completed\" and \"shipped\" statuses Odoo pushes "
+             "(send_status_sms): Salla notifies the customer. On by default: customer "
+             "messages come from Salla, not Odoo. Off = silent. \"In progress\" never "
+             "texts the customer.")
     # v17.0.6.0.0: "completed" makes Salla's Aramex integration issue the waybill.
     completed_delay_minutes = fields.Integer(
         string="Completed Delay (min)", default=mapping.COMPLETED_DELAY_DEFAULT,
@@ -214,7 +214,8 @@ class SallaBackend(models.Model):
              "waybill), but not earlier than this many minutes after the order date, so "
              "an address the customer corrects right after ordering is in Odoo and Salla "
              "before the waybill exists. It also waits while the delivery address has no "
-             "street or short code. 0 = right after the upload. Never sends an SMS. "
+             "street or short code. 0 = right after the upload. Texts the customer when "
+             "Send Status SMS is on. "
              "Validating the delivery sets \"completed\" at once (then \"shipped\").")
     completed_from = fields.Datetime(
         string="Completed From", default=fields.Datetime.now, copy=False,
