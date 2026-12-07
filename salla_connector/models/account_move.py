@@ -2,6 +2,8 @@ import logging
 import threading
 from datetime import timedelta
 
+from dateutil.relativedelta import relativedelta
+
 from odoo import api, fields, models, SUPERUSER_ID, _
 from odoo.exceptions import AccessError, UserError
 
@@ -12,7 +14,8 @@ _logger = logging.getLogger(__name__)
 UPLOAD_BATCH = 30             # moves per upload cron run; it re-triggers itself when full
 INVOICE_BATCH = 30            # orders invoiced / invoices paid per run, same
 # A move waiting for ZATCA (or for its invoice, for a credit note) is re-checked this
-# often: no API call, but it must not crowd out due uploads in the batch.
+# often: no API call, but it must not crowd out due uploads in the batch. Fallback only:
+# ZATCA's acceptance wakes the upload at once (account_edi_document.py).
 UPLOAD_WAIT_RECHECK = timedelta(minutes=10)
 # Payments are only registered by the cron for invoices posted this recently: an old
 # open invoice of a Salla order is Accounting's, not something to pay automatically.
@@ -87,8 +90,19 @@ class AccountMove(models.Model):
                 # Read-only lookup first: every invoice of the database passes here, a
                 # savepoint is only worth it for the Salla ones.
                 order = move._salla_order()
-                if not order or not order.salla_backend_id:
-                    continue
+            except Exception:
+                _logger.warning("Salla: move %s not queued for upload; use Upload Invoice to "
+                                "Salla", move.id, exc_info=True)
+                continue
+            if not order or not order.salla_backend_id:
+                continue
+            # The posting's own pending writes are flushed OUTSIDE the try: inside,
+            # savepoint() would flush them and the except would swallow their errors
+            # (aborted transaction, silent rollback at commit) instead of raising them
+            # as the posting's commit would. Only once a Salla move is found: non-Salla
+            # postings stay free (the flush would also run the precommit hooks early).
+            self.env.cr.flush()
+            try:
                 with self.env.cr.savepoint():
                     vals = {"salla_sale_order_id": order.id}
                     if order.salla_backend_id.upload_invoices and not move.salla_invoice_id:
@@ -269,7 +283,9 @@ class AccountMove(models.Model):
                     # Normally created at posting; visible to the controller (Salla's
                     # fetch runs on another cursor) only after this commit.
                     move._portal_ensure_token()
-                    move.salla_upload_next_try = now
+                    # +1 s: strictly after the run's start, so the run's end still
+                    # schedules it (_salla_schedule_next_upload looks after `now`).
+                    move.salla_upload_next_try = now + timedelta(seconds=1)
                     return "wait", "token"
                 raise UserError(_("no public https base URL: set the backend's Webhook "
                                   "URL to the public https domain"))
@@ -339,6 +355,9 @@ class AccountMove(models.Model):
             # a failure (e.g. the status webhook our in_progress POST caused updated the
             # order meanwhile) must not cost the recorded upload: the push cron's sweep
             # marks it (salla_uploaded_at).
+            # Our upload's writes are flushed outside the try: a flush error there must
+            # fail this record (rolled back and retried by the cron), not be swallowed.
+            self.env.cr.flush()
             try:
                 with self.env.cr.savepoint():
                     order._salla_mark_completed()
@@ -434,9 +453,64 @@ class AccountMove(models.Model):
             commit=None if testing else self.env.cr.commit)[0])
         if full:
             self.env.ref("salla_connector.ir_cron_salla_invoices").sudo()._trigger()
+        else:
+            self._salla_schedule_next_upload(now, due.ids, testing)
         if counters:
             _logger.info("Salla invoices cron: %s", counters)
         return counters
+
+    @api.model
+    def _salla_schedule_next_upload(self, now, done_ids=(), testing=False):
+        """Fallback wake-up: trigger the upload cron at the earliest next try of a pending
+        upload (ZATCA recheck, retry after a failure) when that comes before the cron's
+        own next run. The ZATCA hook (account_edi_document.py) is the fast path; this
+        one covers acceptances it missed and the retries.
+
+        `now` is the run's start and `done_ids` the moves this run took. A move it rolled
+        back still has a next try at or before `now`: left to the next scheduled run,
+        never re-triggered in a loop.
+
+        The `id not in done_ids` branch is defensive. The trigger cleanup at the end of
+        a run (ir_cron._process_job, `call_at < now()`) runs on the cron's own cursor,
+        whose REPEATABLE READ snapshot predates the run: a trigger committed during the
+        run (the ZATCA hook's, or this one) is invisible to it and survives, and a
+        hook committed before the snapshot had its move found by this run's `due`
+        search. The branch only matters if that ever changes: a pending move this run
+        did not take, already past its next try, still wakes the cron."""
+        try:
+            cron = self.env.ref("salla_connector.ir_cron_salla_invoices",
+                                raise_if_not_found=False)
+            if not cron:
+                return
+            cron = cron.sudo()
+            earliest = self.search([
+                ("salla_upload_state", "=", "pending"), ("salla_upload_next_try", "!=", False),
+                "|", ("salla_upload_next_try", ">", now), ("id", "not in", list(done_ids)),
+                ("salla_sale_order_id.salla_backend_id.active", "=", True),
+                ("salla_sale_order_id.salla_backend_id.upload_invoices", "=", True)],
+                order="salla_upload_next_try, id", limit=1).salla_upload_next_try
+            if not earliest:
+                return
+            unit, count = cron.interval_type, cron.interval_number
+            interval = relativedelta(months=count) if unit == "months" else \
+                timedelta(**{unit: count}) if unit in ("minutes", "hours", "days", "weeks") \
+                else None
+            # Read inside the run: a due run still sees its past nextcall (Odoo moves it
+            # only after the run), hence cron_next_run.
+            current = fields.Datetime.now()
+            nextcall = mapping.cron_next_run(cron.nextcall, interval, current)
+            # Never before the run's start + 1 s (defensive, see above): the cleanup
+            # deletes triggers older than the start to the microsecond, and call_at is
+            # stored to the second.
+            wake_at = mapping.upload_wake_at(earliest, nextcall,
+                                             max(current, now + timedelta(seconds=1)))
+            if wake_at:
+                cron._trigger(at=wake_at)
+        except Exception:
+            if testing:
+                raise
+            _logger.warning("Salla: next upload not scheduled; the cron's regular run "
+                            "takes it", exc_info=True)
 
     def action_salla_upload_invoice(self):
         """Queue (again) the upload of this invoice / credit note and wake the cron. The

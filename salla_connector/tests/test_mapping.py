@@ -9323,6 +9323,319 @@ def test_address_round3_wiring_static():
     assert apply_fn.index("return 'cancelled'") < apply_fn.index("= mapping.address_update_plan(")
 
 
+# --- upload_wake_at(earliest_next_try, cron_nextcall, now) (17.0.6.2.0) ------
+# When the "Salla: Invoices and Upload" cron should wake again after a run.
+# Real case S02922: ZATCA OK 14:40:32, upload 15:12:37 (the "wait" recheck was due
+# at +10 min but nothing woke the cron before its 30-min nextcall).
+
+_WAKE_NOW = datetime(2026, 12, 7, 14, 40, 40)            # naive UTC
+_WAKE_NEXTCALL = datetime(2026, 12, 7, 15, 10, 0)        # the cron's regular 30-min slot
+
+
+def test_upload_wake_at_nothing_pending():
+    for empty in (None, False):
+        for nextcall in (_WAKE_NEXTCALL, _WAKE_NOW, _WAKE_NOW - timedelta(hours=1), None, False):
+            assert mapping.upload_wake_at(empty, nextcall, _WAKE_NOW) is None, (empty, nextcall)
+
+
+def test_upload_wake_at_before_nextcall():
+    # the S02922 shape: "wait" recheck in 10 min, cron next in ~30 -> wake at the recheck
+    recheck = _WAKE_NOW + timedelta(minutes=10)
+    got = mapping.upload_wake_at(recheck, _WAKE_NEXTCALL, _WAKE_NOW)
+    assert got == recheck, got
+    assert isinstance(got, datetime) and got.tzinfo is None
+    # one microsecond before nextcall still wakes (strictly earlier)
+    edge = _WAKE_NEXTCALL - timedelta(microseconds=1)
+    assert mapping.upload_wake_at(edge, _WAKE_NEXTCALL, _WAKE_NOW) == edge
+    # one second before nextcall
+    edge = _WAKE_NEXTCALL - timedelta(seconds=1)
+    assert mapping.upload_wake_at(edge, _WAKE_NEXTCALL, _WAKE_NOW) == edge
+
+
+def test_upload_wake_at_equal_or_after_nextcall():
+    # the regular run already covers it: no extra trigger
+    assert mapping.upload_wake_at(_WAKE_NEXTCALL, _WAKE_NEXTCALL, _WAKE_NOW) is None
+    for later in (timedelta(microseconds=1), timedelta(seconds=1), timedelta(minutes=90),
+                  timedelta(days=2)):
+        assert mapping.upload_wake_at(_WAKE_NEXTCALL + later, _WAKE_NEXTCALL,
+                                      _WAKE_NOW) is None, later
+
+
+def test_upload_wake_at_past_clamps_to_now():
+    # an overdue next try (e.g. set to "now" by the ZATCA hook a moment ago) -> now, never the past
+    for ago in (timedelta(microseconds=1), timedelta(seconds=8), timedelta(minutes=45),
+                timedelta(days=3)):
+        got = mapping.upload_wake_at(_WAKE_NOW - ago, _WAKE_NEXTCALL, _WAKE_NOW)
+        assert got == _WAKE_NOW, (ago, got)
+    assert mapping.upload_wake_at(_WAKE_NOW, _WAKE_NEXTCALL, _WAKE_NOW) == _WAKE_NOW
+    # overdue cron too (nextcall already past): earliest < nextcall -> still now
+    late_nextcall = _WAKE_NOW - timedelta(minutes=1)
+    assert mapping.upload_wake_at(_WAKE_NOW - timedelta(minutes=5), late_nextcall,
+                                  _WAKE_NOW) == _WAKE_NOW
+    # ... but earliest >= that past nextcall -> None (the overdue cron runs anyway)
+    assert mapping.upload_wake_at(late_nextcall, late_nextcall, _WAKE_NOW) is None
+
+
+def test_upload_wake_at_missing_nextcall():
+    # agreed with the developer: no nextcall known -> wake at max(earliest, now)
+    for missing in (None, False):
+        future = _WAKE_NOW + timedelta(minutes=10)
+        assert mapping.upload_wake_at(future, missing, _WAKE_NOW) == future, missing
+        past = _WAKE_NOW - timedelta(minutes=10)
+        assert mapping.upload_wake_at(past, missing, _WAKE_NOW) == _WAKE_NOW, missing
+        assert mapping.upload_wake_at(_WAKE_NOW, missing, _WAKE_NOW) == _WAKE_NOW, missing
+
+
+def test_upload_wake_at_grid():
+    # exhaustive small grid against the spec: result is None or max(earliest, now),
+    # never earlier than now, and None exactly when nothing is pending or earliest >= nextcall
+    marks = [_WAKE_NOW + timedelta(minutes=m) for m in (-60, -10, -1, 0, 1, 10, 29, 30, 31, 120)]
+    for earliest in marks + [None, False]:
+        for nextcall in marks + [None, False]:
+            got = mapping.upload_wake_at(earliest, nextcall, _WAKE_NOW)
+            if not earliest or (nextcall and earliest >= nextcall):
+                assert got is None, (earliest, nextcall, got)
+            else:
+                assert got == max(earliest, _WAKE_NOW), (earliest, nextcall, got)
+                assert got >= _WAKE_NOW
+                assert got.tzinfo is None
+
+
+
+# --- cron_next_run(nextcall, interval, now) (17.0.6.2.0) ----------------------
+# Odoo 17 ir_cron._process_job: `while missed_call <= now: missed_call += interval`,
+# nextcall written only AFTER the run; a trigger-woken run (nextcall in the future)
+# keeps nextcall as is.
+
+def _odoo_roll_forward(nextcall, interval, now):
+    """Odoo 17's own loop (odoo/addons/base/models/ir_cron.py, _process_job)."""
+    nxt = nextcall
+    while nxt <= now:
+        nxt += interval
+    return nxt
+
+
+def test_cron_next_run_missing_or_bad_interval():
+    for missing in (None, False):
+        assert mapping.cron_next_run(missing, timedelta(minutes=30), _WAKE_NOW) is None
+    for bad in (None, False, 0, timedelta(0), timedelta(minutes=-30)):
+        assert mapping.cron_next_run(_WAKE_NOW - timedelta(minutes=1), bad, _WAKE_NOW) is None, bad
+
+
+def test_cron_next_run_triggered_run_keeps_future_nextcall():
+    # a run woken by a trigger: Odoo leaves nextcall untouched
+    for ahead in (timedelta(microseconds=1), timedelta(seconds=1), timedelta(minutes=29),
+                  timedelta(days=3)):
+        nc = _WAKE_NOW + ahead
+        assert mapping.cron_next_run(nc, timedelta(minutes=30), _WAKE_NOW) == nc, ahead
+
+
+def test_cron_next_run_due_run_rolls_forward():
+    half = timedelta(minutes=30)
+    slot = datetime(2026, 12, 7, 14, 40, 0)
+    # exactly at nextcall: Odoo's loop is "<=", so it moves one interval
+    assert mapping.cron_next_run(slot, half, slot) == slot + half
+    assert mapping.cron_next_run(slot, half, slot + timedelta(seconds=40)) == slot + half
+    assert mapping.cron_next_run(slot, half, slot + half - timedelta(microseconds=1)) == \
+        slot + half
+    # the run ends exactly on the next slot -> the one after
+    assert mapping.cron_next_run(slot, half, slot + half) == slot + 2 * half
+    # several missed slots (server down): next whole slot after now, same phase
+    assert mapping.cron_next_run(slot, half, slot + timedelta(hours=2, minutes=7)) == \
+        slot + timedelta(hours=2, minutes=30)
+    # grid against Odoo's own loop, for each interval type the cron form offers
+    for interval in (timedelta(minutes=1), timedelta(minutes=30), timedelta(hours=1),
+                     timedelta(days=1), timedelta(weeks=1)):
+        for late in (timedelta(0), timedelta(seconds=1), timedelta(minutes=29, seconds=59),
+                     timedelta(minutes=30), timedelta(minutes=61), timedelta(days=9)):
+            now = slot + late
+            got = mapping.cron_next_run(slot, interval, now)
+            assert got == _odoo_roll_forward(slot, interval, now), (interval, late, got)
+            assert got > now
+
+
+def test_cron_next_run_relativedelta():
+    try:
+        from dateutil.relativedelta import relativedelta
+    except ImportError:          # dateutil is an Odoo dependency; optional here
+        print("  (dateutil missing: relativedelta case skipped)")
+        return
+    slot = datetime(2026, 1, 31, 9, 0, 0)
+    month = relativedelta(months=1)
+    for now in (slot, slot + timedelta(days=1), datetime(2026, 4, 2), datetime(2026, 12, 31)):
+        got = mapping.cron_next_run(slot, month, now)
+        assert got == _odoo_roll_forward(slot, month, now), (now, got)
+        assert got > now
+    assert mapping.cron_next_run(slot + timedelta(days=1), month, slot) == slot + timedelta(days=1)
+    # an interval that does not move time forward never loops forever
+    assert mapping.cron_next_run(slot, relativedelta(), slot + timedelta(days=1)) is None
+    assert mapping.cron_next_run(slot, relativedelta(months=-1), slot + timedelta(days=1)) is None
+
+
+def test_upload_wake_at_with_cron_next_run():
+    # the S02922 run, as the cron sees it: a due run at 14:40 (nextcall still 14:40 inside
+    # the run), "wait" recheck at 14:50:40 -> wake at the recheck, not at 15:10
+    half = timedelta(minutes=30)
+    slot = datetime(2026, 12, 7, 14, 40, 0)
+    recheck = _WAKE_NOW + timedelta(minutes=10)
+    raw_nextcall = slot                                   # past: raw value would say "None"
+    assert mapping.upload_wake_at(recheck, raw_nextcall, _WAKE_NOW) is None
+    nc = mapping.cron_next_run(raw_nextcall, half, _WAKE_NOW)
+    assert nc == datetime(2026, 12, 7, 15, 10, 0)
+    assert mapping.upload_wake_at(recheck, nc, _WAKE_NOW) == recheck
+    # a retry 30 min after a failure lands after the regular slot -> no extra wake
+    assert mapping.upload_wake_at(_WAKE_NOW + half, nc, _WAKE_NOW) is None
+
+
+
+def test_upload_wake_at_after_run_start():
+    # how the cron calls it: now = max(current, run_start + 1 s). Odoo stores trigger
+    # call_at to the second and, after the run, deletes this cron's triggers older than
+    # the run's transaction start (to the microsecond): a wake-up at run_start itself
+    # would be deleted. Whole seconds, like fields.Datetime.now().
+    run_start = datetime(2026, 12, 7, 14, 40, 32)
+    nc = datetime(2026, 12, 7, 15, 10, 0)
+    for current in (run_start, run_start + timedelta(seconds=1),
+                    run_start + timedelta(seconds=7)):
+        floor_now = max(current, run_start + timedelta(seconds=1))
+        # a move whose next try is already past (woken by the ZATCA hook during the run)
+        for past in (run_start - timedelta(minutes=5), run_start, current):
+            got = mapping.upload_wake_at(past, nc, floor_now)
+            assert got == floor_now and got > run_start, (current, past, got)
+        # a future recheck keeps its own time
+        later = run_start + timedelta(minutes=10)
+        assert mapping.upload_wake_at(later, nc, floor_now) == later
+
+
+# --- wiring of the ZATCA wake-up (static, 17.0.6.2.0) -------------------------
+
+def test_zatca_wake_wiring_static():
+    base = os.path.join(os.path.dirname(__file__), "..")
+    with open(os.path.join(base, "models", "__init__.py"), encoding="utf-8") as f:
+        assert "from . import account_edi_document" in f.read()
+    with open(os.path.join(base, "__manifest__.py"), encoding="utf-8") as f:
+        manifest = ast.literal_eval(f.read())
+    assert "account_edi" in manifest["depends"]
+    # (A) hook: after super (the job's own post-processing wrote state "sent"), same
+    # transaction as the acceptance
+    job = _module_fn("account_edi_document.py", "_process_job")
+    assert job.index("super()._process_job(job)") < job.index("self._salla_wake_upload(")
+    assert "return res" in job
+    wake = _module_fn("account_edi_document.py", "_salla_wake_upload")
+    flat = re.sub(r"\s+", " ", wake)
+    assert "d.state == 'sent'" in flat
+    assert "'out_invoice', 'out_refund'" in flat
+    assert "m.salla_upload_state == 'pending'" in flat
+    # only moves already waiting are touched, never pushed later, then ONE trigger
+    assert "write({'salla_upload_next_try': now})" in flat
+    assert "m.salla_upload_next_try > now" in flat
+    assert flat.count("_trigger(") == 1 and "_trigger()" in flat
+    assert "savepoint()" in flat
+    # never raises into the EDI job, never calls Salla (the cron is the only uploader)
+    tree = ast.parse(wake)
+    # ...but the EDI job's OWN pending writes (e.g. l10n_sa's journal submission hash)
+    # are flushed BEFORE the try: savepoint() flushes on entry, and a SerializationFailure
+    # swallowed there would leave an aborted transaction that the job's commit silently
+    # rolls back (ZATCA acceptance lost). The flush is a top-level statement of the
+    # function body, before the Try node, never inside it.
+    body = tree.body[0].body
+    i_try = next(i for i, n in enumerate(body) if isinstance(n, ast.Try))
+    flushes = [i for i, n in enumerate(body)
+               if isinstance(n, ast.Expr) and ast.unparse(n.value) == "self.env.cr.flush()"]
+    assert flushes and flushes[0] < i_try, (flushes, i_try)
+    assert wake.index("self.env.cr.flush()") < wake.index("try:") < wake.index("savepoint()")
+    assert "flush" not in ast.unparse(body[i_try].body[0]) and \
+        sum("cr.flush()" in ast.unparse(n) for n in body[i_try].body) == 0
+    tries = [n for n in ast.walk(tree) if isinstance(n, ast.Try)]
+    assert tries and any(isinstance(h.type, ast.Name) and h.type.id == "Exception"
+                         for t in tries for h in t.handlers)
+    assert not any(isinstance(n, ast.Raise) for n in ast.walk(tree))
+    for forbidden in ("_request(", "_salla_upload_now(", "commit(", "message_post("):
+        assert forbidden not in wake, forbidden
+    # (B) end of the upload cron: full batch -> immediate trigger, else the fallback
+    cron = _module_fn("account_move.py", "cron_salla_invoices")
+    i_full = cron.index("if full:")
+    i_else = cron.index("else:", i_full)
+    i_sched = cron.index("self._salla_schedule_next_upload(now, due.ids, testing)")
+    assert i_sched > i_else
+    sched = _module_fn("account_move.py", "_salla_schedule_next_upload")
+    assert "def _salla_schedule_next_upload(self, now, done_ids=(), testing=False):" in sched
+    flat = re.sub(r"\s+", " ", sched)
+    # tries after the run's start, OR already past but not taken by this run (the ZATCA
+    # hook committed after the `due` search; its own trigger may be deleted by
+    # ir_cron's `call_at < now()` DELETE). A move this run took and rolled back keeps a
+    # past next try and is in done_ids: excluded, so no re-trigger loop.
+    assert "('salla_upload_state', '=', 'pending'), ('salla_upload_next_try', '!=', False), " \
+        "'|', ('salla_upload_next_try', '>', now), ('id', 'not in', list(done_ids)), " \
+        "('salla_sale_order_id.salla_backend_id.active', '=', True), " \
+        "('salla_sale_order_id.salla_backend_id.upload_invoices', '=', True)" in flat
+    assert "order='salla_upload_next_try, id', limit=1" in flat
+    assert flat.index("mapping.cron_next_run(cron.nextcall") < \
+        flat.index("mapping.upload_wake_at(earliest, nextcall")
+    # B's own trigger always lands strictly after the run's start (call_at is stored to
+    # the second, the DELETE compares to the microsecond)
+    assert "mapping.upload_wake_at(earliest, nextcall, " \
+        "max(current, now + timedelta(seconds=1)))" in flat
+    assert "_trigger(at=wake_at)" in flat
+    assert "except Exception" in flat and "_request(" not in flat
+
+
+
+def _flush_before_savepoint_tries(fn_src):
+    """Every `try` whose body opens a cr.savepoint() is directly preceded by a
+    top-level `self.env.cr.flush()` statement in the same block, and no cr.flush()
+    sits inside any try: savepoint() flushes on entry, BEFORE the SAVEPOINT exists, so
+    a flush error caught by the except would leave an aborted transaction that the
+    caller's commit silently rolls back. -> number of such tries."""
+    tree = ast.parse(fn_src)
+    found = 0
+    for node in ast.walk(tree):
+        for field in ("body", "orelse", "finalbody"):
+            block = getattr(node, field, None)
+            if not isinstance(block, list):
+                continue
+            for i, stmt in enumerate(block):
+                if not isinstance(stmt, ast.Try):
+                    continue
+                if not any("cr.savepoint(" in ast.unparse(s) for s in stmt.body):
+                    continue
+                found += 1
+                assert i > 0 and isinstance(block[i - 1], ast.Expr) and \
+                    ast.unparse(block[i - 1].value) == "self.env.cr.flush()", \
+                    ast.unparse(stmt)[:200]
+                for part in (stmt.body, stmt.handlers, stmt.orelse, stmt.finalbody):
+                    for s in part:
+                        assert "cr.flush()" not in ast.unparse(s), ast.unparse(s)[:200]
+    return found
+
+
+def test_flush_outside_try_static():
+    # ZATCA hook, posting mark and "completed" mark (reviewer blocker B1 / S1)
+    assert _flush_before_savepoint_tries(
+        _module_fn("account_edi_document.py", "_salla_wake_upload")) == 1
+    mark = _module_fn("account_move.py", "_salla_mark_upload")
+    assert _flush_before_savepoint_tries(mark) == 1
+    # the read-only lookup is guarded on its own, and the flush only runs for Salla moves
+    assert mark.index("order = move._salla_order()") < mark.index("except Exception:") < \
+        mark.index("if not order or not order.salla_backend_id:") < \
+        mark.index("self.env.cr.flush()")
+    up = _module_fn("account_move.py", "_salla_upload_now")
+    assert _flush_before_savepoint_tries(up) == 1
+    flat = re.sub(r"\s+", " ", up)
+    assert "self.env.cr.flush() try: with self.env.cr.savepoint(): " \
+        "order._salla_mark_completed()" in flat
+
+
+def test_upload_token_wait_after_run_start_static():
+    # N2: a "wait" for the PDF token is re-tried strictly after the run's start, so the
+    # end-of-run wake-up (next_try > now) still sees it
+    up = _module_fn("account_move.py", "_salla_upload_now")
+    flat = re.sub(r"\s+", " ", up)
+    assert "move._portal_ensure_token() move.salla_upload_next_try = now + " \
+        "timedelta(seconds=1) return ('wait', 'token')" in flat
+    assert "salla_upload_next_try = now return" not in flat
+
+
 if __name__ == "__main__":
     for fn in [test_signature_valid, test_signature_wrong_secret,
                test_signature_tampered_one_byte, test_signature_missing_or_empty_header,
@@ -9670,7 +9983,23 @@ if __name__ == "__main__":
                test_address_without_kept_invalid_code_moved,
                test_address_update_plan_legacy_differs_details,
                test_address_update_plan_protected_is_legacy,
-               test_address_round3_wiring_static]:
+               test_address_round3_wiring_static,
+               # Upload as soon as ZATCA accepts (17.0.6.2.0)
+               test_upload_wake_at_nothing_pending,
+               test_upload_wake_at_before_nextcall,
+               test_upload_wake_at_equal_or_after_nextcall,
+               test_upload_wake_at_past_clamps_to_now,
+               test_upload_wake_at_missing_nextcall,
+               test_upload_wake_at_grid,
+               test_cron_next_run_missing_or_bad_interval,
+               test_cron_next_run_triggered_run_keeps_future_nextcall,
+               test_cron_next_run_due_run_rolls_forward,
+               test_cron_next_run_relativedelta,
+               test_upload_wake_at_with_cron_next_run,
+               test_upload_wake_at_after_run_start,
+               test_zatca_wake_wiring_static,
+               test_flush_outside_try_static,
+               test_upload_token_wait_after_run_start_static]:
         fn()
         print(fn.__name__, "OK")
     print("all passed")

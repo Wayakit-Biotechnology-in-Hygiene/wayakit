@@ -2317,6 +2317,50 @@ def upload_decision(move_type, move_state, edi_state, require_zatca, salla_invoi
     return "upload"
 
 
+def cron_next_run(nextcall, interval, now):
+    """When ir.cron will run a job next, seen from inside that job's run. -> datetime
+    or None (no nextcall, or an interval that does not move time forward).
+
+    Odoo 17 rewrites `nextcall` only AFTER the run (ir_cron._process_job): a run that
+    was due still reads its past nextcall, which Odoo then rolls forward by whole
+    intervals past now. Same roll forward here (in UTC; Odoo does it in the cron
+    user's timezone, which only matters for month/day intervals across DST). A run
+    woken by a trigger reads a future nextcall, kept as is."""
+    if not nextcall or not interval:
+        return None
+    if nextcall > now:
+        return nextcall
+    if isinstance(interval, timedelta):
+        if interval <= timedelta(0):
+            return None
+        missed = (now - nextcall) // interval + 1
+        return nextcall + missed * interval
+    # relativedelta (months, days...): Odoo's own loop, bounded by its rare use.
+    nxt = nextcall
+    while nxt <= now:
+        later = nxt + interval
+        if later <= nxt:
+            return None
+        nxt = later
+    return nxt
+
+
+def upload_wake_at(earliest_next_try, cron_nextcall, now):
+    """When the upload cron must be woken for the earliest pending move's next try
+    (ZATCA recheck, retry after a failure), or None when its own schedule already
+    covers it. -> naive datetime, never earlier than `now`, or None.
+
+    None: nothing pending, or the try is not earlier than `cron_nextcall` (equal is
+    covered: the scheduled run takes it). A try already past is clamped to now. A
+    missing nextcall wakes at the try. Pass `cron_next_run(...)`, not the raw
+    nextcall read inside a due run (that one is in the past)."""
+    if not earliest_next_try:
+        return None
+    if cron_nextcall and earliest_next_try >= cron_nextcall:
+        return None
+    return max(earliest_next_try, now)
+
+
 def status_before_upload(kind, salla_status):
     """The status Salla must be set to before a tax invoice upload, "" for none. Only
     forward from a pre-processing status; credit notes never move the order."""
