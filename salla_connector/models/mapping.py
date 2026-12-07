@@ -1095,15 +1095,13 @@ SHIPPED_STATUS = "shipped"
 SHIPPED_OR_LATER_STATUSES = {"shipped", "delivering", "delivered", "closed"}
 # v17.0.6.0.0 (Mafer, 2026-12-07): "completed" (تم التنفيذ) makes Salla's Aramex
 # integration issue the waybill. Pushed once the tax invoice is on Salla, never before
-# the backend's delay after the order date (late address changes land first), without
-# SMS, and only forward from these statuses.
+# the backend's delay after the order date (late address changes land first), and only
+# forward from these statuses.
 COMPLETED_STATUS = "completed"
 PRE_COMPLETED_STATUSES = {"under_review", "in_progress", "processing"}
 COMPLETED_OR_LATER_STATUSES = SHIPPED_OR_LATER_STATUSES | {COMPLETED_STATUS}
 # Statuses Odoo pushes, in Salla's order: what was pushed covers everything before it.
 _PUSH_RANK = {COMPLETED_STATUS: 1, SHIPPED_STATUS: 2}
-# Pushed without SMS whatever the backend says: the customer hears at "shipped".
-SILENT_STATUSES = {COMPLETED_STATUS}
 COMPLETED_DELAY_DEFAULT = 60
 # salla.order.delivery_method of a pickup order: no waybill, so never "completed".
 PICKUP_METHOD = "pickup"
@@ -1230,10 +1228,12 @@ def manual_push_target(pending, ship_decision, completed_decision, invoice_uploa
 
 
 def status_sms(slug, send_status_sms):
-    """send_status_sms for a push: the backend flag for "shipped" only. Every other
-    status Odoo sets (in_progress before an invoice upload, completed) is silent: the
-    business wants the customer texted once, when the parcel leaves (2026-12-07)."""
-    return bool(send_status_sms) and _canon_status(slug) == SHIPPED_STATUS
+    """send_status_sms for a push: the backend flag for "shipped" and "completed".
+    Mafer, 2026-12-07: a status change sent with no SMS may make Salla hold back the
+    Aramex label's tracking SMS too, so "completed" follows the flag like "shipped".
+    in_progress (before an invoice upload) stays silent: nothing for the customer yet."""
+    return bool(send_status_sms) and _canon_status(slug) in (SHIPPED_STATUS,
+                                                             COMPLETED_STATUS)
 
 
 def waybill_hold_alert(order_state, salla_status, pushed_status, out_picking_states,
@@ -1263,10 +1263,86 @@ def waybill_cancel_alert(action, previous_status, pushed_status):
         or pushed_at_least(pushed_status, COMPLETED_STATUS)
 
 
-def status_payload(slug, send_sms):
+# v17.0.6.1.0 (Salla support): the status change's `note` appears in the customer's
+# status SMS; the Shipped SMS template has no tracking variable, so it goes there.
+ARAMEX_PUBLIC_TRACKING_URL = "https://www.aramex.com/track/shipments"
+ARAMEX_SHIPPING_COMPANY = "ARAMEX"
+
+
+_AWB_RE = re.compile(r"[0-9]{8,15}", re.ASCII)
+# Answers to a status POST with a note that mean "the body was refused" (the note):
+# anything else (401/403/404, 5xx) would fail the same way without it.
+NOTE_REFUSED_STATUSES = (400, 422)
+
+
+def awb_number(number):
+    """An Aramex waybill number as the note carries it: digits only (Arabic digits
+    converted, spaces removed), 8 to 15 of them; "" for anything else (a typo, a
+    reference, another carrier's code), so no note is sent with it."""
+    number = ascii_digits(_tracking_value(number)).replace(" ", "")
+    return number if _AWB_RE.fullmatch(number) else ""
+
+
+def customer_lang(order):
+    """The Salla customer's language from an order detail: customer.lang, else
+    customer.language, lower-cased; "" when absent (seen in the docs' expanded detail
+    only: unverified in the light detail)."""
+    cust = order.get("customer") if isinstance(order, dict) else None
+    if not isinstance(cust, dict):
+        return ""
+    return (text(cust.get("lang")) or text(cust.get("language"))).lower()[:16]
+
+
+def tracking_note(number, shipping_company="", lang=""):
+    """The `note` of the "shipped" push: the Aramex tracking number and link in ONE
+    language (Salla's status SMS templates exist per language and the customer gets
+    one): English for an "en*" customer, Arabic for anything else or unknown. "" (no
+    note) unless the number is an AWB (awb_number), or when the order's shipping
+    company is set to another carrier than Aramex (empty = Aramex, Salla's courier)."""
+    number = awb_number(number)
+    company = text(shipping_company).upper()
+    if not number or (company and company != ARAMEX_SHIPPING_COMPANY):
+        return ""
+    if text(lang).lower().startswith("en"):
+        lines = ("Aramex tracking number: %s" % number,
+                 "Track your shipment: %s" % ARAMEX_PUBLIC_TRACKING_URL)
+    else:
+        lines = ("رقم الشحنة (أرامكس): %s" % number,
+                 "تتبع الشحنة: %s" % ARAMEX_PUBLIC_TRACKING_URL)
+    return "\n".join(lines)
+
+
+def retry_without_note(note, http_status):
+    """Whether a status POST that carried a `note` and failed may go again without it:
+    only for 400 / 422 (Salla refused the body, nothing was applied, no SMS went out).
+    `note` is documented but unverified (v17.0.6.1.0)."""
+    try:
+        code = int(http_status)
+    except (TypeError, ValueError):
+        return False
+    return bool(text(note)) and code in NOTE_REFUSED_STATUSES
+
+
+def status_reached(slug, salla_status):
+    """True when Salla is already at `slug` or past it ("shipped": shipped or later;
+    "completed": completed or later): a status POST would be a duplicate."""
+    slug, status = _canon_status(slug), _canon_status(salla_status)
+    if slug == SHIPPED_STATUS:
+        return status in SHIPPED_OR_LATER_STATUSES
+    if slug == COMPLETED_STATUS:
+        return status in COMPLETED_OR_LATER_STATUSES
+    return bool(slug) and status == slug
+
+
+def status_payload(slug, send_sms, note=""):
     """Body of POST /orders/{id}/status. send_status_sms: Salla texts the customer (the
-    customer messages come from Salla, not Odoo)."""
-    return {"slug": _canon_status(slug), "send_status_sms": bool(send_sms)}
+    customer messages come from Salla, not Odoo). `note` only when non-empty: without
+    one the body is exactly as before v17.0.6.1.0."""
+    payload = {"slug": _canon_status(slug), "send_status_sms": bool(send_sms)}
+    note = text(note)
+    if note:
+        payload["note"] = note
+    return payload
 
 
 def is_permanent_error(http_status):

@@ -1,4 +1,4 @@
-# salla_connector: staging checklist (odoo.sh `mainTest` build): F1 (A-I), F2a (J-N), F2b (O), F2a post-meeting (P), F3 (Q), F5 (R), F8 (S), review rewards (W), guest customer id (X), address changed after the import (Y), order attribution and abandoned carts (Z), "completed" in Salla issues the Aramex waybill (AB)
+# salla_connector: staging checklist (odoo.sh `mainTest` build): F1 (A-I), F2a (J-N), F2b (O), F2a post-meeting (P), F3 (Q), F5 (R), F8 (S), review rewards (W), guest customer id (X), address changed after the import (Y), order attribution and abandoned carts (Z), Completed in Salla issues the Aramex waybill and the tracking number in the Shipped SMS (AB)
 
 Manual run by a human on the odoo.sh staging build. There is no local Odoo.
 Run the standalone suite first: `python3 salla_connector/tests/test_mapping.py` must end in `all passed`.
@@ -2445,8 +2445,8 @@ What changed, in plain words:
   integration issues it: Salla does so when the order's status becomes **Completed**
   (تم التنفيذ, slug `completed`).
 - Once the order's **tax invoice** is on Salla (uploaded by Odoo after ZATCA, the Saudi e-invoicing
-  authority, accepted it; section R), Odoo sets the order to **Completed** in Salla, **without SMS**
-  to the customer, but **not before** the order date + **Completed Delay (min)** (new field on the
+  authority, accepted it; section R), Odoo sets the order to **Completed** in Salla (with Salla's
+  SMS to the customer when **Send Status SMS** is on, since 17.0.6.1.0), but **not before** the order date + **Completed Delay (min)** (new field on the
   backend, tab where **Send Status SMS** is; default 60). The delay leaves time for an address the
   customer corrects right after ordering (section Y) to reach Odoo and Salla before the waybill exists.
 - "Completed" now comes **before** "Shipped". Validating the delivery (**WH/OUT**, the outgoing
@@ -2496,9 +2496,11 @@ What changed, in plain words:
 - Orders whose invoice was uploaded **before** this version are never set to Completed by the
   scheduled job (only invoices with **Uploaded to Salla On** filled, a new field on the invoice's
   Salla tab, count), and Completed From keeps their WH/OUT to Shipped only.
-- **SMS only on Shipped.** Completed never texts the customer, and neither does the
-  `under_review` -> `in_progress` move Odoo makes before the invoice upload (section R), whatever
-  **Send Status SMS** says.
+- **SMS on Completed and Shipped (changed in 17.0.6.1.0, Mafer 2026-12-07).** Both follow **Send
+  Status SMS** (17.0.6.0.0 sent Completed silently; a status change without SMS may make Salla hold
+  back the Aramex label's tracking SMS too). The `under_review` -> `in_progress` move Odoo makes
+  before the invoice upload (section R), and every other status, never texts, whatever the flag
+  says. When Completed and Shipped go together (295/296) the customer gets **two** SMS in a row.
 - **Completed Delay (min)** cannot be negative (saving a negative value gives an error).
 
 Before pushing: `python3 salla_connector/tests/test_mapping.py` and
@@ -2533,8 +2535,9 @@ def inv_up(salla_id):   # tax invoice upload fields
     return [(m.name, m.salla_upload_state, bool(m.salla_invoice_id), m.salla_uploaded_at)
             for m in so(salla_id).invoice_ids.filtered(lambda m: m.move_type == "out_invoice")]
 ```
-`run_push()` with `spy_on()` prints the exact bodies Odoo sends to Salla. That is how "no SMS on
-Completed" is checked without texting anyone.
+`run_push()` with `spy_on()` prints the exact bodies Odoo sends to Salla. That is how the SMS flag
+of each status is checked without texting anyone (Send Status SMS stays off in staging, so every
+spy line below shows `'send_status_sms': False` unless the step turns it on).
 
 288. **Build and upgrade.** Build green; Apps > Salla Connector shows **17.0.6.0.0** (press **Upgrade** if the build did not). No ERROR for `salla_connector` in the build log. The backend is still bound to the demo store (Store ID `461067869`, **Test Connection** green; if the build number changed, update the Webhook URL in the Partners Portal, without publishing, as in step 37). Backend form, group **Order Status to Salla**: **Send Status SMS** and **Completed Delay (min)** with help text; the existing backend shows **60**, and **Completed From** shows the upgrade time (your browser's time zone; stored in UTC). As admin, type `-5` in Completed Delay and save: an error, nothing saved (discard). As a sales manager who is **not** admin (existing user only), Completed From is read-only. Shell, right after the upgrade: `print(env["sale.order"].search_count([("salla_push_pending", "=", "completed")]), env["account.move"].search_count([("salla_uploaded_at", "!=", False)]))` -> `0 0` (no old order is waiting for Completed, no old invoice counts as uploaded by this version).
 289. **First push run touches no old order.** `run_push()` once, then the same shell line as 288: still `0 0` (unless you already uploaded a new invoice), and the log shows no `status completed pushed` line. Any old order (copied from production) now pending or pushed `completed`: **STOP AB**, developer (that would be a second waybill in production).
@@ -2582,8 +2585,8 @@ Completed" is checked without texting anyone.
       ```
       Write down every rule and template printed: each would now run, or send, when Odoo writes a tracking number. Anything that sends a message to the customer: **STOP before production**, tell Mafer (rules and templates live in the production DB; she decides).
 293. **WH/OUT validated -> Shipped.** On the order of 291 validate the WH/OUT by hand (done 2 and 1). `push()["pending"] == "shipped"`. `run_push()` prints exactly one line `POST status {'slug': 'shipped', 'send_status_sms': False}` (no second `completed`). `pushed == "shipped"`, `slug` -> `shipped`. **Salla accepts `completed` -> `shipped`** (201); a 4xx: **STOP AB**, developer. The **Push Status to Salla** button is gone.
-294. **Shipped follows Send Status SMS, Completed never texts (optional, only if the demo customer's phone is your own).** Turn **Send Status SMS** on, repeat 291 + 293 on a new order: the spy prints `completed ... False` then `shipped ... True`; your phone gets Salla's SMS for Shipped only. If the demo customer's phone is not yours, skip and write "294 not run": the bodies are covered by `test_status_sms_completed_never_ships_follow_flag`. Turn the flag **off** again.
-295. **WH/OUT validated before the delay ends -> Completed then Shipped.** Completed Delay = **30**. New order, import, `run_inv()` (uploaded, `pending == "completed"`, `next_try` about 30 min ahead). Validate the WH/OUT at once. `push()["pending"] == "shipped"`. `run_push()` prints **two** lines, in this order: `completed` (`send_status_sms: False`), then `shipped` (`send_status_sms` = the backend flag). `pushed == "shipped"`, two chatter notes, `slug` -> `shipped`. **Salla accepts `completed` -> `shipped` seconds later** (both 201).
+294. **Completed and Shipped follow Send Status SMS (17.0.6.1.0; optional, only if the demo customer's phone is your own).** Turn **Send Status SMS** on, repeat 291 + 293 on a new order: the spy prints `completed ... True` and later `shipped ... True`; the chatter of Completed says *(SMS to the customer)*; your phone gets Salla's SMS for Completed and for Shipped (write down what each says, and whether an Aramex tracking SMS from Salla also arrived after Completed). If the demo customer's phone is not yours, skip and write "294 not run": the bodies are covered by `test_status_sms_completed_and_shipped_follow_flag` and `test_post_status_completed_never_carries_note`. Turn the flag **off** again.
+295. **WH/OUT validated before the delay ends -> Completed then Shipped.** Completed Delay = **30**. New order, import, `run_inv()` (uploaded, `pending == "completed"`, `next_try` about 30 min ahead). Validate the WH/OUT at once. `push()["pending"] == "shipped"`. `run_push()` prints **two** lines, in this order: `completed`, then `shipped`, both with `send_status_sms` = the backend flag (off in staging: `False`; in production with the flag on the customer gets two SMS seconds apart). `pushed == "shipped"`, two chatter notes, `slug` -> `shipped`. **Salla accepts `completed` -> `shipped` seconds later** (both 201).
 296. **WH/OUT validated before the invoice upload, Salla still `under_review` -> Completed then Shipped.** New order, import, and **do not** run `run_inv()` (or turn **Require ZATCA** on first so the upload holds). Check `slug(ORDER_ID) == "under_review"` (if the dashboard order arrives already `in_progress`, write it down: then this step only covers "invoice not uploaded"). Validate the WH/OUT, `run_push()`: two lines `completed` then `shipped`, both 201. **Salla accepts `under_review` -> `completed` directly.** A 4xx on `completed`: write the code and message, **STOP AB**, developer (a Shipped that cannot follow a refused Completed leaves the order without a waybill).
 297. **Invoice upload blocked -> one Ops alert.** Turn **Require ZATCA Acceptance Before Upload** **on**. New order, import, `run_inv()`: the invoice upload holds (`inv_up` -> `pending`, Accounting gets **"Salla: upload on hold"**, section R step 151). `acts(ORDER_ID)`: one activity **"Salla: no Aramex waybill yet"** per Ops Alerts user, with the reason in the text; `push()["pending"]` empty. `run_inv()` twice more: still **one** Ops activity per user, no second note. Then turn **Require ZATCA** off, press **Upload Invoice to Salla** on the invoice, `run_inv()`: uploaded, `pending == "completed"` (the hold flag is reset, so a new failure would alert again). Mark the activity done. Variant, no ZATCA change needed: an order whose WH/OUT is already validated gets **no** "no Aramex waybill yet" activity (its Shipped push sends Completed first).
 298. **Completed push fails -> alert says no waybill.** As in step 111: on an order with `pending == "completed"` and `next_try` passed, set Base URL to `https://api.salla.dev/admin/v2/fake-broken`, `run_push()`. Expected: one activity **"Salla: status push failed"** whose text says *Salla has not issued the Aramex waybill for it*; `pending` stays `completed`. Restore Base URL (Test Connection green), press **Push Status to Salla**: pushed `completed`.
@@ -2648,7 +2651,7 @@ only in the ticket.
     - Studio rules of 302: their domains checked and, if needed, narrowed by Mafer (302 result).
     - **Rules and templates on the tracking fields (Odoo MCP, read only, before go-live).** List `base.automation` on `sale.order` with trigger `on_write` / `on_create_or_write` and **no** trigger fields, or with trigger fields among `x_studio_tracking_number`, `x_studio_shipping_company`, `x_studio_tracking_url`; and any mail or WhatsApp template whose body or variables use those fields (same check as the staging step after 292). Write down names and what they do; anything that would message the customer when Odoo fills the tracking number: Mafer decides before go-live.
 306. **The real order.** ghanimah orders on https://wayakit.sa as a customer: **2 units of one product + 1 of another** (never 1 unit only), with a coupon if one is available, **delivery** (not pickup) to an address with a short code, paid by card. Write down the Salla order number (not the address or phone). In Odoo (UI, or Odoo MCP read only): imported and confirmed, invoice posted, accepted by ZATCA and uploaded (invoice **Salla** tab: **Uploaded to Salla On** filled); the order shows **Salla Status to Push** = `completed` with **Salla Push Next Try** = order date + the delay. Before that time the Salla order is still In progress (قيد التنفيذ) and has **no** Aramex shipment. ghanimah gets **no** SMS when the order moves to In progress for the invoice upload. Read only: the order's **Salla Delivery Method** shows `shipping` (it now comes from the webhook body; empty = the webhook was lost: write it down, see 303 (a) and 311).
-307. **Completed -> waybill.** Within a few minutes after the delay: the Salla order is **Completed** (تم التنفيذ); Odoo's chatter has the note *set to "completed" in Salla (no SMS to the customer)*. In the Salla order page: an **Aramex shipment / waybill was created automatically** (write down how long after Completed). ghanimah received **no** SMS / WhatsApp / e-mail from Salla about Completed (write down anything that arrived). No waybill after 30 min: write it down, tell the lead (Salla setting of 305), and Ops type it by hand for this order as before.
+307. **Completed -> waybill.** Within a few minutes after the delay: the Salla order is **Completed** (تم التنفيذ); Odoo's chatter has the note *set to "completed" in Salla (SMS to the customer), so Salla issues the Aramex waybill* (Send Status SMS is on in production; *(no SMS to the customer)* here means the flag is off: tell the lead). In the Salla order page: an **Aramex shipment / waybill was created automatically** (write down how long after Completed). ghanimah receives Salla's **Completed** SMS (17.0.6.1.0): write down what it says, and whether a separate Aramex / tracking SMS from Salla also arrived (the reason Completed is no longer silent), with the time of each; any WhatsApp or e-mail too. Never copy numbers or links into the ticket. No waybill after 30 min: write it down, tell the lead (Salla setting of 305), and Ops type it by hand for this order as before.
     - **Tracking number in Odoo.** Within a few minutes of the waybill, the Odoo order's **Shipping details** tab shows **Tracking number** = the waybill number Salla shows (compare on screen, do not copy it into the ticket), **Shipping company** ARAMEX and **Tracking URL** the Aramex page (if they were empty), **Shipped** not ticked, and a chatter note *tracking number ... recorded from Salla's waybill*. If Ops had already typed a number by hand, it is kept and a note shows Salla's: write down whether they matched (not the numbers).
     - **Payload check (key names only).** In the odoo.sh production log, the lines `Salla backend <name>: order.updated` / `order.status.updated for order <id>, shipment keys: [...]` (and `payload keys: ...` of the webhook) appear even with **Log Full Webhook Payloads** off. Write down the shipment key names (e.g. whether `tracking_number`, `shipping_number`, `courier_name`, `tracking_link`, `type` are there). Also write down **which event** carried the waybill number (the event name on the same line: `order.updated`, `order.status.updated`, ...). If no order event ever shows a shipment with a tracking key, and Salla only sends it on `shipment.created` / `shipment.updated` (events the app is **not** subscribed to in the Partners Portal), Odoo will never write the tracking number: tell the lead (subscribing them is a Partners Portal change and needs the developer). If the Tracking number above was **not** filled, these names tell the developer what Salla really sends (the names in the code are from Salla's docs). Only if the key list is not enough, and with Mafer's OK, turn **Log Full Webhook Payloads** on for this one order and off right after (customer data is masked, but never paste values into the ticket).
     - The Odoo order's **address fingerprint** is unchanged after those webhooks (read only, `salla_ship_to_fingerprint`, before and after), and there is no "address changed" note or activity: Salla's shipment did not rewrite the address.
@@ -2658,4 +2661,134 @@ only in the ticket.
 311. **Pickup orders.** Pickup orders are never set to Completed by Odoo; the order's **Salla Delivery Method** (from the webhook body) must say `pickup`. If the store offers pickup and a real pickup order arrives: check its Salla Delivery Method (read only) is `pickup`; its Salla status never becomes Completed from Odoo and Salla creates **no** Aramex waybill for it, including after its WH/OUT is validated. If the field is empty (webhook lost), write it down and tell the lead (empty = treated as shipping: Completed + waybill at WH/OUT; Ops can still cancel that waybill in Salla). Write "no pickup in the store" if pickup is not offered.
 311a. **Address hold in production (read only, when it happens).** A real order whose address **in Salla** lacks the street or a valid short code shows **Salla Address Incomplete** ticked: it stays In progress in Salla (no waybill) and Ops get the "incomplete delivery address" activity. Fixing the address only in Odoo does **not** release it (the waybill is printed from Salla's address): the customer has to fix it in Salla (Salla's address update link); when that `order.updated` arrives the flag clears and Completed follows within ~30 min. If Ops validate the WH/OUT first, Completed and Shipped go together and the waybill carries Salla's address as it is: Ops must check that label. Write down how long such orders waited and how the customer fixed it.
 311b. **First week: orders held by Salla's address (Odoo MCP, read only, 7 days after go-live).** Count Salla orders in state sale, created since Completed From, with **Salla Address Incomplete** ticked (`salla_ship_to_incomplete = True`); of those, how many are still waiting for Completed (`salla_push_pending = completed`) and how many went out by WH/OUT validation anyway. Also count orders still pending Completed more than 24 h after their order date. Counts and order names only, for Mafer and Ops to judge whether the hold helps or stalls orders.
-312. **Record.** Ticket: the Salla order number, times (order, upload, Completed, waybill created, Shipped), whether any SMS arrived at In progress or Completed, the Salla Delivery Method of 306, whether the Tracking number / Shipping company / Tracking URL were filled (307), the shipment key names of 307, the label check result of 308 (match / which field differed), 311, and the list of in-flight orders of the go-live risk with what Ops decided. No customer data.
+312. **Record.** Ticket: the Salla order number, times (order, upload, Completed, waybill created, Shipped), whether an SMS arrived at In progress (it must not) and what arrived at Completed (Salla's Completed SMS, a separate Aramex tracking SMS or not), the Salla Delivery Method of 306, whether the Tracking number / Shipping company / Tracking URL were filled (307), the shipment key names of 307, the label check result of 308 (match / which field differed), 311, and the list of in-flight orders of the go-live risk with what Ops decided. No customer data.
+
+### AB.3 Tracking number in the Shipped SMS (17.0.6.1.0)
+
+What changed, in plain words: when Odoo sets an order to **Shipped** in Salla, it now sends the
+Aramex tracking number with it as a **note** (a free text attached to the status change). Salla
+shows that note in the customer's status SMS, because Salla's own Shipped SMS template has no
+tracking number. The note is **two lines in one language**: English when the Salla customer's
+language starts with `en`, Arabic for everyone else (and when the language is unknown):
+```
+Aramex tracking number: <number>
+Track your shipment: https://www.aramex.com/track/shipments
+```
+```
+رقم الشحنة (أرامكس): <number>
+تتبع الشحنة: https://www.aramex.com/track/shipments
+```
+- It is built only for **Shipped** (never for Completed), only from the order's **Tracking number**
+  (Shipping details tab), and only when that is an **Aramex waybill number**: 8 to 15 digits
+  (spaces are removed and Arabic digits converted; letters, dashes or another length mean **no
+  note**). **Shipping company** must be empty or ARAMEX; another carrier means no note. Without a
+  note, Shipped goes exactly as before.
+- The language comes from the Salla order Odoo already re-reads just before pushing
+  (`customer.lang`, else `customer.language`; no extra call to Salla). Salla's docs show it in the
+  expanded order detail only: it is **not confirmed** in the light detail Odoo reads (313 (c), 318 (a)).
+  If it is missing, every customer gets the Arabic note.
+- If Salla **refuses** the status with the note with **HTTP 400 or 422** (the body was not
+  accepted, so nothing changed in Salla and no SMS went out), Odoo first **re-reads the order in
+  Salla**:
+  - Salla already at Shipped or later: nothing is sent again (no second SMS). The chatter says
+    *Salla refused the status with the tracking note, but the order was already "shipped" in Salla:
+    not sent again.*
+  - Otherwise Odoo sends Shipped once more **without** the note. The chatter says *Salla refused the
+    tracking note, so "shipped" was sent without it: the customer's message has no Aramex tracking
+    number.*
+  - Every other error (401/403/404, 5xx, 429, timeout) is handled as before (give up or retry
+    later) and is never resent without the note.
+- Completed never carries a note. Since 17.0.6.1.0 its SMS follows **Send Status SMS**, like
+  Shipped (AB intro).
+- The `note` field is in Salla's API docs but has **not** been seen working yet (313 and 318).
+- Timing: the tracking number arrives from Salla's webhook after Completed (AB.2). If Ops validate
+  the WH/OUT before it arrives (or Completed and Shipped go together, 295/296), Shipped carries no
+  note. That is expected: the customer then gets the plain Shipped SMS.
+- **The note is customer-facing text.** It must be reviewed by the area lead before go-live, with
+  Dalal reviewing the Arabic (317). The text lives in the code (`mapping.tracking_note`), so any
+  wording change goes through the developer.
+
+Before pushing: `python3 salla_connector/tests/test_mapping.py` and
+`python3 salla_connector/tests/test_attribution_carts.py` both end in `all passed`.
+
+Staging uses the AB.1 helpers (`spy_on`, `spy_off`, `run_push`, `push`, `slug`), the demo store
+and **Send Status SMS off** (so every spy line shows `'send_status_sms': False`). Tracking numbers
+are **fake**, digits only (`12345678901`, ...): never type a real waybill number. Extra helpers for
+313 and 315 (this shell only):
+```python
+from odoo.addons.salla_connector.models.salla_backend import SallaApiError
+def cust_lang(salla_id):      # the language Odoo will use, and the customer key NAMES (no values)
+    raw = b._fetch_order(salla_id) or {}
+    cust = raw.get("customer") if isinstance(raw.get("customer"), dict) else {}
+    return mapping.customer_lang(raw), sorted(cust)
+def spy_refuse_note_once():   # like spy_on(), but the first status POST WITH a note gets a fake 422
+    state = {"done": False}
+    def _spy(self, method, path, *a, **kw):
+        p = kw.get("payload") or {}
+        if method == "POST" and path.endswith("/status"):
+            print("POST status", p)
+            if "note" in p and not state["done"]:
+                state["done"] = True
+                raise SallaApiError("fake 422 for the staging check", http_status=422)
+        return _orig_request(self, method, path, *a, **kw)
+    SallaBackend._request = _spy
+def spy_apply_then_refuse_once():   # the first POST with a note REACHES Salla, then a fake 422 comes back
+    state = {"done": False}
+    def _spy(self, method, path, *a, **kw):
+        p = kw.get("payload") or {}
+        if method == "POST" and path.endswith("/status"):
+            print("POST status", p)
+            if "note" in p and not state["done"]:
+                state["done"] = True
+                _orig_request(self, method, path, *a, **kw)
+                raise SallaApiError("fake 422 after Salla applied it", http_status=422)
+        return _orig_request(self, method, path, *a, **kw)
+    SallaBackend._request = _spy
+```
+
+313. **Build, and the note reaching Salla (staging).** Build green, **17.0.6.1.0**, no ERROR for `salla_connector`. Take a demo order from AB.1 that is at **Completed** (291 flow: pushed `completed`, WH/OUT still open). On its **Shipping details** tab, type Tracking number `12345678901` by hand, leave Shipping company empty, and save. `spy_on()`, validate the WH/OUT, then `run_push()`. Expected:
+    - (a) The spy prints **one** line, with the note in the language of (c): `POST status {'slug': 'shipped', 'send_status_sms': False, 'note': 'رقم الشحنة (أرامكس): 12345678901\nتتبع الشحنة: https://www.aramex.com/track/shipments'}` (Arabic), or `... 'note': 'Aramex tracking number: 12345678901\nTrack your shipment: https://www.aramex.com/track/shipments'}` (English). Never both languages in one note.
+    - (b) Salla answers 201. `push(ORDER_ID)` shows `pushed == "shipped"` with `error` empty, and `slug(ORDER_ID) == "shipped"`. Chatter: *Salla: order set to "shipped" in Salla (every delivery validated). Aramex tracking number 12345678901 sent to Salla as the status note.*
+    - (c) Run `cust_lang(ORDER_ID)` and write down both outputs: the language (`""`, `"ar"`, `"en"`...) and the customer **key names**. Do the key names include `lang` or `language`? The note in (a) must be English exactly when the language starts with `en`. If both keys are missing, every customer gets Arabic: write it down and tell the lead.
+    - (d) In the demo dashboard, open the order's status history and write down **where** the note shows (history line, customer view, nowhere). If Salla answers 4xx instead of 201, the fallback of 315 sends Shipped without the note: take the HTTP code from the log and tell the lead (`note` is then not accepted on this endpoint).
+314. **No note when it does not apply (staging).** Each case uses another Completed demo order. Validate the WH/OUT, then `run_push()`. Expected each time: one spy line **without** `note`, and the chatter has only *... set to "shipped" in Salla (every delivery validated).*
+    - (a) **No tracking number.**
+    - (b) **Another carrier:** Tracking number `12345678902`, and Shipping company set by hand to another carrier (only if the selection has one).
+    - (c) **Not an Aramex number:** Tracking number `FAKE-AWB-0001`, and on another order `1234567` (7 digits).
+    - (d) **Completed never carries a note.** The spy line for `completed` (any 291 order, even with a tracking number typed before Completed) never has `note`. Its `send_status_sms` is the backend flag (`False` in staging), and the chatter says *(no SMS to the customer)*.
+    - (e) **Spaces are cleaned:** a typed `1234 5678 903` gives a note with `12345678903`. Optional: only if a demo order is free.
+315. **Salla refuses the note (staging, forced).**
+    - (a) **Refused -> Shipped without the note.** New Completed demo order, Tracking number `12345678904`. `spy_refuse_note_once()`, validate the WH/OUT, then `run_push()`. Expected:
+        - **two** spy lines: first with `note` (the fake 422), then `{'slug': 'shipped', 'send_status_sms': False}` without it;
+        - `pushed == "shipped"`, `attempts == 0`, and no Ops activity;
+        - chatter: *Salla refused the tracking note, so "shipped" was sent without it: the customer's message has no Aramex tracking number.*;
+        - log: one WARNING *status shipped with a tracking note refused (HTTP 422): sent without the note*, with no tracking number in the line;
+        - `slug(ORDER_ID) == "shipped"`.
+    - (b) **Refused but Salla is already Shipped -> nothing sent again.** New Completed demo order, Tracking number `12345678905`. `spy_apply_then_refuse_once()`, validate the WH/OUT, then `run_push()`. Expected:
+        - **one** spy line only (with `note`); Odoo re-reads Salla, sees Shipped, and sends no second POST;
+        - `pushed == "shipped"`;
+        - chatter: *Salla refused the status with the tracking note, but the order was already "shipped" in Salla: not sent again.*;
+        - log: one WARNING ending *already there in Salla*.
+
+      Then `spy_off()`.
+316. **Optional, only if the demo customer's phone is your own.** Turn **Send Status SMS** on and repeat 313 on a new order. Your phone gets Salla's Completed SMS, then the Shipped SMS. Write down whether Shipped shows the two tracking lines, in which language, and how they look (line breaks, Arabic rendering, link clickable). Turn the flag off again. Otherwise write "316 not run".
+317. **Text review before go-live (customer-facing).** The two notes above (English and Arabic) go to real customers. The area lead reviews both texts, and **Dalal** reviews the Arabic, before the version goes to production. Record who approved, and when, in the ticket. A wording change goes back to the developer (the text is in the code), followed by a re-run of the standalone tests.
+318. **Production: Luisa's real order, and one English customer.**
+    - (a) **Language field (read only).** With Mafer's OK, in the odoo.sh production shell: `b = env["salla.backend"].search([], limit=1)`, `from odoo.addons.salla_connector.models import mapping`, define `cust_lang` as in staging, then `cust_lang(<Salla id of Luisa's order>)`. This is one GET to Salla; nothing is written. Write down the language value and the customer **key names** only (no names, phones or e-mails). If neither `lang` nor `language` is there, every customer gets the Arabic note: tell the lead (the developer then needs another source for the language).
+    - (b) **Luisa's order.** This is the real order placed for the AB.2 production check. After Completed and the waybill (307), check that the order's **Tracking number** is filled, either from Salla or typed by Ops. When Ops validate the WH/OUT:
+        - the chatter says *Aramex tracking number ... sent to Salla as the status note*;
+        - the customer's **Shipped SMS** shows the **two** tracking lines, in the language of (a) (English if it starts with `en`, otherwise Arabic), with the same number as the printed label and a link that opens Aramex's tracking page.
+
+      Write down: SMS received yes/no, lines present, language, Arabic shown correctly, link works. Never write the number itself. Tell the lead if:
+        - the chatter says *Salla refused the tracking note* or *already "shipped"*, or
+        - the SMS has no tracking lines although the chatter says *sent to Salla as the status note* (Salla does not pass the note to the SMS).
+    - (c) **One English-speaking customer.** Check one real Shipped SMS whose customer's language (as in (a)) starts with `en`: the tracking lines must be in **English** only. If Luisa's account is English, (b) covers this. Otherwise, with Mafer's OK, a team member places a real order with the store switched to English (2 units of one product + 1 of another, never 1 unit only). Do not use a test user. Same checks as (b). Write "no English customer yet" if neither is possible, and repeat at the first real English order.
+319. **Record.** In the ticket:
+    - the spy lines of 313–315 (fake numbers only);
+    - the language value and key names of 313 (c) and 318 (a);
+    - where the note shows in the demo dashboard (313);
+    - whether 316 was run;
+    - the text approval of 317;
+    - the SMS checks of 318 (b) and (c).
+
+    No real tracking numbers, phones or customer data.
