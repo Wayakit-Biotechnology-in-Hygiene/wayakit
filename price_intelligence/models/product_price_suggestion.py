@@ -4,6 +4,7 @@ from odoo import models, fields, api
 
 class ProductPriceSuggestion(models.Model):
     _name = 'product.price.suggestion'
+    _inherit = ['product.price.change.mixin']
     _description = 'Product Price Suggestion'
     _order = 'last_update_date desc'
 
@@ -23,6 +24,20 @@ class ProductPriceSuggestion(models.Model):
     market_min_found = fields.Float(string='Market Min Found')
     market_max_found = fields.Float(string='Market Max Found')
     competitors_count = fields.Integer(string='Competitors Count')
+    competitor_ids = fields.One2many('product.price.suggestion.competitor', 'suggestion_id',
+                                     string='Competitors Used', readonly=True)
+    competitor_line_count = fields.Integer(string='Competitors Listed', compute='_compute_competitor_line_count')
+
+    @api.depends('competitor_ids')
+    def _compute_competitor_line_count(self):
+        counts = {group['suggestion_id'][0]: group['suggestion_id_count'] for group in
+                  self.env['product.price.suggestion.competitor'].read_group(
+                      [('suggestion_id', 'in', self.ids)], ['suggestion_id'], ['suggestion_id'])}
+        for record in self:
+            record.competitor_line_count = counts.get(record.id, 0)
+
+    def _price_change_current(self):
+        return {rec.id: (rec.product_id_str, rec.suggested_price, rec.last_update_date) for rec in self}
 
     @api.model
     def create(self, vals):

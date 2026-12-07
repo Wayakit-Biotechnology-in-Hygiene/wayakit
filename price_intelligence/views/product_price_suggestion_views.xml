@@ -53,6 +53,12 @@
             <field name="arch" type="xml">
                  <form string="Price Suggestion" create="false" edit="false" delete="false">
                     <sheet>
+                        <div class="oe_button_box" name="button_box">
+                            <button name="action_open_price_history" type="object" class="oe_stat_button"
+                                    icon="fa-history" invisible="price_history_count == 0">
+                                <field name="price_history_count" widget="statinfo" string="Price History"/>
+                            </button>
+                        </div>
                         <div class="oe_title">
                             <label for="product_name" class="oe_edit_only"/>
                             <h1><field name="product_name" placeholder="Product Name"/></h1>
@@ -81,8 +87,53 @@
                                 <field name="market_min_found"/>
                                 <field name="market_max_found"/>
                                 <field name="competitors_count"/>
+                                <separator string="Price Change"/>
+                                <field name="curr_price_date"/>
+                                <label for="prev_price" invisible="not prev_price_date"/>
+                                <div class="o_row" invisible="not prev_price_date">
+                                    <field name="prev_price"/>
+                                    <span class="text-muted">on</span>
+                                    <field name="prev_price_date"/>
+                                </div>
+                                <label for="price_diff" invisible="not prev_price_date"/>
+                                <div class="o_row" invisible="not prev_price_date">
+                                    <field name="price_trend"/>
+                                    <field name="price_diff"/>
+                                    <span class="text-muted">SAR</span>
+                                    <field name="price_diff_pct" widget="percentage" decoration-bf="1"/>
+                                </div>
                             </group>
                         </group>
+                        <notebook>
+                            <page string="Competitors Used" name="competitors_used">
+                                <div class="text-muted" style="font-size: 0.85rem; margin-bottom: 8px;">
+                                <i class="fa fa-info-circle"/> Every competitor product of this product type in the latest run, sorted: the ones that set the market
+                                minimum and maximum (bold), then the ones the price ceiling is computed from (blue), then the rest.
+                                The price also depends on Wayakit's own quotes and on the margin floor, so this list explains the
+                                market band, not the exact price.
+                            </div>
+                                <field name="competitor_ids" nolabel="1">
+                                    <tree string="Competitors Used" create="false" edit="false" delete="false"
+                                      decoration-bf="sets_min or sets_max" decoration-info="in_ceiling and not (sets_min or sets_max)">
+                                        <field name="name"/>
+                                        <field name="brand"/>
+                                        <field name="source"/>
+                                        <field name="url" widget="url" text="Open" optional="show"/>
+                                        <field name="capture_date" optional="show"/>
+                                        <field name="price_sar"/>
+                                        <field name="size"/>
+                                        <field name="size_uom"/>
+                                        <field name="price_per_unit"/>
+                                        <field name="origin" optional="show"/>
+                                        <field name="source_channel" optional="hide"/>
+                                        <field name="is_reference" optional="show"/>
+                                        <field name="sets_min"/>
+                                        <field name="sets_max"/>
+                                        <field name="in_ceiling" optional="show"/>
+                                    </tree>
+                                </field>
+                            </page>
+                        </notebook>
                     </sheet>
                 </form>
             </field>

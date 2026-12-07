@@ -11,6 +11,7 @@ _logger = logging.getLogger(__name__)
 
 class ProductMaster(models.Model):
     _name = 'product.master'
+    _inherit = ['product.price.change.mixin']
     _description = 'Master Product Table'
 
     create_date = fields.Datetime(string="Creation Date")
@@ -116,6 +117,9 @@ class ProductMaster(models.Model):
     )
 
     ai_market_min = fields.Float(string='Market Min', compute='_compute_ai_predicted_price')
+    ai_competitor_ids = fields.Many2many('product.price.suggestion.competitor', string='Competitors Used',
+                                         compute='_compute_ai_competitor_ids')
+    ai_competitor_count = fields.Integer(string='Competitors Listed', compute='_compute_ai_competitor_ids')
     ai_market_max = fields.Float(string='Market Max', compute='_compute_ai_predicted_price')
     is_box_8_4 = fields.Boolean(compute='_compute_is_box_8_4', store=True)
 
@@ -787,6 +791,36 @@ class ProductMaster(models.Model):
                 if suggestion.suggested_price > 0:
                     current_profit = suggestion.suggested_price - record.unit_cost_sar
                     record.ai_predicted_margin = current_profit / suggestion.suggested_price
+
+    @api.depends('product_id', 'ai_last_updated')
+    def _compute_ai_competitor_ids(self):
+        """Competitor products behind each product's newest suggestion (one search for all records)."""
+        product_ids = [pid for pid in self.mapped('product_id') if pid]
+        latest = {}
+        if product_ids:
+            for suggestion in self.env['product.price.suggestion'].search(
+                    [('product_id_str', 'in', product_ids)], order='last_update_date desc, id desc'):
+                latest.setdefault(suggestion.product_id_str, suggestion)
+        for record in self:
+            suggestion = latest.get(record.product_id)
+            lines = suggestion.competitor_ids if suggestion else self.env['product.price.suggestion.competitor']
+            record.ai_competitor_ids = lines
+            record.ai_competitor_count = len(lines)
+
+    def _price_change_current(self):
+        """Current price of each product: its newest `product.price.suggestion` (one search)."""
+        product_ids = [pid for pid in self.mapped('product_id') if pid]
+        latest = {}
+        if product_ids:
+            for suggestion in self.env['product.price.suggestion'].search(
+                    [('product_id_str', 'in', product_ids)], order='last_update_date desc, id desc'):
+                latest.setdefault(suggestion.product_id_str, suggestion)
+        result = {}
+        for record in self:
+            suggestion = latest.get(record.product_id)
+            result[record.id] = ((record.product_id, suggestion.suggested_price, suggestion.last_update_date)
+                                 if suggestion else (record.product_id, 0.0, False))
+        return result
 
     _rec_name = 'product_name'
 
