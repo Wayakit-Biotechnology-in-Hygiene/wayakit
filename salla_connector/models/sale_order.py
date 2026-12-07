@@ -914,8 +914,11 @@ class SaleOrder(models.Model):
         shipping fields, as mapping.tracking_action decides: the number is written only
         while the field is empty or still holds Odoo's own last value
         (salla_tracking_number); a number Ops typed is never overwritten, a differing
-        one from Salla is noted once. Company and tracking URL are set to Aramex only for
-        an Aramex courier and only when empty. -> "write" | "conflict" | "none"."""
+        one from Salla is noted once (company and URL then stay as they are). Salla
+        orders ship with Aramex (Mafer 2026-12-07): when Odoo writes an Aramex number,
+        company and tracking URL are set to Aramex whatever they held (open orders kept
+        a stale "UPS" Studio default), if the selections have the Aramex keys.
+        -> "write" | "conflict" | "none"."""
         self.ensure_one()
         number = mapping.text((tracking or {}).get("tracking_number"))
         if not number or TRACKING_NUMBER_FIELD not in self._fields:
@@ -936,10 +939,10 @@ class SaleOrder(models.Model):
         vals = {TRACKING_NUMBER_FIELD: number, "salla_tracking_number": number}
         if tracking.get("courier") == mapping.ARAMEX_COURIER:
             if self._salla_selection_ok(SHIPPING_COMPANY_FIELD, ARAMEX_COMPANY_KEY) \
-                    and not self[SHIPPING_COMPANY_FIELD]:
+                    and self[SHIPPING_COMPANY_FIELD] != ARAMEX_COMPANY_KEY:
                 vals[SHIPPING_COMPANY_FIELD] = ARAMEX_COMPANY_KEY
             if self._salla_selection_ok(TRACKING_URL_FIELD, ARAMEX_TRACKING_URL_KEY) \
-                    and not self[TRACKING_URL_FIELD]:
+                    and self[TRACKING_URL_FIELD] != ARAMEX_TRACKING_URL_KEY:
                 vals[TRACKING_URL_FIELD] = ARAMEX_TRACKING_URL_KEY
         self.write(vals)
         if current:
@@ -947,6 +950,9 @@ class SaleOrder(models.Model):
                      "Salla).") % {"o": current, "n": number}
         else:
             body = _("Salla: tracking number %s recorded from Salla's waybill.") % number
+        if SHIPPING_COMPANY_FIELD in vals:
+            # Ops see why a UPS / DHL value they may have read before changed.
+            body += " " + _("Shipping company set to Aramex (Salla's waybill).")
         self.message_post(body=body, subtype_xmlid="mail.mt_note")
         _logger.info("Salla order %s (%s): shipping details updated from Salla (%s)",
                      self.salla_order_id, self.name, ", ".join(sorted(vals)))
@@ -2086,9 +2092,9 @@ class SaleOrder(models.Model):
         number, note = "", ""
         if slug == mapping.SHIPPED_STATUS and TRACKING_NUMBER_FIELD in self._fields:
             number = mapping.awb_number(self[TRACKING_NUMBER_FIELD])
-            company = self[SHIPPING_COMPANY_FIELD] \
-                if SHIPPING_COMPANY_FIELD in self._fields else ""
-            note = mapping.tracking_note(number, company, lang)
+            # Salla orders ship with Aramex (Mafer 2026-12-07): the Studio company is
+            # not consulted (open orders kept a stale "UPS" default). v17.0.6.2.1
+            note = mapping.tracking_note(number, "", lang)
         # "completed" issues a waybill: never re-POSTed blindly after a timeout / 5xx
         # (Salla may have taken it); the next attempt re-reads Salla first and skips.
         sms = mapping.status_sms(slug, backend.send_status_sms)
@@ -2117,9 +2123,9 @@ class SaleOrder(models.Model):
                             note_outcome == "already" else "sent without the note")
         self.salla_pushed_status = slug
         if slug == mapping.COMPLETED_STATUS:
-            body = _("Salla: order set to \"%s\" in Salla (%s), so Salla issues the "
-                     "Aramex waybill.") % (slug, _("SMS to the customer") if sms
-                                           else _("no SMS to the customer"))
+            # No SMS on completed (mapping.status_sms): the customer hears at Shipped.
+            body = _("Salla: order set to \"%s\" in Salla (no message to the customer), "
+                     "so Salla issues the Aramex waybill.") % slug
         else:
             body = _("Salla: order set to \"%s\" in Salla (every delivery validated).") % slug
             if note_outcome == "sent":
