@@ -202,10 +202,9 @@ class SallaBackend(models.Model):
         domain=[("share", "=", False)])
     send_status_sms = fields.Boolean(
         string="Send Status SMS", default=True,
-        help="Sent with the \"completed\" and \"shipped\" statuses Odoo pushes "
-             "(send_status_sms): Salla notifies the customer. On by default: customer "
-             "messages come from Salla, not Odoo. Off = silent. \"In progress\" never "
-             "texts the customer.")
+        help="Sent with the \"shipped\" status Odoo pushes (send_status_sms): Salla "
+             "notifies the customer. On by default. Off = silent. \"In progress\" and "
+             "\"completed\" never text the customer.")
     # v17.0.6.0.0: "completed" makes Salla's Aramex integration issue the waybill.
     completed_delay_minutes = fields.Integer(
         string="Completed Delay (min)", default=mapping.COMPLETED_DELAY_DEFAULT,

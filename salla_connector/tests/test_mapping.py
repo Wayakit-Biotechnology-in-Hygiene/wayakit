@@ -2502,7 +2502,8 @@ def test_completed_constants():
     assert mapping.COMPLETED_STATUS == "completed"
     assert mapping.PRE_COMPLETED_STATUSES == set(_PRE_COMPLETED)
     assert mapping.COMPLETED_OR_LATER_STATUSES == set(_AHEAD) | {"completed"}
-    # SILENT_STATUSES removed (Mafer, 2026-12-07): "completed" follows the SMS flag
+    # SILENT_STATUSES removed in 17.0.6.1.0; completed is silent again since 17.0.6.2.1
+    # through status_sms (shipped only), not through a constant
     assert not hasattr(mapping, "SILENT_STATUSES")
     assert mapping.COMPLETED_DELAY_DEFAULT == 60
     # no status is both before and at/after completed
@@ -2708,33 +2709,32 @@ def test_manual_push_target_branches():
             assert mapping.manual_push_target(pending, ship, "skip", True) == "shipped"
 
 
-def test_status_sms_completed_and_shipped_follow_flag():
-    # Mafer, 2026-12-07: "completed" follows the backend flag like "shipped" (a status
-    # change sent with no SMS may make Salla hold back the Aramex label's SMS too)
-    for slug in ("completed", "Completed", " COMPLETED ", "shipped", " Shipped ",
-                 "SHIPPED"):
+def test_status_sms_shipped_only():
+    # Mafer, 2026-12-07 (17.0.6.2.1, after the real test S02922): the customer is told at
+    # Shipped only; "completed" never asks Salla for a customer message
+    for slug in ("shipped", " Shipped ", "SHIPPED"):
         assert mapping.status_sms(slug, True) is True, slug
         assert mapping.status_sms(slug, 1) is True, slug
         for flag in (False, None, 0, ""):
             assert mapping.status_sms(slug, flag) is False, (slug, flag)
-    # every other status Odoo might set is silent whatever the flag (the in_progress
-    # POST before an invoice upload included)
-    for slug in ("in_progress", "In Progress", "under_review", "processing", "delivered",
-                 "delivering", "closed", "canceled", "", None, "fake_custom_status",
-                 "completed_x", "shipped2"):
-        for flag in (True, 1, False, None):
+    # every other status is silent whatever the flag: completed, the in_progress POST
+    # before an invoice upload, and anything else Odoo might set
+    for slug in ("completed", "Completed", " COMPLETED ", "in_progress", "In Progress",
+                 "under_review", "processing", "delivered", "delivering", "closed",
+                 "canceled", "", None, "fake_custom_status", "shipped2", "shipped_x"):
+        for flag in (True, 1, False, None, 0):
             assert mapping.status_sms(slug, flag) is False, (slug, flag)
     # what actually goes to Salla
-    for slug in ("completed", "shipped"):
-        assert mapping.status_payload(slug, mapping.status_sms(slug, True)) == \
-            {"slug": slug, "send_status_sms": True}
-        assert mapping.status_payload(slug, mapping.status_sms(slug, False)) == \
-            {"slug": slug, "send_status_sms": False}
-    # both steps of a "completed first" push text the customer when the flag is on
-    # (two SMS in a row: completed, then shipped); none when it is off
+    assert mapping.status_payload("completed", mapping.status_sms("completed", True)) == \
+        {"slug": "completed", "send_status_sms": False}
+    assert mapping.status_payload("shipped", mapping.status_sms("shipped", True)) == \
+        {"slug": "shipped", "send_status_sms": True}
+    assert mapping.status_payload("shipped", mapping.status_sms("shipped", False)) == \
+        {"slug": "shipped", "send_status_sms": False}
+    # a "completed first" push texts the customer once (shipped), never twice
     steps = mapping.push_steps("shipped", "in_progress", "", **_SC)
     assert steps == ["completed", "shipped"], steps
-    assert [mapping.status_sms(s, True) for s in steps] == [True, True]
+    assert [mapping.status_sms(s, True) for s in steps] == [False, True]
     assert [mapping.status_sms(s, False) for s in steps] == [False, False]
 
 
@@ -2861,7 +2861,7 @@ def _call_args(src, callee):
 def test_completed_wiring_static():
     """The pure rules above are what the Odoo code actually calls (no local Odoo)."""
     post = _sale_order_fn("_salla_post_status")
-    # every status POST goes through status_sms: only "shipped"/"completed" can text
+    # every status POST goes through status_sms: only "shipped" can text the customer
     assert _call_args(post, "mapping.status_sms") == ["slug", "backend.send_status_sms"]
     assert "self.salla_pushed_status = slug" in post
     # the in_progress POST before an invoice upload too (no SMS since 2026-12-07)
@@ -3502,10 +3502,20 @@ def test_delivery_method_and_tracking_wiring_static():
             os.path.dirname(__file__), "..", "models", "sale_order.py"),
             encoding="utf-8").read(), fname
     assert "if tracking.get('courier') == mapping.ARAMEX_COURIER:" in apply_t
-    assert "and (not self[SHIPPING_COMPANY_FIELD])" in apply_t \
-        or "and not self[SHIPPING_COMPANY_FIELD]" in apply_t
-    assert "and (not self[TRACKING_URL_FIELD])" in apply_t \
-        or "and not self[TRACKING_URL_FIELD]" in apply_t
+    # v17.0.6.2.1: Salla orders always ship with Aramex: set unless already the Aramex
+    # key (UPS / SMSA / empty all replaced), and only when the key is in the selection
+    assert "if self._salla_selection_ok(SHIPPING_COMPANY_FIELD, ARAMEX_COMPANY_KEY) and " \
+        "self[SHIPPING_COMPANY_FIELD] != ARAMEX_COMPANY_KEY:" in apply_t, apply_t
+    assert "if self._salla_selection_ok(TRACKING_URL_FIELD, ARAMEX_TRACKING_URL_KEY) and " \
+        "self[TRACKING_URL_FIELD] != ARAMEX_TRACKING_URL_KEY:" in apply_t, apply_t
+    assert "not self[SHIPPING_COMPANY_FIELD]" not in apply_t
+    assert "not self[TRACKING_URL_FIELD]" not in apply_t
+    assert "_salla_field_untouched" not in apply_t
+    # company / URL only inside the Aramex courier branch, after the conflict return
+    i_ar = apply_t.index("if tracking.get('courier') == mapping.ARAMEX_COURIER:")
+    assert apply_t.index("if action != 'write':") < i_ar < apply_t.index("self.write(vals)")
+    assert apply_t.count("vals[SHIPPING_COMPANY_FIELD] = ARAMEX_COMPANY_KEY") == 1
+    assert apply_t.count("vals[TRACKING_URL_FIELD] = ARAMEX_TRACKING_URL_KEY") == 1
     assert "self._salla_selection_ok(SHIPPING_COMPANY_FIELD, ARAMEX_COMPANY_KEY)" in apply_t
     assert "self._salla_selection_ok(TRACKING_URL_FIELD, ARAMEX_TRACKING_URL_KEY)" in apply_t
     # a concurrent update / lock is re-raised (queue rows kept and retried), anything
@@ -3785,8 +3795,14 @@ def test_tracking_note_wiring_static():
     assert "if slug == mapping.SHIPPED_STATUS and TRACKING_NUMBER_FIELD in self._fields:" \
         in post, post
     assert "number = mapping.awb_number(self[TRACKING_NUMBER_FIELD])" in post
-    assert "note = mapping.tracking_note(number, company, lang)" in post
-    assert "if SHIPPING_COMPANY_FIELD in self._fields else ''" in post
+    # v17.0.6.2.1: Salla orders always ship with Aramex: the order's company is never
+    # read for the note (an old "UPS" / SMSA must not silence it)
+    assert "note = mapping.tracking_note(number, '', lang)" in post, post
+    i_note = post.index("number = mapping.awb_number(self[TRACKING_NUMBER_FIELD])")
+    blk = post[i_note:post.index("note = mapping.tracking_note(number, '', lang)")]
+    assert blk.split() == ["number", "=", "mapping.awb_number(self[TRACKING_NUMBER_FIELD])"], blk
+    assert "SHIPPING_COMPANY_FIELD" not in post and "company" not in \
+        post[:post.index("sms = ")], post
     assert "number, note = ('', '')" in post or "number, note = '', ''" in post
     assert post.count("mapping.tracking_note(") == 1
     # first POST with the note; the resend (only on retry_without_note) without it
@@ -3872,12 +3888,14 @@ class _FakeOrder:
         self.name = "S99901"
         self.salla_pushed_status = False
         self._fields = dict(fields)
+        self.reads = []                         # Studio fields read by the code
         self.notes = []
 
     def ensure_one(self):
         return self
 
     def __getitem__(self, key):
+        self.reads.append(key)
         return self._fields[key]
 
     def message_post(self, body, subtype_xmlid=None):
@@ -3952,14 +3970,13 @@ def test_post_status_completed_never_carries_note():
             fn(order, "completed", lang=lang)
             assert len(be.calls) == 1 and not be.fetches, be.calls
             method, path, payload, idem = be.calls[0]
-            # the SMS follows the backend flag (2026-12-07); never a note
-            assert payload == {"slug": "completed", "send_status_sms": sms}, payload
+            # never an SMS (17.0.6.2.1, whatever the backend flag) and never a note
+            assert payload == {"slug": "completed", "send_status_sms": False}, payload
             assert idem is False                  # a waybill is never re-POSTed blindly
             assert order.salla_pushed_status == "completed"
             assert order.notes == [
-                "Salla: order set to \"completed\" in Salla (%s), so Salla issues the "
-                "Aramex waybill." % ("SMS to the customer" if sms
-                                     else "no SMS to the customer")], order.notes
+                "Salla: order set to \"completed\" in Salla (no message to the customer), "
+                "so Salla issues the Aramex waybill."], order.notes
     # completed refused (422) never takes the "without note" path: raised as before
     be = _FakeBackend(True, [422], salla_status="completed")
     order = _FakeOrder(be, _STUDIO)
@@ -3978,8 +3995,9 @@ def test_post_status_no_note_cases():
              ({"x_studio_tracking_number": "0"}, False),                 # not a number
              ({"x_studio_tracking_number": "FAKE-AWB-0001"}, False),     # not an AWB
              ({"x_studio_tracking_number": "1234567"}, False),           # 7 digits
-             ({"x_studio_tracking_number": _AWB,                         # other carrier
-               "x_studio_shipping_company": "SMSA"}, False),
+             ({"x_studio_tracking_number": "1ZA4193304"}, False),        # UPS-style
+             ({"x_studio_tracking_number": _AWB,                         # company never
+               "x_studio_shipping_company": "SMSA"}, True),              # read (6.2.1)
              ({"x_studio_tracking_number": _AWB,
                "x_studio_shipping_company": "aramex"}, True),
              ({"x_studio_tracking_number": _AWB}, True))                 # no company field
@@ -4067,6 +4085,172 @@ def test_post_status_note_refused_falls_back():
     except _FakeApiError:
         pass
     assert len(be.calls) == 1 and not be.fetches and order.salla_pushed_status is False
+
+
+# v17.0.6.2.1 (Mafer, via the lead): Salla orders always ship with Aramex. Salla's Aramex
+# waybill sets Shipping company ARAMEX and the Aramex URL whatever they held (the old
+# Studio default "UPS", SMSA, empty...), and the Shipped note never reads the company.
+
+def test_post_status_note_ignores_company():
+    fn, _log = _post_status_fn()
+    for company in ("UPS", "SMSA", "", False, "ARAMEX", "aramex", "OTHER"):
+        for fields in ({"x_studio_tracking_number": _AWB,
+                        "x_studio_shipping_company": company},
+                       {"x_studio_tracking_number": _AWB}):
+            be = _FakeBackend(True, [None])
+            order = _FakeOrder(be, fields)
+            fn(order, "shipped", lang="en")
+            assert be.calls[0][2] == {"slug": "shipped", "send_status_sms": True,
+                                      "note": _NOTE_EN.format(n=_AWB)}, (company, be.calls)
+            assert order.notes == [_SHIPPED_LINE + " " + _SENT], order.notes
+            assert "x_studio_shipping_company" not in order.reads, order.reads
+    # not an AWB: no note, whatever the company (UPS-style number, too short / long)
+    for number in ("1ZA4193304", "1Z999AA10123456784", "1234567", "1" * 16, "AB12345678"):
+        for company in ("UPS", "ARAMEX", ""):
+            be = _FakeBackend(True, [None])
+            order = _FakeOrder(be, {"x_studio_tracking_number": number,
+                                    "x_studio_shipping_company": company})
+            fn(order, "shipped", lang="en")
+            assert "note" not in be.calls[0][2], (number, company, be.calls)
+            assert order.notes == [_SHIPPED_LINE], order.notes
+
+
+class _FakeTrackOrder:
+    """Just enough of a sale.order for _salla_apply_tracking (no Odoo)."""
+    def __init__(self, values, selection_ok=True):
+        self.vals = dict(values)
+        self._fields = set(values)
+        self.selection_ok = selection_ok          # True / False / set of field names
+        self.salla_order_id = "900000801"
+        self.name = "S99901"
+        self.salla_tracking_number = False
+        self.salla_tracking_noted = False
+        self.salla_status = "completed"
+        self.salla_pushed_status = "completed"
+        self.written = []
+        self.notes = []
+
+    def ensure_one(self):
+        return self
+
+    def __getitem__(self, key):
+        return self.vals[key]
+
+    def _salla_selection_ok(self, fname, key):
+        ok = self.selection_ok
+        return fname in self._fields and (fname in ok if isinstance(ok, set) else ok)
+
+    def write(self, vals):
+        self.written.append(dict(vals))
+        for k, v in vals.items():
+            if k in self._fields:
+                self.vals[k] = v
+            else:
+                setattr(self, k, v)
+
+    def message_post(self, body, subtype_xmlid=None):
+        self.notes.append(body)
+
+
+def _apply_tracking_fn():
+    consts = {n: _module_const("sale_order.py", n) for n in (
+        "TRACKING_NUMBER_FIELD", "SHIPPING_COMPANY_FIELD", "TRACKING_URL_FIELD",
+        "ARAMEX_COMPANY_KEY", "ARAMEX_TRACKING_URL_KEY")}
+    log = type("L", (), {"info": lambda self, *a: None, "warning": lambda self, *a: None})()
+    ns = dict(consts, mapping=mapping, _=lambda s: s, _logger=log)
+    exec(compile(_sale_order_fn("_salla_apply_tracking"), "<apply>", "exec"), ns)
+    return ns["_salla_apply_tracking"], consts["ARAMEX_TRACKING_URL_KEY"]
+
+
+_RECORDED = "Salla: tracking number %s recorded from Salla's waybill." % _AWB
+_SET_ARAMEX = "Shipping company set to Aramex (Salla's waybill)."
+
+
+def test_apply_tracking_always_aramex():
+    fn, url = _apply_tracking_fn()
+    ups_url = "https://fake-ups.example/track"
+    aramex = {"tracking_number": _AWB, "courier": mapping.ARAMEX_COURIER}
+    # whatever the order held, Salla's Aramex waybill makes it ARAMEX + the Aramex URL
+    for company, turl in (("UPS", ups_url), ("UPS", False), ("SMSA", ups_url), ("", ""),
+                          (False, False), ("ups", url)):
+        order = _FakeTrackOrder({"x_studio_tracking_number": False,
+                                 "x_studio_shipping_company": company,
+                                 "x_studio_tracking_url": turl})
+        assert fn(order, aramex) == "write", (company, turl)
+        assert order.vals == {"x_studio_tracking_number": _AWB,
+                              "x_studio_shipping_company": "ARAMEX",
+                              "x_studio_tracking_url": url}, order.vals
+        assert order.salla_tracking_number == _AWB
+        assert len(order.written) == 1 and len(order.notes) == 1, order.written
+        assert "x_studio_shipped" not in order.written[0]
+        # the note says the company was replaced (N1)
+        assert order.notes == [_RECORDED + " " + _SET_ARAMEX], order.notes
+    # already ARAMEX + the Aramex URL: neither is in the write (no useless write)
+    order = _FakeTrackOrder({"x_studio_tracking_number": False,
+                             "x_studio_shipping_company": "ARAMEX",
+                             "x_studio_tracking_url": url})
+    assert fn(order, aramex) == "write"
+    assert order.written == [{"x_studio_tracking_number": _AWB,
+                              "salla_tracking_number": _AWB}], order.written
+    assert order.notes == [_RECORDED], order.notes             # nothing replaced
+    # only one of them already right: only the other is written
+    order = _FakeTrackOrder({"x_studio_tracking_number": False,
+                             "x_studio_shipping_company": "ARAMEX",
+                             "x_studio_tracking_url": ups_url})
+    fn(order, aramex)
+    assert set(order.written[0]) == {"x_studio_tracking_number", "salla_tracking_number",
+                                     "x_studio_tracking_url"}, order.written
+    assert order.notes == [_RECORDED], order.notes             # only the URL changed
+    # a key missing from the Studio selection is never written
+    order = _FakeTrackOrder({"x_studio_tracking_number": False,
+                             "x_studio_shipping_company": "UPS",
+                             "x_studio_tracking_url": ups_url},
+                            selection_ok={"x_studio_tracking_url"})
+    fn(order, aramex)
+    assert order.vals["x_studio_shipping_company"] == "UPS"
+    assert order.vals["x_studio_tracking_url"] == url
+    assert _SET_ARAMEX not in order.notes[0], order.notes      # company not written
+    order = _FakeTrackOrder({"x_studio_tracking_number": False,
+                             "x_studio_shipping_company": "UPS",
+                             "x_studio_tracking_url": ups_url}, selection_ok=False)
+    fn(order, aramex)
+    assert set(order.written[0]) == {"x_studio_tracking_number", "salla_tracking_number"}
+    # another courier: company and URL never touched
+    order = _FakeTrackOrder({"x_studio_tracking_number": False,
+                             "x_studio_shipping_company": "UPS",
+                             "x_studio_tracking_url": ups_url})
+    assert fn(order, {"tracking_number": _AWB, "courier": "smsa"}) == "write"
+    assert order.vals["x_studio_shipping_company"] == "UPS"
+    assert order.vals["x_studio_tracking_url"] == ups_url
+    assert order.notes == [_RECORDED], order.notes
+    # a new waybill number over Odoo's own last one: "changed" note + the sentence
+    order = _FakeTrackOrder({"x_studio_tracking_number": "12345678000",
+                             "x_studio_shipping_company": "UPS",
+                             "x_studio_tracking_url": False})
+    order.salla_tracking_number = "12345678000"
+    assert fn(order, aramex) == "write"
+    assert order.notes == ["Salla: tracking number changed from 12345678000 to %s (new "
+                           "waybill in Salla). %s" % (_AWB, _SET_ARAMEX)], order.notes
+
+
+def test_apply_tracking_hand_typed_number_untouched():
+    fn, url = _apply_tracking_fn()
+    # Ops typed a number by hand: "conflict", a note only; company and URL stay as they are
+    for company, turl in (("UPS", "https://fake-ups.example/track"), ("", False)):
+        order = _FakeTrackOrder({"x_studio_tracking_number": "99999999999",
+                                 "x_studio_shipping_company": company,
+                                 "x_studio_tracking_url": turl})
+        res = fn(order, {"tracking_number": _AWB, "courier": mapping.ARAMEX_COURIER})
+        assert res == "conflict", res
+        assert order.written == [], order.written
+        assert order.vals == {"x_studio_tracking_number": "99999999999",
+                              "x_studio_shipping_company": company,
+                              "x_studio_tracking_url": turl}, order.vals
+        assert order.salla_tracking_noted == _AWB and len(order.notes) == 1
+        # the same Salla number again: nothing at all
+        assert fn(order, {"tracking_number": _AWB,
+                          "courier": mapping.ARAMEX_COURIER}) == "none"
+        assert order.written == [] and len(order.notes) == 1
 
 
 def test_status_sms_in_progress_before_upload_is_silent():
@@ -9045,7 +9229,7 @@ if __name__ == "__main__":
                test_push_steps_never_sends_completed_twice_after_partial_failure,
                test_manual_push_target_pending_wins,
                test_manual_push_target_branches,
-               test_status_sms_completed_and_shipped_follow_flag,
+               test_status_sms_shipped_only,
                test_waybill_hold_alert_when_completed_still_to_come,
                test_waybill_hold_alert_idempotent,
                test_waybill_hold_alert_not_after_shipping,
@@ -9094,6 +9278,9 @@ if __name__ == "__main__":
                test_post_status_completed_never_carries_note,
                test_post_status_no_note_cases,
                test_post_status_note_refused_falls_back,
+               test_post_status_note_ignores_company,
+               test_apply_tracking_always_aramex,
+               test_apply_tracking_hand_typed_number_untouched,
                test_cancel_action_not_shipped_cancels, test_cancel_action_shipped_alerts_only,
                test_cancel_action_posted_invoice_alerts, test_cancel_action_idempotent,
                # F5: invoices, payments, credit notes

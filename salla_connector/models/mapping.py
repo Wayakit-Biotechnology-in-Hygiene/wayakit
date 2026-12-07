@@ -1228,12 +1228,12 @@ def manual_push_target(pending, ship_decision, completed_decision, invoice_uploa
 
 
 def status_sms(slug, send_status_sms):
-    """send_status_sms for a push: the backend flag for "shipped" and "completed".
-    Mafer, 2026-12-07: a status change sent with no SMS may make Salla hold back the
-    Aramex label's tracking SMS too, so "completed" follows the flag like "shipped".
-    in_progress (before an invoice upload) stays silent: nothing for the customer yet."""
-    return bool(send_status_sms) and _canon_status(slug) in (SHIPPED_STATUS,
-                                                             COMPLETED_STATUS)
+    """send_status_sms for a push: the backend flag for "shipped" only; "completed" and
+    in_progress are always silent. Mafer, 2026-12-07 (v17.0.6.2.1): in the real test
+    (S02922) Salla sent nothing on "completed" with the SMS asked for (neither a status
+    SMS nor Aramex's), and the customer is told at Shipped only (our WhatsApp with the
+    tracking number), so no customer message is asked for at Completed."""
+    return bool(send_status_sms) and _canon_status(slug) == SHIPPED_STATUS
 
 
 def waybill_hold_alert(order_state, salla_status, pushed_status, out_picking_states,
@@ -1297,8 +1297,12 @@ def tracking_note(number, shipping_company="", lang=""):
     """The `note` of the "shipped" push: the Aramex tracking number and link in ONE
     language (Salla's status SMS templates exist per language and the customer gets
     one): English for an "en*" customer, Arabic for anything else or unknown. "" (no
-    note) unless the number is an AWB (awb_number), or when the order's shipping
-    company is set to another carrier than Aramex (empty = Aramex, Salla's courier)."""
+    note) unless the number is an AWB (awb_number), or when `shipping_company` names
+    another carrier than Aramex (empty = Aramex). Salla orders ship with Aramex (Mafer
+    2026-12-07): since v17.0.6.2.1 the Salla push passes "" here, never the order's
+    Studio company (prod orders carried a stale "UPS" default), so any 8-15 digit
+    number in the tracking field is labelled as Aramex, even one Ops typed for another
+    carrier (accepted by Mafer)."""
     number = awb_number(number)
     company = text(shipping_company).upper()
     if not number or (company and company != ARAMEX_SHIPPING_COMPANY):
