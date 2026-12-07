@@ -4,6 +4,11 @@ from datetime import datetime
 from odoo.tests.common import TransactionCase, tagged
 
 
+# Float costs that product.master requires (a create without them hits the NOT NULL constraint).
+REQUIRED_COSTS = ('bottle_cost', 'label_cost', 'microfibers_cost', 'plastic_bag_cost',
+                  'labor_cost', 'shipping_cost', 'other_costs')
+
+
 @tagged('post_install', '-at_install')
 class TestSuggestionCompetitors(TransactionCase):
     """Competitor lines of a price suggestion, on the suggestion and on product.master."""
@@ -24,6 +29,7 @@ class TestSuggestionCompetitors(TransactionCase):
         return self.env['product.master'].create({
             'product_id': product_id, 'product_name': product_id, 'label_product_name': product_id,
             'type_of_product_id': self.classification.id,
+            **{name: 0.0 for name in REQUIRED_COSTS},
         })
 
     def _suggestion(self, product_id, date):
@@ -43,6 +49,8 @@ class TestSuggestionCompetitors(TransactionCase):
         self._line(suggestion, 'middle', 12.0, in_ceiling=True)
         self.assertEqual(suggestion.competitor_line_count, 3)
         # Lines that set the band come first: the max, then the min, then the ceiling rows.
+        # Read the lines back from the database: the cache keeps them in creation order.
+        suggestion.invalidate_recordset(['competitor_ids'])
         self.assertEqual(suggestion.competitor_ids.mapped('name'), ['dear', 'cheap', 'middle'])
 
     def test_lines_go_with_their_suggestion(self):
