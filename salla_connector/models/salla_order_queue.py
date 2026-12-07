@@ -36,6 +36,15 @@ class SallaOrderQueue(models.Model):
     # RPC), in no view, never logged; it leaves the DB with the row once imported.
     ship_to_json = fields.Text(string="Shipping Address (webhook)", readonly=True,
                                groups="base.group_system", copy=False)
+    # v17.0.6.0.0: "shipping" / "pickup" from the webhook body (not PII); the light API
+    # detail lacks it, and pickup orders must never be set to Completed (waybill).
+    delivery_method = fields.Char(string="Delivery Method (webhook)", readonly=True,
+                                  copy=False)
+    # v17.0.6.0.0: the Aramex waybill Salla issued (mapping.webhook_shipment_tracking);
+    # status webhooks after the import carry it, the API detail does not.
+    tracking_number = fields.Char(string="Tracking Number (webhook)", readonly=True,
+                                  copy=False)
+    tracking_courier = fields.Char(string="Courier (webhook)", readonly=True, copy=False)
 
     def action_retry(self):
         if not self.env.user.has_group("sales_team.group_sale_manager"):

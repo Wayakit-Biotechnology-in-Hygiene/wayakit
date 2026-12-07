@@ -38,8 +38,9 @@
             <field name="numbercall">-1</field>
         </record>
 
-        <!-- F3: woken by every validated WH/OUT through _trigger(); the 30 min interval
-             runs the retries (5 / 30 / 120 min after a failure). -->
+        <!-- F3: woken by every validated WH/OUT through _trigger(), and (v17.0.6.0.0) at
+             the end of the Completed Delay of every uploaded tax invoice; the 30 min
+             interval runs the retries (5 / 30 / 120 min after a failure). -->
         <record id="ir_cron_salla_push_status" model="ir.cron">
             <field name="name">Salla: Push Order Status</field>
             <field name="model_id" ref="sale.model_sale_order"/>

@@ -111,6 +111,10 @@
                             </group>
                             <group string="Order Status to Salla">
                                 <field name="send_status_sms"/>
+                                <field name="completed_delay_minutes"/>
+                                <!-- Written by admins only (SYSTEM_WRITE_FIELDS). -->
+                                <field name="completed_from" groups="base.group_system"/>
+                                <field name="completed_from" groups="!base.group_system" readonly="1"/>
                             </group>
                         </group>
                         <!-- F5, proposal C: Odoo is the only ZATCA issuer; the customer gets

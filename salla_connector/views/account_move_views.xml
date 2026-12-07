@@ -18,6 +18,7 @@
                         <field name="salla_upload_state" readonly="1"/>
                         <field name="salla_invoice_id" readonly="1" invisible="not salla_invoice_id"/>
                         <field name="salla_invoice_url" readonly="1" widget="url" invisible="not salla_invoice_url"/>
+                        <field name="salla_uploaded_at" readonly="1" invisible="not salla_uploaded_at"/>
                         <field name="salla_upload_attempts" readonly="1" invisible="not salla_upload_attempts"/>
                         <field name="salla_upload_next_try" readonly="1" invisible="salla_upload_state != 'pending'"/>
                         <field name="salla_upload_error" readonly="1" invisible="not salla_upload_error"/>

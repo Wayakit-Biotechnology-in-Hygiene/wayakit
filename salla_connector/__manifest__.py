@@ -2,14 +2,15 @@
     "name": "Salla Connector",
     "summary": "Direct Salla (KSA) integration for Wayakit, no middleware: OAuth app "
                "authorization, signed webhooks, SKU reconciliation and order import "
-               "(webhook queue + reconcile cron), \"shipped\" pushed back to Salla and "
+               "(webhook queue + reconcile cron), \"completed\" (Aramex waybill, after the "
+               "invoice upload) and \"shipped\" pushed back to Salla and "
                "Salla cancellations applied, ZATCA invoices/credit notes created, paid and "
                "uploaded to Salla, bulk product upload from a master sheet + images ZIP "
                "(hidden, upsert by SKU, dry-run first), one coupon per order for a "
                "star review (created in Salla, e-mail + WhatsApp from Odoo), order "
                "attribution (UTM) and abandoned carts for reporting.",
     "category": "Sales",
-    "version": "17.0.5.5.1",
+    "version": "17.0.6.0.0",
     "author": "Wayakit",
     "website": "https://wayakit.com",
     "license": "LGPL-3",
