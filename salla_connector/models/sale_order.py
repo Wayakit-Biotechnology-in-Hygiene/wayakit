@@ -56,6 +56,17 @@ ATTRIBUTION_BATCH = 100       # orders per click of "Salla: Fill Order Attributi
 # worker, and hitting its time limit would roll back everything filled so far.
 ATTRIBUTION_TIME_BUDGET = 60
 UTM_LOCK_TIMEOUT = "3s"       # wait for a utm name another import is inserting
+# v17.0.6.0.0: Studio "Shipping details" fields of sale.order (prod DB, not in git; a
+# renamed field or selection value makes the write a no-op). x_studio_shipped is never
+# written: Ops tick it when they validate the WH/OUT (it may drive automations).
+TRACKING_NUMBER_FIELD = "x_studio_tracking_number"
+SHIPPING_COMPANY_FIELD = "x_studio_shipping_company"
+TRACKING_URL_FIELD = "x_studio_tracking_url"
+ARAMEX_COMPANY_KEY = "ARAMEX"
+ARAMEX_TRACKING_URL_KEY = "https://www.aramex.com/us/en/track/shipments"
+# Another transaction on the same order (queue vs push cron): retrying later works,
+# swallowing it would lose the value. Re-raised by the *_safe helpers of the sync.
+RETRYABLE_DB_ERRORS = (pg_errors.SerializationFailure, pg_errors.LockNotAvailable)
 
 
 class SaleOrder(models.Model):
@@ -86,8 +97,9 @@ class SaleOrder(models.Model):
     # push cron in its own transaction: Salla failing never touches the validation.
     salla_push_pending = fields.Char(
         string="Salla Status to Push", readonly=True, copy=False,
-        help="Status waiting to be sent to Salla (\"shipped\" once every delivery is "
-             "done). Empty = nothing to send.")
+        help="Status waiting to be sent to Salla: \"completed\" once the tax invoice is "
+             "on Salla (sent after the backend's Completed Delay; Next Try shows when), "
+             "\"shipped\" once every delivery is done. Empty = nothing to send.")
     salla_push_attempts = fields.Integer(string="Salla Push Attempts", readonly=True,
                                          copy=False)
     salla_push_next_try = fields.Datetime(
@@ -98,6 +110,11 @@ class SaleOrder(models.Model):
         string="Salla Push Failure Alerted", readonly=True, copy=False,
         help="Ops already got the activity for this failure; reset on the next attempt "
              "cycle (a new validation or the button).")
+    salla_completed_alerted = fields.Boolean(
+        string="Waybill Hold Alerted", readonly=True, copy=False,
+        help="Ops already got the activity saying an invoice problem keeps the order from "
+             "being set to Completed in Salla (no Aramex waybill yet); reset by Upload "
+             "Invoice to Salla on its invoice.")
     salla_invoice_failed = fields.Boolean(
         string="Salla Auto-Invoice Failed", readonly=True, copy=False,
         help="Odoo could not create the invoice automatically and Accounting was alerted. "
@@ -119,9 +136,25 @@ class SaleOrder(models.Model):
              "itself is not stored here). An order.updated with the same address changes "
              "nothing, so a fix typed by hand in Odoo is only replaced when the customer "
              "changes the address in Salla.")
+    salla_ship_to_incomplete = fields.Boolean(
+        string="Salla Address Incomplete", readonly=True, copy=False,
+        help="The delivery address Salla last sent has no street or no national short "
+             "code. Salla issues the Aramex waybill from its own address, so the order is "
+             "not set to Completed until the customer fixes it in Salla (validating the "
+             "delivery still does). Empty on orders imported before v17.0.6.0.0.")
+    salla_tracking_number = fields.Char(
+        string="Tracking Number Written by Odoo", readonly=True, copy=False,
+        help="Last tracking number Odoo copied from Salla's waybill. The tracking field "
+             "is only updated while it is empty or still shows this value: a number "
+             "typed by hand is never overwritten.")
+    salla_tracking_noted = fields.Char(
+        string="Salla Tracking Number Noted", readonly=True, copy=False,
+        help="Salla tracking number last reported in the chatter as differing from the "
+             "one typed by hand (reported once per value).")
     salla_delivery_method = fields.Char(
         string="Salla Delivery Method", readonly=True, copy=False,
-        help="\"shipping\" or \"pickup\" as Salla sent it at import; empty = unknown.")
+        help="\"shipping\" or \"pickup\" as Salla sent it (webhook, else the order "
+             "detail); empty = unknown, treated as shipping.")
     salla_address_alerted = fields.Boolean(
         string="Incomplete Address Alerted", readonly=True, copy=False,
         help="Ops already got the activity saying this order's delivery address has no "
@@ -510,7 +543,8 @@ class SaleOrder(models.Model):
     # ------------------------------------------------------------- address updates
     # v17.0.5.3.0. Ops type the Aramex waybill by hand from the order's delivery address,
     # so the address Salla sends AFTER the import (order.updated, ~35 s after
-    # order.created, once the customer finishes it) must reach the order too.
+    # order.created, once the customer finishes it) must reach the order too. From
+    # v17.0.6.0.0 Salla issues the waybill from its own address at "completed".
     @api.model
     def _salla_address_of(self, partner, has_code):
         """`partner`'s address under mapping.ADDRESS_KEYS ("" for empty values)."""
@@ -655,6 +689,12 @@ class SaleOrder(models.Model):
         if self.salla_delivery_method == "pickup":
             return "pickup"
         buyer = mapping.buyer(mapping.with_ship_to({}, ship_to))
+        if buyer["address"]:
+            # Whatever Odoo does with it below (kept, ignored, applied): the waybill is
+            # issued from Salla's address, so the "completed" hold follows Salla's.
+            incomplete = mapping.ship_to_incomplete(buyer["address"])
+            if incomplete != self.salla_ship_to_incomplete:
+                self.salla_ship_to_incomplete = incomplete
         Partner = self.env["res.partner"]
         has_code = "x_national_short_code" in Partner._fields
         ship = self.partner_shipping_id
@@ -755,8 +795,9 @@ class SaleOrder(models.Model):
         body = Markup("<p>%s</p><ul>%s</ul>") % (_(
             "Salla: the customer sent a delivery address that differs from the one Odoo "
             "has for this order. Odoo's address was set before the import or edited by "
-            "hand, so it was not changed. Check which is right before shipping (Ops copy "
-            "Odoo's onto the Aramex waybill)."), Markup("").join(items))
+            "hand, so it was not changed. The Aramex waybill is issued from Salla's address: "
+            "if Odoo's is right, correct it in Salla before the order is set to "
+            "Completed."), Markup("").join(items))
         self._salla_ops_alert(_("Salla: delivery address differs"), body)
 
     def _salla_address_note(self, plan, buyer, target, outcome):
@@ -770,8 +811,8 @@ class SaleOrder(models.Model):
                 target.display_name
         else:
             head = _("Salla: the customer changed the delivery address after the order was "
-                     "imported. Odoo is updated. If the Aramex waybill was already made, "
-                     "correct it.")
+                     "imported. Odoo is updated. If the order was already set to Completed "
+                     "in Salla, check that its Aramex waybill has the new address.")
             if outcome == "moved":
                 head += " " + _("The previous address is used by other orders and was not "
                                 "edited: this order now ships to %s.") % target.display_name
@@ -843,8 +884,9 @@ class SaleOrder(models.Model):
                      for k, odoo, salla in conflicts]
             body = Markup("<p>%s</p><ul>%s</ul>") % (_(
                 "Salla: the delivery address Odoo already had for this customer was "
-                "kept, and it differs from the one Salla sent. Check which is right "
-                "before shipping (Ops copy Odoo's onto the Aramex waybill)."),
+                "kept, and it differs from the one Salla sent. The Aramex waybill is "
+                "issued from Salla's address: if Odoo's is right, correct it in Salla "
+                "before the order is set to Completed."),
                 Markup("").join(items))
             with self.env.cr.savepoint():
                 # Another building's short code is what Ops would type on the waybill,
@@ -860,6 +902,93 @@ class SaleOrder(models.Model):
         except Exception as e:
             _logger.warning("Salla order %s (%s): address conflict note failed (%s)",
                             self.salla_order_id, self.name, type(e).__name__)
+
+    def _salla_selection_ok(self, fname, key):
+        """True when sale.order has the Studio selection field `fname` with `key`."""
+        field = self._fields.get(fname)
+        return bool(field) and field.type == "selection" \
+            and key in (field.get_values(self.env) or [])
+
+    def _salla_apply_tracking(self, tracking):
+        """Record the waybill Salla issued (mapping.shipment_tracking) in the Studio
+        shipping fields, as mapping.tracking_action decides: the number is written only
+        while the field is empty or still holds Odoo's own last value
+        (salla_tracking_number); a number Ops typed is never overwritten, a differing
+        one from Salla is noted once. Company and tracking URL are set to Aramex only for
+        an Aramex courier and only when empty. -> "write" | "conflict" | "none"."""
+        self.ensure_one()
+        number = mapping.text((tracking or {}).get("tracking_number"))
+        if not number or TRACKING_NUMBER_FIELD not in self._fields:
+            return "none"
+        current = self[TRACKING_NUMBER_FIELD] or ""
+        action = mapping.tracking_action(number, current, self.salla_tracking_number,
+                                         self.salla_tracking_noted, self.salla_status,
+                                         self.salla_pushed_status)
+        if action == "conflict":
+            self.salla_tracking_noted = number
+            self.message_post(body=_(
+                "Salla: the waybill in Salla has tracking number %(s)s, Odoo has %(o)s "
+                "(typed by hand). Odoo's was kept: check which one is right.") % {
+                    "s": number, "o": current}, subtype_xmlid="mail.mt_note")
+            return action
+        if action != "write":
+            return action
+        vals = {TRACKING_NUMBER_FIELD: number, "salla_tracking_number": number}
+        if tracking.get("courier") == mapping.ARAMEX_COURIER:
+            if self._salla_selection_ok(SHIPPING_COMPANY_FIELD, ARAMEX_COMPANY_KEY) \
+                    and not self[SHIPPING_COMPANY_FIELD]:
+                vals[SHIPPING_COMPANY_FIELD] = ARAMEX_COMPANY_KEY
+            if self._salla_selection_ok(TRACKING_URL_FIELD, ARAMEX_TRACKING_URL_KEY) \
+                    and not self[TRACKING_URL_FIELD]:
+                vals[TRACKING_URL_FIELD] = ARAMEX_TRACKING_URL_KEY
+        self.write(vals)
+        if current:
+            body = _("Salla: tracking number changed from %(o)s to %(n)s (new waybill in "
+                     "Salla).") % {"o": current, "n": number}
+        else:
+            body = _("Salla: tracking number %s recorded from Salla's waybill.") % number
+        self.message_post(body=body, subtype_xmlid="mail.mt_note")
+        _logger.info("Salla order %s (%s): shipping details updated from Salla (%s)",
+                     self.salla_order_id, self.name, ", ".join(sorted(vals)))
+        return action
+
+    def _salla_apply_tracking_safe(self, tracking):
+        """_salla_apply_tracking in a savepoint with a catch-all: it runs inside the import
+        and the status refresh, neither of which it may block. A concurrent update or
+        lock (another cron on this order) is re-raised: the sync then ends in "error"
+        and keeps the queue rows, so the number is retried instead of lost."""
+        self.ensure_one()
+        if not tracking:
+            return "none"
+        try:
+            with self.env.cr.savepoint():
+                return self._salla_apply_tracking(tracking)
+        except RETRYABLE_DB_ERRORS:
+            raise
+        except Exception as e:
+            _logger.warning("Salla order %s (%s): shipping details not updated (%s)",
+                            self.salla_order_id, self.name, type(e).__name__)
+            return "none"
+
+    def _salla_set_delivery_method_safe(self, method):
+        """Store the delivery method a webhook carried on an order Odoo already has
+        (the light API detail lacks it). Never replaced by an empty value; own savepoint
+        + catch-all: it must not block the status refresh nor the queue (a concurrent
+        update / lock is re-raised so the queue rows are kept and retried)."""
+        self.ensure_one()
+        method = mapping.text(method)[:mapping.DELIVERY_METHOD_MAX_LEN]
+        if not method or method == self.salla_delivery_method:
+            return False
+        try:
+            with self.env.cr.savepoint():
+                self.salla_delivery_method = method
+            return True
+        except RETRYABLE_DB_ERRORS:
+            raise
+        except Exception as e:
+            _logger.warning("Salla order %s (%s): delivery method not stored (%s)",
+                            self.salla_order_id, self.name, type(e).__name__)
+            return False
 
     def _salla_apply_ship_to_safe(self, ship_to):
         """_salla_apply_ship_to in a savepoint with a catch-all: it runs before the
@@ -901,6 +1030,9 @@ class SaleOrder(models.Model):
         if has_code:
             incomplete = ["|"] + incomplete + [
                 ("partner_shipping_id.x_national_short_code", "in", [False, ""])]
+        # Salla's own address incomplete (v17.0.6.0.0) holds the waybill even when Odoo's
+        # was completed by hand.
+        incomplete = ["|", ("salla_ship_to_incomplete", "=", True)] + incomplete
         # Shipped orders are excluded in the domain, not after it: they would match on
         # every run and fill the batch.
         orders = self.search([
@@ -916,7 +1048,8 @@ class SaleOrder(models.Model):
         for order in orders:
             ship = order.partner_shipping_id
             code = ship.x_national_short_code if has_code else ""
-            if not mapping.address_incomplete(ship.street, code, has_code) or any(
+            if not (mapping.address_incomplete(ship.street, code, has_code)
+                    or order.salla_ship_to_incomplete) or any(
                     p.state == "done" for p in order._salla_out_pickings()):
                 continue
             missing = []
@@ -924,13 +1057,20 @@ class SaleOrder(models.Model):
                 missing.append(_("street"))
             if has_code and not code:
                 missing.append(_("national short code"))
+            what = _("no %s") % " / ".join(missing) if missing else \
+                _("in Salla: no street or short code")
+            body = _("Salla: the delivery address is incomplete (%s). Send the customer "
+                     "Salla's address update link before shipping.") % what
+            if order.salla_ship_to_incomplete \
+                    and order._salla_completed_decision() != "skip":
+                body += " " + _(
+                    "Odoo will not set the order to Completed in Salla (no Aramex "
+                    "waybill) until the address is fixed IN SALLA; fixing it only in "
+                    "Odoo does not reach the waybill.")
             try:
                 with self.env.cr.savepoint():
                     order.salla_address_alerted = True
-                    order._salla_ops_alert(_("Salla: incomplete delivery address"), _(
-                        "Salla: the delivery address is incomplete (no %s). Send the "
-                        "customer Salla's address update link before shipping.") %
-                        " / ".join(missing))
+                    order._salla_ops_alert(_("Salla: incomplete delivery address"), body)
                 alerted += 1
             except Exception as e:
                 # Error type only, like _salla_apply_ship_to_safe: the traceback may
@@ -1175,6 +1315,8 @@ class SaleOrder(models.Model):
             # The address this import used, as a hash: a later order.updated is applied
             # only when the customer changed it in Salla (_salla_apply_ship_to).
             "salla_ship_to_fingerprint": mapping.import_fingerprint(
+                (buyer or {}).get("address")),
+            "salla_ship_to_incomplete": mapping.ship_to_incomplete(
                 (buyer or {}).get("address")),
             "order_line": [(0, 0, l) for l in lines],
             # website_sale mails "abandoned cart" reminders for website quotations; a
@@ -1437,14 +1579,15 @@ class SaleOrder(models.Model):
         """Status of an order we already have (queue, reconcile or push cron). Only
         forward: a confirmable status retries a confirmation that never happened (only
         when the status actually changed, or a failing confirm would post every 30 min),
-        and a cancellation is handled once (_salla_handle_cancel). delivered/completed
-        only refresh salla_status: the order is never locked (Ops, 2026-10-21)."""
+        and a cancellation is handled once (_salla_handle_cancel). completed (set by our
+        own push, v17.0.6.0.0) and delivered only refresh salla_status: the order is never
+        locked (Ops, 2026-10-21)."""
         self.ensure_one()
         previous = self.salla_status
         if status and status != previous:
             self.salla_status = status
         if mapping.is_cancel_status(status):
-            self._salla_handle_cancel(status)
+            self._salla_handle_cancel(status, previous=previous)
             return
         if status and status != previous and self.state in ("draft", "sent") \
                 and mapping.should_confirm(status, self.salla_payment_method) \
@@ -1463,13 +1606,15 @@ class SaleOrder(models.Model):
             and not (has_return and p.return_id)
             and not p.move_ids.origin_returned_move_id)
 
-    def _salla_handle_cancel(self, status):
+    def _salla_handle_cancel(self, status, previous=None):
         """Salla cancelled / refunded / returned the order (Ops, 2026-10-21): nothing
         shipped -> cancel the order and its open deliveries here too, after a full credit
         note when the invoice is posted (F5, backend auto-invoicing on); shipped (or the
         cancel / credit note fails) -> change nothing, Ops gets an activity. Once per
         order (salla_alerted_status): "canceled" then "restored", or the same webhook
-        three times, act once. Refunds are made by hand in the payment gateway."""
+        three times, act once. Refunds are made by hand in the payment gateway.
+        `previous` = salla_status before this one: at completed (or with "completed"
+        pushed) Salla may hold an Aramex waybill, Ops is told to cancel it there."""
         self.ensure_one()
         to_credit, drafted = self._salla_open_invoices()
         action = mapping.cancel_action(
@@ -1481,6 +1626,14 @@ class SaleOrder(models.Model):
                 self.salla_alerted_status = status
             return action
         self.salla_alerted_status = status
+        if mapping.waybill_cancel_alert(action, previous, self.salla_pushed_status):
+            # Before the cancel below, which has its own savepoints and early returns;
+            # once per order like the rest (salla_alerted_status).
+            self._salla_ops_alert(_("Salla: cancel the Aramex waybill"), _(
+                "Salla: the order is now \"%s\" after it was set to Completed in Salla, so "
+                "Salla may already have issued an Aramex waybill for it. Nothing was "
+                "shipped from Odoo: check the order's shipment in Salla and cancel the "
+                "waybill there.") % status)
         if action == "credit_note":
             refunds = self._salla_credit_note(to_credit, status)
             if not refunds:
@@ -1625,6 +1778,33 @@ class SaleOrder(models.Model):
                 "the Salla backend's Accounting Alerts.") % ", ".join(failed.mapped("name")),
                 subtype_xmlid="mail.mt_note")
 
+    def _salla_waybill_hold_alert(self, reason):
+        """Ops side of an invoice problem that stops the tax invoice upload (v17.0.6.0.0):
+        without the upload the order is not set to "completed" in Salla, so Salla issues
+        no Aramex waybill. Once per order (salla_completed_alerted), only while
+        "completed" is still to come (mapping.waybill_hold_alert). Accounting's alert is
+        separate and unchanged. Never raises: it runs inside invoicing and uploads."""
+        self.ensure_one()
+        order = self.sudo()
+        try:
+            if not mapping.waybill_hold_alert(
+                    order.state, order.salla_status, order.salla_pushed_status,
+                    order._salla_out_pickings().mapped("state"),
+                    order.salla_completed_alerted, **order._salla_completed_scope()):
+                return False
+            with self.env.cr.savepoint():
+                order.salla_completed_alerted = True
+                order._salla_ops_alert(_("Salla: no Aramex waybill yet"), _(
+                    "Salla: the invoice of this order is not on Salla (%s). Until it is "
+                    "uploaded, Odoo does not set the order to Completed in Salla, so no "
+                    "Aramex waybill is created. Accounting was alerted. Validating the "
+                    "delivery still sets it to Completed, then Shipped.") % reason)
+            return True
+        except Exception:
+            _logger.warning("Salla order %s: waybill hold alert not created", order.name,
+                            exc_info=True)
+            return False
+
     def _salla_open_invoices(self):
         """Posted customer invoices of the order that no POSTED credit note reverses yet:
         what a cancellation must credit. -> (invoices, drafted): `drafted` = those of
@@ -1668,6 +1848,7 @@ class SaleOrder(models.Model):
                     "to invoice yet (invoice status \"%s\": a product is probably invoiced "
                     "on delivered quantities). Invoice it by hand; it is then uploaded to "
                     "Salla.") % self.invoice_status)
+                self._salla_waybill_hold_alert(_("Odoo has nothing to invoice yet"))
             return "skip"
         journal = backend.invoice_journal_id
         problem = backend._invoice_config_problem()
@@ -1691,6 +1872,7 @@ class SaleOrder(models.Model):
                 "Salla: Odoo could not create the invoice of this order (%s). Nothing was "
                 "posted. Create the invoice by hand: once posted it is uploaded to Salla "
                 "as usual.") % problem)
+            self._salla_waybill_hold_alert(_("Odoo could not create it"))
             return "failed"
         verdict, diff = mapping.total_check(invoice.amount_total, self.salla_total, 0)
         if verdict != "ok":
@@ -1704,6 +1886,8 @@ class SaleOrder(models.Model):
                 "is then uploaded to Salla).") % {
                     "i": mapping.fmt_money(invoice.amount_total),
                     "s": mapping.fmt_money(self.salla_total)}, record=invoice)
+            self._salla_waybill_hold_alert(_("its total differs from what the customer "
+                                             "paid, it was left in draft"))
             return "draft"
         try:
             with self.env.cr.savepoint():
@@ -1717,6 +1901,7 @@ class SaleOrder(models.Model):
                 "Salla: the invoice was created but could not be posted, it stays in "
                 "draft. Fix the cause and post it by hand (it is then uploaded to Salla "
                 "and its payment registered). Error: %s") % str(e)[:300], record=invoice)
+            self._salla_waybill_hold_alert(_("it could not be posted"))
             return "draft"
         _logger.info("Salla order %s (%s): invoice %s posted", self.salla_order_id,
                      self.name, invoice.name)
@@ -1804,10 +1989,53 @@ class SaleOrder(models.Model):
                                           self.salla_pushed_status,
                                           self._salla_out_pickings().mapped("state"))
 
+    def _salla_completed_due(self):
+        """When "completed" may go: the order date + the backend's Completed Delay.
+        date_order is the confirmation time once confirmed (sale's action_confirm), i.e.
+        the import, a minute or so after the customer ordered: never earlier."""
+        self.ensure_one()
+        return mapping.completed_due_at(self.date_order,
+                                        self.salla_backend_id.completed_delay_minutes)
+
+    def _salla_completed_scope(self):
+        """Keyword args of mapping.completed_applies for this order (cutoff, pickup)."""
+        self.ensure_one()
+        return {"order_date": self.date_order,
+                "completed_from": self.salla_backend_id.completed_from,
+                "delivery_method": self.salla_delivery_method or ""}
+
+    def _salla_completed_decision(self, now=None):
+        """mapping.completed_push_decision; `now` None = no delay nor address hold (the
+        button, and deciding whether to mark at all)."""
+        self.ensure_one()
+        return mapping.completed_push_decision(
+            self.state, self.salla_status, self.salla_pushed_status,
+            self._salla_completed_due(), now,
+            address_incomplete=self.salla_ship_to_incomplete,
+            **self._salla_completed_scope())
+
+    def _salla_completed_hold(self, now):
+        """"completed" waits (delay not over, or Salla's address incomplete): next try
+        at the due time, else in 30 min; not a failed attempt. Only the delay gets its
+        own cron trigger, the address re-check rides the 30 min interval."""
+        self.ensure_one()
+        due = self._salla_completed_due()
+        if due and due > now:
+            next_try = due
+            cron = self.env.ref("salla_connector.ir_cron_salla_push_status",
+                                raise_if_not_found=False)
+            if cron:
+                cron.sudo()._trigger(at=next_try)
+        else:
+            next_try = now + timedelta(minutes=mapping.PUSH_RETRY_MINUTES[1])
+        self.salla_push_next_try = next_try
+        return "wait", ""
+
     def _salla_mark_push(self, trigger=True):
         """Called from the picking validation/cancellation (sudo). Only marks the order
         and wakes the push cron: no API call here, the validation must never wait on or
-        fail because of Salla (golden rule 5)."""
+        fail because of Salla (golden rule 5). Replaces a pending "completed" still in
+        its delay: the shipped push sends "completed" first (mapping.push_steps)."""
         for order in self.filtered(lambda o: o.salla_order_id and o.salla_backend_id):
             if order._salla_ship_decision() != "push":
                 continue
@@ -1818,47 +2046,113 @@ class SaleOrder(models.Model):
             if trigger:
                 self.env.ref("salla_connector.ir_cron_salla_push_status").sudo()._trigger()
 
+    def _salla_mark_completed(self, trigger=True):
+        """Called once a tax invoice of the order is on Salla (upload cron, sudo). Marks
+        "completed" for the push cron, due at the end of the backend's Completed Delay,
+        and wakes the cron then. No API call here: the upload code never pushes the
+        status itself. Never replaces a pending status (a pending "shipped" sends
+        "completed" first; a pending "completed" keeps its schedule)."""
+        now = fields.Datetime.now()
+        cron = self.env.ref("salla_connector.ir_cron_salla_push_status",
+                            raise_if_not_found=False)
+        for order in self.filtered(lambda o: o.salla_order_id and o.salla_backend_id):
+            if order.salla_push_pending or order._salla_completed_decision() == "skip":
+                continue
+            due = order._salla_completed_due()
+            next_try = max(now, due) if due else now
+            order.write({"salla_push_pending": mapping.COMPLETED_STATUS,
+                         "salla_push_attempts": 0, "salla_push_next_try": next_try,
+                         "salla_push_error": False, "salla_push_alerted": False})
+            if trigger and cron:
+                cron.sudo()._trigger(at=next_try)
+
+    def _salla_manual_target(self):
+        """Status the button sends (mapping.manual_push_target)."""
+        self.ensure_one()
+        uploaded = bool(self.sudo().invoice_ids.filtered(
+            lambda m: m.move_type == "out_invoice" and m.salla_invoice_id))
+        return mapping.manual_push_target(self.salla_push_pending, self._salla_ship_decision(),
+                                          self._salla_completed_decision(), uploaded)
+
+    def _salla_post_status(self, slug):
+        """POST one status to Salla and record it at once (salla_pushed_status + note), so
+        a later failure of the next step never makes Odoo send this one again."""
+        self.ensure_one()
+        backend = self.salla_backend_id
+        # "completed" issues a waybill: never re-POSTed blindly after a timeout / 5xx
+        # (Salla may have taken it); the next attempt re-reads Salla first and skips.
+        backend._request("POST", "/orders/%s/status" % self.salla_order_id,
+                         payload=mapping.status_payload(
+                             slug, mapping.status_sms(slug, backend.send_status_sms)),
+                         idempotent=slug != mapping.COMPLETED_STATUS)
+        self.salla_pushed_status = slug
+        if slug == mapping.COMPLETED_STATUS:
+            body = _("Salla: order set to \"%s\" in Salla (no SMS to the customer), so "
+                     "Salla issues the Aramex waybill.") % slug
+        else:
+            body = _("Salla: order set to \"%s\" in Salla (every delivery validated).") % slug
+        self.message_post(body=body, subtype_xmlid="mail.mt_note")
+        _logger.info("Salla order %s (%s): status %s pushed", self.salla_order_id,
+                     self.name, slug)
+
     def _salla_push_now(self, manual=False):
         """Send salla_push_pending to Salla for ONE order. -> (outcome, detail)
         outcome: "pushed" | "wait" | "skip" | "failed". `manual`: the button; a failure
-        is reported to whoever clicked instead of retried and alerted.
+        is reported to whoever clicked instead of retried and alerted, and neither the
+        Completed Delay nor the incomplete-address hold applies (Ops chose to send it).
 
         The order is re-read from Salla first: a cancellation whose webhook was lost (or
         is still in the queue) must not be overwritten by "shipped", which could revive
-        it. The push fields are written only after the POST. A fresh status that differs
-        is applied before it (salla_status written, row locked during the POST): a
-        status webhook the queue cron processes meanwhile then fails on this row and is
-        retried ~25 min later, which is harmless.
+        it. A fresh status that differs is applied before it (salla_status written, row
+        locked during the POST): a status webhook the queue cron processes meanwhile then
+        fails on this row and is retried ~25 min later, which is harmless.
+        "completed" still inside its delay, or with an incomplete delivery address ->
+        "wait": next try at the due time (or in 30 min), not counted as an attempt.
+        A "shipped" whose "completed" was never sent POSTs "completed" first
+        (mapping.push_steps); each step is recorded as soon as Salla takes it, so a
+        retry after a failed "shipped" does not resend "completed".
         Not serialised with the button: both may POST "shipped" (two SMS with
         send_status_sms on). Accepted: it needs a click inside the cron's seconds."""
         self.ensure_one()
         backend = self.salla_backend_id
-        target = self.salla_push_pending or mapping.SHIPPED_STATUS
+        target = self._salla_manual_target() if manual \
+            else self.salla_push_pending or mapping.SHIPPED_STATUS
         clear = {"salla_push_pending": False, "salla_push_attempts": 0,
                  "salla_push_next_try": False, "salla_push_error": False}
+        now = fields.Datetime.now()
+        if target == mapping.COMPLETED_STATUS and not manual \
+                and self._salla_completed_decision(now) == "wait":
+            # Local hold first: no GET to Salla every 30 min while it waits.
+            return self._salla_completed_hold(now)
         try:
             with self.env.cr.savepoint():
                 raw = backend._fetch_order(self.salla_order_id)
                 fresh = mapping.order_status(raw) if raw else ""
                 if fresh and fresh != self.salla_status:
                     self._salla_apply_status(fresh)
-                decision = self._salla_ship_decision()
+                if target == mapping.COMPLETED_STATUS:
+                    decision = self._salla_completed_decision(None if manual else now)
+                    if decision == "wait":
+                        return self._salla_completed_hold(now)
+                else:
+                    decision = self._salla_ship_decision()
                 if decision != "push":
                     self.write(clear)
-                    _logger.info("Salla order %s (%s): no status push (%s, Salla status %s)",
-                                 self.salla_order_id, self.name, decision, self.salla_status)
+                    _logger.info("Salla order %s (%s): no %s push (%s, Salla status %s)",
+                                 self.salla_order_id, self.name, target, decision,
+                                 self.salla_status)
                     return decision, self.salla_status or ""
-                backend._request("POST", "/orders/%s/status" % self.salla_order_id,
-                                 payload=mapping.status_payload(target,
-                                                                backend.send_status_sms))
-                self.write(dict(clear, salla_pushed_status=target))
-                self.message_post(body=_(
-                    "Salla: order set to \"%s\" in Salla (every delivery validated).")
-                    % target, subtype_xmlid="mail.mt_note")
+                steps = mapping.push_steps(target, self.salla_status,
+                                           self.salla_pushed_status,
+                                           **self._salla_completed_scope())
+                for slug in steps[:-1]:
+                    self._salla_post_status(slug)
+            # Own savepoint: a failure here keeps the step(s) Salla already accepted.
+            with self.env.cr.savepoint():
+                self._salla_post_status(steps[-1])
+                self.write(clear)
         except Exception as e:
             return self._salla_push_failed(e, target=target, manual=manual)
-        _logger.info("Salla order %s (%s): status %s pushed", self.salla_order_id,
-                     self.name, target)
         return "pushed", target
 
     def _salla_push_failed(self, error, target=None, manual=False):
@@ -1885,13 +2179,15 @@ class SaleOrder(models.Model):
                     "salla_push_error": detail})
         if next_try is None and not manual and not self.salla_push_alerted:
             self.salla_push_alerted = True
+            status = self.salla_push_pending or mapping.SHIPPED_STATUS
+            consequence = _("The delivery in Odoo stays validated.")
+            if status == mapping.COMPLETED_STATUS:
+                consequence = _("Salla has not issued the Aramex waybill for it.")
             self._salla_ops_alert(_("Salla: status push failed"), _(
                 "Salla: Odoo could not set the order to \"%(s)s\" in Salla after %(n)s "
-                "attempt(s). The delivery in Odoo stays validated. Set the status in the "
-                "Salla dashboard by hand, or fix the cause and click \"Push Status to "
-                "Salla\". Error: %(e)s") % {
-                    "s": self.salla_push_pending or mapping.SHIPPED_STATUS, "n": attempts,
-                    "e": detail})
+                "attempt(s). %(c)s Set the status in the Salla dashboard by hand, or fix "
+                "the cause and click \"Push Status to Salla\". Error: %(e)s") % {
+                    "s": status, "n": attempts, "c": consequence, "e": detail})
         return "failed", detail
 
     @api.model
@@ -1903,6 +2199,7 @@ class SaleOrder(models.Model):
         now = fields.Datetime.now()
         testing = getattr(threading.current_thread(), "testing", False)
         self._salla_sweep_unmarked(now, limit)
+        self._salla_sweep_completed(now, limit)
         if not testing:
             # Kept apart from the per-order rollbacks below.
             self.env.cr.commit()
@@ -1938,13 +2235,17 @@ class SaleOrder(models.Model):
     @api.model
     def _salla_sweep_unmarked(self, now, limit):
         """Mark orders a picking hook failed to mark: a delivery done in the last
-        PUSH_SWEEP_WINDOW, nothing pending, nothing pushed. The domain is coarse (any
-        picking matches); _salla_mark_push applies the real rule, and once the push
-        re-reads the order from Salla a stale "skip" stops matching the local decision."""
+        PUSH_SWEEP_WINDOW, nothing (or only "completed") pending or pushed. The domain is
+        coarse (any picking matches); _salla_mark_push applies the real rule, and once the
+        push re-reads the order from Salla a stale "skip" stops matching the local
+        decision. No sweep for "completed" itself: on its first run it would issue
+        waybills for orders uploaded before v17.0.6.0.0 that Ops already made by hand; a
+        missed mark is caught by the shipped push (completed first) or the button."""
         candidates = self.search([
             ("salla_order_id", "!=", False), ("salla_backend_id.active", "=", True),
-            ("state", "=", "sale"), ("salla_push_pending", "=", False),
-            ("salla_pushed_status", "=", False),
+            ("state", "=", "sale"),
+            ("salla_push_pending", "in", [False, mapping.COMPLETED_STATUS]),
+            ("salla_pushed_status", "in", [False, mapping.COMPLETED_STATUS]),
             ("picking_ids.picking_type_code", "=", "outgoing"),
             ("picking_ids.date_done", ">=", now - PUSH_SWEEP_WINDOW)],
             # Newest first: orders that legitimately wait (open backorder) match every
@@ -1958,10 +2259,36 @@ class SaleOrder(models.Model):
                 _logger.warning("Salla order %s: push sweep could not mark it", order.name,
                                 exc_info=True)
 
+    @api.model
+    def _salla_sweep_completed(self, now, limit):
+        """Mark "completed" for orders whose tax invoice reached Salla in the last
+        PUSH_SWEEP_WINDOW but whose mark failed in the upload transaction: nothing
+        pending, nothing pushed. Only documents with salla_uploaded_at (v17.0.6.0.0 on),
+        so the first run never issues waybills for older orders. _salla_mark_completed
+        applies the real rule; a "skip" after the push's fresh GET stops matching it."""
+        moves = self.env["account.move"].search([
+            ("move_type", "=", "out_invoice"), ("salla_uploaded_at", ">=", now - PUSH_SWEEP_WINDOW),
+            ("salla_sale_order_id.state", "=", "sale"),
+            ("salla_sale_order_id.salla_backend_id.active", "=", True),
+            ("salla_sale_order_id.salla_push_pending", "=", False),
+            ("salla_sale_order_id.salla_pushed_status", "=", False)],
+            order="salla_uploaded_at desc, id desc", limit=limit)
+        for order in moves.salla_sale_order_id:
+            try:
+                with self.env.cr.savepoint():
+                    # No trigger: a due time ahead is caught by the 30 min interval.
+                    order._salla_mark_completed(trigger=False)
+            except Exception:
+                _logger.warning("Salla order %s: completed sweep could not mark it",
+                                order.name, exc_info=True)
+
     def action_salla_push_status(self):
         """Manual retry for Ops: reset the attempts and push now, reporting the outcome.
-        Same path as the cron (fresh GET, same decision), run as OdooBot like the other
-        Salla buttons; rights are checked here since any method is callable over RPC."""
+        Same path as the cron (fresh GET, same decision) except that a "completed" does
+        not wait for the Completed Delay nor a complete address; it sends "shipped" once
+        every delivery is done, else what is pending or due (_salla_manual_target).
+        Run as OdooBot like the other Salla buttons; rights are checked here since any
+        method is callable over RPC."""
         self.ensure_one()
         if not self.env.user.has_group("sales_team.group_sale_salesman"):
             raise AccessError(_("Only the sales team can push a status to Salla."))
@@ -1975,7 +2302,8 @@ class SaleOrder(models.Model):
         messages = {
             "pushed": (_("Salla status set to \"%s\".") % detail, False),
             "wait": (_("Not pushed: not every delivery of this order is validated yet "
-                       "(or none is)."), True),
+                       "(or none is). \"completed\" is sent once its tax invoice is on "
+                       "Salla."), True),
             "skip": (_("Nothing to push: already sent, or Salla is already at \"%s\".")
                      % (detail or "?"), False),
             "failed": (_("Salla refused or did not answer: %s") % detail, True),

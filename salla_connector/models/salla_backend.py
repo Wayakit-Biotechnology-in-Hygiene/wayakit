@@ -44,7 +44,15 @@ SECRET_GROUP = "base.group_system"
 # backend to another store / app, or (expiry) forces/suppresses token refreshes.
 # import_orders (F8): switching it on for a store whose orders another connector still
 # imports (Tecfy) would create every order twice.
-SYSTEM_WRITE_FIELDS = ("store_id", "client_id", "token_expires_at", "import_orders")
+# completed_from (v17.0.6.0.0): moving it back would issue Salla waybills for orders
+# whose waybill Ops already typed by hand.
+SYSTEM_WRITE_FIELDS = ("store_id", "client_id", "token_expires_at", "import_orders",
+                       "completed_from")
+# Queue columns from the webhook body (not PII) kept on the surviving row of an order
+# when its duplicate rows are deleted (_queue_bookkeeping).
+QUEUE_CARRIED_FIELDS = (("delivery_method",), ("tracking_number", "tracking_courier"))
+# create(): a completed_from this recent counts as the form's default, not a choice.
+COMPLETED_FROM_GRACE = timedelta(days=1)
 # Columns the dedicated token cursor may write. Column names are interpolated into the
 # UPDATE from THIS tuple only, never from caller input.
 TOKEN_COLUMNS = ("access_token", "refresh_token", "token_expires_at", "token_scope", "store_id")
@@ -186,15 +194,35 @@ class SallaBackend(models.Model):
         "res.users", "salla_backend_ops_alert_user_rel", "backend_id", "user_id",
         string="Ops Alerts",
         help="Get a To-Do activity on the sale order when Odoo could not set it to "
-             "\"shipped\" in Salla, or when Salla cancels an order Odoo must not cancel "
-             "by itself (already shipped, invoice posted). Ops decided: the operations "
-             "lead and the general Operations account. Empty = Notify on New Order users.",
+             "\"completed\" or \"shipped\" in Salla, when an invoice problem holds the "
+             "Aramex waybill (the order is not set to Completed), or when Salla cancels "
+             "an order Odoo must not cancel by itself (already shipped, invoice posted, "
+             "waybill possibly issued). Ops decided: the operations lead and the general "
+             "Operations account. Empty = Notify on New Order users.",
         domain=[("share", "=", False)])
     send_status_sms = fields.Boolean(
         string="Send Status SMS", default=True,
-        help="Sent with every status Odoo pushes (send_status_sms): Salla notifies the "
-             "customer of the new status. On by default: customer messages come from "
-             "Salla, not Odoo. Off = the status changes silently.")
+        help="Sent with the \"shipped\" status Odoo pushes (send_status_sms): Salla "
+             "notifies the customer. On by default: customer messages come from Salla, "
+             "not Odoo. Off = silent. Every other status Odoo sets (in progress, "
+             "completed) never texts the customer.")
+    # v17.0.6.0.0: "completed" makes Salla's Aramex integration issue the waybill.
+    completed_delay_minutes = fields.Integer(
+        string="Completed Delay (min)", default=mapping.COMPLETED_DELAY_DEFAULT,
+        help="Once the order's tax invoice is uploaded, Odoo sets the order to "
+             "\"completed\" in Salla (Salla's Aramex integration then issues the "
+             "waybill), but not earlier than this many minutes after the order date, so "
+             "an address the customer corrects right after ordering is in Odoo and Salla "
+             "before the waybill exists. It also waits while the delivery address has no "
+             "street or short code. 0 = right after the upload. Never sends an SMS. "
+             "Validating the delivery sets \"completed\" at once (then \"shipped\").")
+    completed_from = fields.Datetime(
+        string="Completed From", default=fields.Datetime.now, copy=False,
+        help="UTC, admin only. Only orders dated from this moment on are set to "
+             "\"completed\" in Salla (set when the field was created, i.e. the upgrade): "
+             "older orders had their Aramex waybill typed by hand, a second one from "
+             "Salla would duplicate it. Empty = never (no order is set to Completed). "
+             "Pickup orders never are.")
     # --- F5: invoices (proposal C: Odoo is the only ZATCA issuer), payments ---
     # Opt-in: every invoice posted in INV goes to ZATCA for good, so a module upgrade
     # must never start posting on its own. Switched on deliberately at go-live.
@@ -371,6 +399,13 @@ class SallaBackend(models.Model):
         base = self.env["ir.config_parameter"].sudo().get_param("web.base.url", "")
         return base.rstrip("/") + "/sl/webhook"
 
+    @api.constrains("completed_delay_minutes")
+    def _check_completed_delay(self):
+        for backend in self:
+            if backend.completed_delay_minutes < 0:
+                raise ValidationError(_("Completed Delay cannot be negative (0 = right "
+                                        "after the invoice upload)."))
+
     @api.constrains("base_url", "token_url")
     def _check_salla_urls(self):
         for backend in self.sudo():
@@ -390,11 +425,19 @@ class SallaBackend(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
+        # The form sends completed_from's default (when it was opened): empty or a recent
+        # value only narrows what gets "completed"; moving it back stays admin-only.
+        recent = fields.Datetime.now() - COMPLETED_FROM_GRACE
         for vals in vals_list:
             # Duplicate puts import_orders (copy=True) in the vals: on, the default, is no
             # privileged choice. Copying a catalog-only backend (off) stays admin-only.
-            self._check_system_write({k: v for k, v in vals.items()
-                                      if not (k == "import_orders" and v)})
+            free = set()
+            if vals.get("import_orders"):
+                free.add("import_orders")
+            cutoff = vals.get("completed_from")
+            if not cutoff or fields.Datetime.to_datetime(cutoff) >= recent:
+                free.add("completed_from")
+            self._check_system_write({k: v for k, v in vals.items() if k not in free})
         return super().create(vals_list)
 
     def write(self, vals):
@@ -802,8 +845,16 @@ class SallaBackend(models.Model):
                                 "keys: %s", self.name, event, mapping.payload_keys(payload))
                 return "ignored:no-order-id"
             # Only the address and the receiver's phone/email leave the body (whitelisted
-            # keys): the API detail the import reads has none since 2026-09-01.
-            self._enqueue_order(order_id, event, ship_to=mapping.webhook_ship_to(payload))
+            # keys), plus the delivery method: the API detail the import reads has none
+            # of them since 2026-09-01.
+            keys = mapping.webhook_shipment_keys(payload)
+            if keys:
+                # Keys only: the shipment field names are from the docs, unconfirmed.
+                _logger.info("Salla backend %s: %s for order %s, shipment keys: %s",
+                             self.name, event, order_id, keys)
+            self._enqueue_order(order_id, event, ship_to=mapping.webhook_ship_to(payload),
+                                delivery_method=mapping.webhook_delivery_method(payload),
+                                tracking=mapping.webhook_shipment_tracking(payload))
             return "queued"
         if event == mapping.REVIEW_EVENT:
             # Structure only, no values: this body shape was never seen. The controller
@@ -841,7 +892,8 @@ class SallaBackend(models.Model):
             self.env.ref("salla_connector.ir_cron_salla_review_rewards").sudo()._trigger()
         return True
 
-    def _enqueue_order(self, order_id, event, ship_to=None):
+    def _enqueue_order(self, order_id, event, ship_to=None, delivery_method="",
+                       tracking=None):
         """Queue a Salla order id for the import cron and wake it up. No API call and no
         write on salla_backend here (webhook rules above _set_token_cache).
 
@@ -851,19 +903,24 @@ class SallaBackend(models.Model):
         new due row and is processed on the next run (which this call triggers).
 
         `ship_to` = mapping.webhook_ship_to(body): stored on the row (PII, see the field)
-        for _sync_order; None/{} for manual rows and events without an address."""
+        for _sync_order; None/{} for manual rows and events without an address.
+        `delivery_method` = mapping.webhook_delivery_method(body), "" when not sent.
+        `tracking` = mapping.webhook_shipment_tracking(body), None when not sent."""
         self.ensure_one()
         order_id = mapping.clean_id(order_id)
         if not order_id:
             return False
+        tracking = tracking or {}
         self.env.cr.execute("""
             INSERT INTO salla_order_queue
                 (backend_id, salla_order_id, event, state, attempts, ship_to_json,
+                 delivery_method, tracking_number, tracking_courier,
                  create_uid, write_uid, create_date, write_date)
-            VALUES (%s, %s, %s, 'pending', 0, %s, %s, %s,
+            VALUES (%s, %s, %s, 'pending', 0, %s, %s, %s, %s, %s, %s,
                     now() at time zone 'UTC', now() at time zone 'UTC')
         """, (self.id, order_id, event or "manual", mapping.dump_ship_to(ship_to),
-              self.env.uid, self.env.uid))
+              delivery_method or None, tracking.get("tracking_number") or None,
+              tracking.get("courier") or None, self.env.uid, self.env.uid))
         self.env.ref("salla_connector.ir_cron_salla_order_queue").sudo()._trigger()
         return True
 
@@ -1110,6 +1167,8 @@ class SallaBackend(models.Model):
             # Read here, while the rows still exist (_queue_bookkeeping deletes them), and
             # before the API call so an unreachable Salla does not hold it back. Own
             # savepoint + catch-all inside: never blocks the status below nor the queue.
+            # The delivery method first: a pickup order takes no address.
+            existing._salla_set_delivery_method_safe(self._queued_delivery_method(order_id))
             existing._salla_apply_ship_to_safe(self._queued_ship_to(order_id))
         if summary is not None:
             norm = mapping.normalize_order(summary) or {}
@@ -1125,6 +1184,10 @@ class SallaBackend(models.Model):
             return "error", None, "order %s not readable from the API" % order_id
         if existing:
             existing._salla_apply_status(order["status"])
+            if summary is None:
+                # Queue path, after the status refresh (the waybill gate reads it): the
+                # waybill appears after the import (completed), status webhooks bring it.
+                existing._salla_apply_tracking_safe(self._queued_tracking(order_id))
             return "known", order["created_at"], ""
         if not mapping.should_import(order["status"]):
             return "not_importable", order["created_at"], order["status"]
@@ -1167,6 +1230,10 @@ class SallaBackend(models.Model):
         # only) because its output reaches log lines; buyer() goes straight to the partner.
         # The API detail has no address: it comes from the webhook, via the queue.
         detail = mapping.with_ship_to(raw, self._queued_ship_to(order_id))
+        # The light detail lacks delivery_method (prod 2026-12-03): the webhook's wins,
+        # the detail's is the fallback, never replaced by an empty one.
+        order["delivery_method"] = self._queued_delivery_method(order_id) \
+            or order.get("delivery_method") or ""
         so = SaleOrder._create_from_salla(self, order, plan, products,
                                           buyer=mapping.buyer(detail))
         if not so:
@@ -1177,6 +1244,8 @@ class SallaBackend(models.Model):
             if winner:
                 winner._salla_apply_status(order["status"])
             return "known", order["created_at"], ""
+        # An order imported late (already completed in Salla) may carry its waybill.
+        so._salla_apply_tracking_safe(self._queued_tracking(order_id))
         _logger.info("Salla order %s (%s) imported as %s, state %s", order["reference"],
                      order_id, so.name, so.state)
         return "created", order["created_at"], ""
@@ -1192,6 +1261,37 @@ class SallaBackend(models.Model):
             [("backend_id", "=", self.id), ("salla_order_id", "=", order_id),
              ("ship_to_json", "!=", False)], order="id desc", limit=1)
         return mapping.load_ship_to(row.ship_to_json) if row else {}
+
+    def _queued_tracking(self, order_id):
+        """{"tracking_number", "courier"} of the NEWEST queue row of this order that
+        carries one (a new waybill replaces an older one), None if none."""
+        row = self.env["salla.order.queue"].sudo().search(
+            [("backend_id", "=", self.id), ("salla_order_id", "=", order_id),
+             ("tracking_number", "!=", False)], order="id desc", limit=1)
+        if not row:
+            return None
+        return {"tracking_number": row.tracking_number,
+                "courier": row.tracking_courier or ""}
+
+    def _queue_carried(self, group):
+        """Newest non-empty webhook values of `group` (not PII) to keep on the row that
+        stays when its duplicates are deleted. -> vals dict."""
+        vals = {}
+        for fnames in QUEUE_CARRIED_FIELDS:
+            # A tuple moves together, from the newest row whose first field is set (a
+            # tracking number with its own courier, never another row's).
+            row = next((r for r in group.sorted("id", reverse=True) if r[fnames[0]]), None)
+            if row:
+                vals.update({f: row[f] or False for f in fnames})
+        return vals
+
+    def _queued_delivery_method(self, order_id):
+        """The delivery method the NEWEST queue row of this order carries, "" if none
+        (same reasons as _queued_ship_to)."""
+        row = self.env["salla.order.queue"].sudo().search(
+            [("backend_id", "=", self.id), ("salla_order_id", "=", order_id),
+             ("delivery_method", "!=", False)], order="id desc", limit=1)
+        return row.delivery_method or ""
 
     def _sync_order_safe(self, order_id, summary=None):
         """_sync_order in a savepoint: one bad order never takes the batch down with it."""
@@ -1280,8 +1380,10 @@ class SallaBackend(models.Model):
                 # Never kept past the hold, even when the order date is unreadable
                 # (holds_cursor is True for created=None): the PII must leave.
                 if keep.create_date >= now - timedelta(days=mapping.PENDING_HOLD_DAYS):
+                    carried = self._queue_carried(group)
                     (group - keep).unlink()
-                    keep.sudo().write({"last_try": now, "last_error": detail or outcome})
+                    keep.sudo().write(dict(carried, last_try=now,
+                                           last_error=detail or outcome))
                     return
         if outcome in ("created", "known", "not_importable"):
             # not_importable (payment_pending/cancelled): a later status webhook queues
@@ -1303,8 +1405,9 @@ class SallaBackend(models.Model):
         # before that one is deleted, or the order would import without it next run.
         ship_to = next((r.ship_to_json for r in group.sudo().sorted("id", reverse=True)
                         if r.ship_to_json), False)
+        carried = self._queue_carried(group)
         (group - keep).unlink()
-        vals = {"last_try": now, "last_error": detail or outcome}
+        vals = dict(carried, last_try=now, last_error=detail or outcome)
         if ship_to:
             vals["ship_to_json"] = ship_to
         if outcome == "error":

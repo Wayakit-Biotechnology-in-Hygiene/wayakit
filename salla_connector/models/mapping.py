@@ -1091,7 +1091,22 @@ def holds_cursor(status, created_at, now, pending_days=PENDING_HOLD_DAYS):
 # (order 765844026 = S02378): 201 from under_review, no shipment needed.
 SHIPPED_STATUS = "shipped"
 # Salla is already there or past it: pushing "shipped" would move the order BACK.
-SHIPPED_OR_LATER_STATUSES = {"shipped", "delivering", "delivered", "completed", "closed"}
+# "completed" is NOT here (v17.0.6.0.0): it comes before shipped in our flow.
+SHIPPED_OR_LATER_STATUSES = {"shipped", "delivering", "delivered", "closed"}
+# v17.0.6.0.0 (Mafer, 2026-12-07): "completed" (تم التنفيذ) makes Salla's Aramex
+# integration issue the waybill. Pushed once the tax invoice is on Salla, never before
+# the backend's delay after the order date (late address changes land first), without
+# SMS, and only forward from these statuses.
+COMPLETED_STATUS = "completed"
+PRE_COMPLETED_STATUSES = {"under_review", "in_progress", "processing"}
+COMPLETED_OR_LATER_STATUSES = SHIPPED_OR_LATER_STATUSES | {COMPLETED_STATUS}
+# Statuses Odoo pushes, in Salla's order: what was pushed covers everything before it.
+_PUSH_RANK = {COMPLETED_STATUS: 1, SHIPPED_STATUS: 2}
+# Pushed without SMS whatever the backend says: the customer hears at "shipped".
+SILENT_STATUSES = {COMPLETED_STATUS}
+COMPLETED_DELAY_DEFAULT = 60
+# salla.order.delivery_method of a pickup order: no waybill, so never "completed".
+PICKUP_METHOD = "pickup"
 # Retry delays (minutes) after the 1st, 2nd and 3rd failed push; the 4th failure gives
 # up and alerts Ops once. Short first: most failures are a blip (token refresh, 5xx).
 PUSH_RETRY_MINUTES = (5, 30, 120)
@@ -1114,13 +1129,138 @@ def ship_push_decision(order_state, salla_status, pushed_status, out_picking_sta
     if not states or any(s not in _PICKING_FINAL_STATES for s in states) \
             or "done" not in states:
         return "wait"
-    if _canon_status(pushed_status) == SHIPPED_STATUS:
+    if pushed_at_least(pushed_status, SHIPPED_STATUS):
         return "skip"
     status = _canon_status(salla_status)
     if status in SHIPPED_OR_LATER_STATUSES or status in CANCEL_STATUSES \
             or status in NOT_IMPORTABLE_STATUSES:
         return "skip"
     return "push"
+
+
+def pushed_at_least(pushed_status, slug):
+    """True when what Odoo pushed (salla_pushed_status) is `slug` or a later status:
+    "shipped" pushed covers "completed" (orders shipped before v17.0.6.0.0 included)."""
+    want = _PUSH_RANK.get(_canon_status(slug))
+    return bool(want) and _PUSH_RANK.get(_canon_status(pushed_status), 0) >= want
+
+
+def completed_applies(order_date, completed_from=None, delivery_method=""):
+    """Whether "completed" is part of this order's flow at all. Not for pickup (no
+    waybill; empty / unknown method = shipping), nor for an order dated before the
+    backend's "Completed From" cutoff: Ops typed those waybills by hand in Aramex, a
+    second one from Salla would duplicate it. No cutoff = never (switched off)."""
+    if _canon_status(delivery_method) == PICKUP_METHOD or not completed_from:
+        return False
+    return bool(order_date) and order_date >= completed_from
+
+
+def ship_to_incomplete(addr):
+    """Whether the delivery address SALLA holds (shipping_address() of its webhook) has
+    no street or no valid national short code: Salla issues the waybill from that
+    address, so "completed" waits for the customer to fix it there. No address at all
+    (pickup, webhook lost) -> False: unknown is not incomplete."""
+    if not isinstance(addr, dict) or not addr:
+        return False
+    return address_incomplete(addr.get("street"), addr.get("short_code"), True)
+
+
+def completed_due_at(order_date, delay_minutes):
+    """Earliest time "completed" may be pushed: the order date + the backend's delay
+    (negative / empty = 0). None without a date (then no wait)."""
+    if not order_date:
+        return None
+    try:
+        minutes = max(0, int(delay_minutes or 0))
+    except (TypeError, ValueError):
+        minutes = 0
+    return order_date + timedelta(minutes=minutes)
+
+
+def completed_push_decision(order_state, salla_status, pushed_status, due_at=None, now=None,
+                            order_date=None, completed_from=None, delivery_method="",
+                            address_incomplete=False):
+    """Whether Odoo must set the order to "completed" in Salla. -> "push" | "wait" | "skip"
+
+    "skip": the order is not a confirmed sale, "completed" (or "shipped") was already
+    pushed (remembered: webhooks arrive repeated and out of order), completed_applies
+    is False (pickup, before the cutoff), or Salla is not at a pre-completed status
+    (already completed or later, cancelled, unpaid, unknown): never backwards, never
+    reviving. "wait" (only with `now`, the automatic path; the button and the WH/OUT
+    force it): before `due_at`, or the delivery address is incomplete (the waybill is
+    issued from Salla's address, so it must be fixed first)."""
+    if text(order_state) != "sale" or pushed_at_least(pushed_status, COMPLETED_STATUS):
+        return "skip"
+    if not completed_applies(order_date, completed_from, delivery_method):
+        return "skip"
+    if _canon_status(salla_status) not in PRE_COMPLETED_STATUSES:
+        return "skip"
+    if now is not None and ((due_at and now < due_at) or address_incomplete):
+        return "wait"
+    return "push"
+
+
+def push_steps(target, salla_status, pushed_status, order_date=None, completed_from=None,
+               delivery_method=""):
+    """Statuses to POST, in order, for a push whose decision is "push". A "shipped" push
+    whose "completed" was never sent (WH/OUT validated inside the delay, or the invoice
+    not uploaded) sends "completed" first, so Salla always issues the waybill; not when
+    Salla is already past the pre-completed statuses (set by hand), nor when
+    completed_applies is False (pickup, before the cutoff: "shipped" only, as before)."""
+    target = _canon_status(target)
+    if target == SHIPPED_STATUS and not pushed_at_least(pushed_status, COMPLETED_STATUS) \
+            and _canon_status(salla_status) in PRE_COMPLETED_STATUSES \
+            and completed_applies(order_date, completed_from, delivery_method):
+        return [COMPLETED_STATUS, SHIPPED_STATUS]
+    return [target]
+
+
+def manual_push_target(pending, ship_decision, completed_decision, invoice_uploaded):
+    """What the "Push Status to Salla" button sends: "shipped" when every delivery is
+    done (its push sends "completed" first if needed), else the pending status, else
+    "completed" only once the tax invoice is on Salla (the button never issues a waybill
+    before the invoice), else "shipped" (its decision then explains why nothing goes)."""
+    if ship_decision == "push":
+        return SHIPPED_STATUS
+    if _canon_status(pending):
+        return _canon_status(pending)
+    if invoice_uploaded and completed_decision != "skip":
+        return COMPLETED_STATUS
+    return SHIPPED_STATUS
+
+
+def status_sms(slug, send_status_sms):
+    """send_status_sms for a push: the backend flag for "shipped" only. Every other
+    status Odoo sets (in_progress before an invoice upload, completed) is silent: the
+    business wants the customer texted once, when the parcel leaves (2026-12-07)."""
+    return bool(send_status_sms) and _canon_status(slug) == SHIPPED_STATUS
+
+
+def waybill_hold_alert(order_state, salla_status, pushed_status, out_picking_states,
+                       alerted=False, order_date=None, completed_from=None,
+                       delivery_method=""):
+    """Whether Ops must hear that an invoice problem holds the tax invoice upload, so the
+    order is not set to "completed" and Salla issues no Aramex waybill. Not when told
+    already, when "completed" would not be pushed anyway (completed_push_decision skip:
+    pickup, before the cutoff...), or when a delivery is done (the shipped push sends
+    "completed" first)."""
+    if alerted or any(text(s) == "done" for s in (out_picking_states or [])):
+        return False
+    return completed_push_decision(order_state, salla_status, pushed_status,
+                                   order_date=order_date, completed_from=completed_from,
+                                   delivery_method=delivery_method) != "skip"
+
+
+def waybill_cancel_alert(action, previous_status, pushed_status):
+    """Whether a cancellation (cancel_action's `action`) must also tell Ops that Salla
+    may already hold an Aramex waybill to cancel there: Salla was at completed or later
+    before the cancel, or Odoo pushed "completed". Only when nothing left the warehouse
+    in Odoo ("cancel" / "credit_note" / "alert_invoiced"): after shipping, the parcel
+    travels on that waybill and the existing alert sends Ops to the courier."""
+    if action not in ("cancel", "credit_note", "alert_invoiced"):
+        return False
+    return _canon_status(previous_status) in COMPLETED_OR_LATER_STATUSES \
+        or pushed_at_least(pushed_status, COMPLETED_STATUS)
 
 
 def status_payload(slug, send_sms):
@@ -1426,6 +1566,124 @@ def webhook_ship_to(payload):
     return kept if shipping_address({"shipments": [{"ship_to": kept}]}) else {}
 
 
+DELIVERY_METHOD_MAX_LEN = 32
+# v17.0.6.0.0: the Aramex waybill Salla issues after "completed" shows up in the order
+# webhooks' data.shipments[]. Keys from Salla's docs (type, courier_name,
+# tracking_number, shipping_number), NOT yet seen in a real payload: read tolerantly,
+# keys logged (webhook_shipment_keys) until confirmed.
+ARAMEX_COURIER = "aramex"
+_ARAMEX_MARKERS = ("aramex", "أرامكس", "ارامكس")
+_NO_TRACKING = {"", "0", "none", "null", "false"}
+TRACKING_MAX_LEN = 64
+
+
+def _tracking_value(value):
+    """A tracking / shipping number as text, "" for None, 0, "0", "null" and the like."""
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    value = " ".join(text(value).split())
+    return "" if value.lower() in _NO_TRACKING else value[:TRACKING_MAX_LEN]
+
+
+def _shipment_list(order):
+    shipments = order.get("shipments") if isinstance(order, dict) else None
+    if isinstance(shipments, dict):
+        shipments = [shipments]
+    return [s for s in shipments if isinstance(s, dict)] if isinstance(shipments, list) \
+        else []
+
+
+def shipment_tracking(order):
+    """{"tracking_number", "courier"} of the order's current outbound waybill, or None.
+
+    The LAST shipments[] entry (a re-issued waybill comes after the old one) that is not
+    a return (no type = a shipment), not cancelled, and carries a real tracking_number.
+    shipping_number is not read until a real payload shows what it holds. courier =
+    "aramex" when courier_name names Aramex (English or Arabic), else the name
+    lower-cased ("" when absent)."""
+    found = None
+    for shipment in _shipment_list(order):
+        if _canon_status(shipment.get("type")) == "return":
+            continue
+        status = shipment.get("status")
+        status = _canon_status(status.get("slug") if isinstance(status, dict) else status)
+        if status in ("cancelled", "canceled"):
+            continue
+        number = _tracking_value(shipment.get("tracking_number"))
+        if not number:
+            continue
+        name = _label(shipment.get("courier_name")).lower()
+        courier = ARAMEX_COURIER if any(m in name for m in _ARAMEX_MARKERS) else name
+        found = {"tracking_number": number, "courier": courier[:DELIVERY_METHOD_MAX_LEN]}
+    return found
+
+
+def waybill_possible(salla_status, pushed_status):
+    """A waybill can exist once Odoo pushed "completed" (or shipped), or Salla is at
+    completed or later: before that a shipments[] entry is not Aramex's waybill."""
+    return pushed_at_least(pushed_status, COMPLETED_STATUS) \
+        or _canon_status(salla_status) in COMPLETED_OR_LATER_STATUSES
+
+
+def tracking_action(incoming, current, last_written, last_noted, salla_status,
+                    pushed_status):
+    """What to do with Salla's tracking number. -> "write" | "conflict" | "none"
+
+    `current` = the order's tracking field, `last_written` = what Odoo itself wrote
+    there last, `last_noted` = the Salla number last reported as a conflict.
+    "none": no number, no waybill possible yet (waybill_possible), Odoo already shows
+    it, or this same conflict was reported already. "write": the field is empty or still
+    holds Odoo's own last value (a new waybill replaces the old one). "conflict": Ops
+    typed another number: never overwritten, reported once per Salla value."""
+    incoming, current = text(incoming), text(current)
+    if not incoming or not waybill_possible(salla_status, pushed_status) \
+            or current == incoming:
+        return "none"
+    if not current or current == text(last_written):
+        return "write"
+    return "none" if incoming == text(last_noted) else "conflict"
+
+
+def _webhook_order(payload):
+    """The order dicts an order webhook may carry: data itself, then data.order (a
+    status change / refund body may nest it; shape unverified)."""
+    if not isinstance(payload, dict) or event_name(payload) not in ORDER_EVENTS:
+        return []
+    data = payload.get("data")
+    if not isinstance(data, dict):
+        return []
+    nested = data.get("order")
+    return [data] + ([nested] if isinstance(nested, dict) else [])
+
+
+def webhook_shipment_tracking(payload):
+    """shipment_tracking() of an order webhook body (any ORDER_EVENTS), or None."""
+    for order in _webhook_order(payload):
+        found = shipment_tracking(order)
+        if found:
+            return found
+    return None
+
+
+def webhook_shipment_keys(payload):
+    """Sorted keys (never values) of the shipments[] entries of an order webhook: logged
+    until the real names are confirmed."""
+    keys = set()
+    for order in _webhook_order(payload):
+        for shipment in _shipment_list(order):
+            keys.update(str(k) for k in shipment)
+    return sorted(keys)
+
+
+def webhook_delivery_method(payload):
+    """data.delivery_method of an order.created / order.updated webhook ("shipping",
+    "pickup", ...), "" for other events or when absent. The light API detail lacks it
+    (prod 2026-12-03), so the queue row carries it to the order. Not PII."""
+    if not isinstance(payload, dict) or event_name(payload) not in ADDRESS_EVENTS:
+        return ""
+    return delivery_method(payload.get("data"))[:DELIVERY_METHOD_MAX_LEN]
+
+
 def dump_ship_to(ship_to):
     """JSON text for the queue row, or None (stored as NULL) when there is nothing."""
     return json.dumps(ship_to, ensure_ascii=False, sort_keys=True) if ship_to else None
@@ -1645,11 +1903,12 @@ def same_buyer(contact, buyer):
 
 # ------------------------------------------------------------------ address updates
 # v17.0.5.3.0. Ops type the Aramex waybill by hand from Odoo's delivery address
-# (2026-12-03): Salla cannot print it. The customer often finishes the address ~35 s
-# after order.created, in an order.updated that reaches Odoo after the import, so a
-# known order must take it too. These keys of shipping_address() decide "the customer
-# changed the address": the building number and the district already live inside
-# street / street2, additional_number is never read, and the country is always SA.
+# (2026-12-03): Salla cannot print it (v17.0.6.0.0: Salla issues it at "completed").
+# The customer often finishes the address ~35 s after order.created, in an
+# order.updated that reaches Odoo after the import, so a known order must take it too.
+# These keys of shipping_address() decide "the customer changed the address": the
+# building number and the district already live inside street / street2,
+# additional_number is never read, and the country is always SA.
 ADDRESS_KEYS = ("street", "street2", "city", "zip", "short_code")
 # A change this soon after the import cannot have reached an Aramex waybill yet.
 ADDRESS_CHANGE_QUIET_MINUTES = 15

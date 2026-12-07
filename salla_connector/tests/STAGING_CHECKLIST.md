@@ -1,4 +1,4 @@
-# salla_connector: staging checklist (odoo.sh `mainTest` build): F1 (A-I), F2a (J-N), F2b (O), F2a post-meeting (P), F3 (Q), F5 (R), F8 (S), review rewards (W), guest customer id (X), address changed after the import (Y), order attribution and abandoned carts (Z)
+# salla_connector: staging checklist (odoo.sh `mainTest` build): F1 (A-I), F2a (J-N), F2b (O), F2a post-meeting (P), F3 (Q), F5 (R), F8 (S), review rewards (W), guest customer id (X), address changed after the import (Y), order attribution and abandoned carts (Z), "completed" in Salla issues the Aramex waybill (AB)
 
 Manual run by a human on the odoo.sh staging build. There is no local Odoo.
 Run the standalone suite first: `python3 salla_connector/tests/test_mapping.py` must end in `all passed`.
@@ -2436,3 +2436,226 @@ Before pushing: `python3 salla_connector/tests/test_mapping.py` and
 271. **Record.** Ticket: the printed lines of 257, 257a (which backends were `skipped`), 258, 263 (counts, and whether a batch was blocked) and 268, the Source written down in 261, which of 259/260/263/267 were **not run** and why. Only fake/demo values and counts; no real customer data.
 272. **After production go-live (read only, Odoo MCP points to prod).** After the next real Salla orders from Meta ads: count of Salla orders with Campaign set (`campaign_id != False`), a "sales by campaign" group-by, and count of **Open** abandoned carts (`salla.abandoned.cart`, `state = open`) and their `amount_total` sum, carts with `recovered_order_id` set. Open one recent Meta order and check UTM Campaign / Term / Content against the campaign name in Ads Manager (names only, no customer data). Running "Salla: Fill Order Attribution" in **prod** is Mafer's decision (it makes one Salla API call per old order, in batches of 100).
 273. **Before running "Salla: Fill Order Attribution" in prod (read only, Odoo MCP).** Prod is not neutralized, so the guard of 257a does not apply there and every backend's orders are read; `salla_connector.neutralized_store_ids` must **not** exist in prod (check it read-only: `ir.config_parameter` with that key -> no record). The backfill writes up to 100 Salla orders per click (most of them confirmed). An automation that fires on *any* write of a sale order would run once per order (e.g. a WhatsApp or e-mail send to 100 real customers). Through the Odoo MCP, list `base.automation` records with model `sale.order`, `trigger` in (`on_write`, `on_create_or_write`) and **empty** `trigger_field_ids`; for each, note its name, `filter_domain` and action(s). If any could send a message or change data on a Salla order whose only change is the `salla_*` / Campaign / Source / Medium fields: **do not run** the backfill in prod until Mafer decides (narrow the rule's trigger fields by hand in the UI, or skip the backfill). No rules found: OK to run (Mafer's decision). Write the rule names (not customer data) in the ticket.
+
+## AB. "Completed" in Salla issues the Aramex waybill (17.0.6.0.0)
+
+What changed, in plain words:
+- A **waybill** is the Aramex shipping label (it carries the tracking number). Until now Ops typed
+  every waybill **by hand** in Aramex from the Odoo order. From this version Salla's own Aramex
+  integration issues it: Salla does so when the order's status becomes **Completed**
+  (تم التنفيذ, slug `completed`).
+- Once the order's **tax invoice** is on Salla (uploaded by Odoo after ZATCA, the Saudi e-invoicing
+  authority, accepted it; section R), Odoo sets the order to **Completed** in Salla, **without SMS**
+  to the customer, but **not before** the order date + **Completed Delay (min)** (new field on the
+  backend, tab where **Send Status SMS** is; default 60). The delay leaves time for an address the
+  customer corrects right after ordering (section Y) to reach Odoo and Salla before the waybill exists.
+- "Completed" now comes **before** "Shipped". Validating the delivery (**WH/OUT**, the outgoing
+  delivery order in Odoo) still sets **Shipped** (with SMS when **Send Status SMS** is on). If the
+  WH/OUT is validated before "Completed" went (inside the delay, or the invoice is not on Salla yet),
+  Odoo sends **Completed then Shipped**, a few seconds apart, so the waybill always exists.
+- **Ops Alerts** (the backend users who get To-Do activities) get, once per order: **"Salla: no
+  Aramex waybill yet"** when an invoice problem stops the upload (no upload = no Completed = no
+  waybill), and **"Salla: cancel the Aramex waybill"** when Salla cancels an order that was at
+  Completed or later and nothing left the warehouse in Odoo.
+- **Push Status to Salla** (button on the order) with nothing pending sends what is due: Shipped when
+  every delivery is validated, else Completed only if the invoice is already on Salla (it never
+  waits for the delay: Ops chose to send it now).
+- **Completed From** (new backend field, admin only, UTC; filled with the moment of the upgrade):
+  only orders whose **order date** (in Odoo: the confirmation time) is at or after it ever get the
+  Completed step. Older orders get **Shipped only**, as before this version: Ops typed their
+  waybill by hand, a second one from Salla would duplicate it. Moving it back in time would issue
+  waybills for those orders, so only an admin can change it. **Empty = switched off:** no order
+  gets Completed at all (Shipped only for everyone).
+- **Address hold.** The waybill is made by Salla **from the address Salla holds**, not from Odoo's.
+  So while the address **Salla** last sent for the order has no street or no valid national short
+  code (new read-only order field **Salla Address Incomplete**, set at the import and on every
+  `order.updated` that carries an address), Completed **waits**. It is re-checked every **30 min**
+  inside Odoo (no call to Salla while it waits; not a failed attempt). Ops get the "incomplete
+  delivery address" activity of section Y, which now also fires on this flag. Fixing the address
+  only in Odoo does **not** release it: the customer must fix it in Salla. The button and the WH/OUT
+  do not wait: validating the WH/OUT sends Completed then Shipped anyway (with Salla's address).
+- **Pickup** orders (Salla delivery method `pickup`, any spelling) never get Completed: no waybill,
+  Shipped only. The method now comes from the **webhook body** (`order.created` / `order.updated`,
+  `data.delivery_method`), carried by the order queue row, because Salla's light order detail has
+  none (prod 2026-12-03). It is stored at the import and also on an order Odoo already has; a later
+  webhook without it never blanks it. Empty (webhook lost, order imported before this version) =
+  treated as shipping.
+- **Tracking number.** When an order webhook carries the shipment Salla created
+  (`data.shipments[]`, or `data.order.shipments[]`), and only once a waybill can exist (Odoo pushed
+  Completed, or Salla is at Completed or later), Odoo fills the order's Studio fields on the
+  **Shipping details** tab: **Tracking number** (from `tracking_number` only; returns and cancelled
+  shipments are ignored; the **last** valid entry wins, so a re-issued waybill replaces the old
+  one), and, only for an Aramex courier and only when empty, **Shipping company** = ARAMEX and
+  **Tracking URL**. Odoo remembers the last number it wrote itself (**Tracking Number Written by
+  Odoo**, read only): the Tracking number field is only updated while it is empty or still shows
+  that value. A number **typed by hand** by Ops is never overwritten: a chatter note shows Salla's
+  number, once per Salla value. **Shipped** is never ticked by Odoo. A concurrent update on the
+  same order makes the queue keep its rows and retry, so a number is not lost. The
+  shipment field names come from Salla's docs and have not been seen in a real payload yet: every
+  order webhook logs the shipment **key names** (never values) until they are confirmed (307).
+- Orders whose invoice was uploaded **before** this version are never set to Completed by the
+  scheduled job (only invoices with **Uploaded to Salla On** filled, a new field on the invoice's
+  Salla tab, count), and Completed From keeps their WH/OUT to Shipped only.
+- **SMS only on Shipped.** Completed never texts the customer, and neither does the
+  `under_review` -> `in_progress` move Odoo makes before the invoice upload (section R), whatever
+  **Send Status SMS** says.
+- **Completed Delay (min)** cannot be negative (saving a negative value gives an error).
+
+Before pushing: `python3 salla_connector/tests/test_mapping.py` and
+`python3 salla_connector/tests/test_attribution_carts.py` both end in `all passed`.
+
+### AB.1 Staging (demo store `461067869`, no Aramex)
+
+The demo store has **no Aramex**: Completed only changes the status, no waybill is created. The demo
+checkout is in maintenance (section Z), so orders are created **from the Salla demo dashboard** for an
+existing demo test customer, always with **2 x P1 + 1 x P2** and a **non-zero coupon or discount**
+when the dashboard allows (never 1 unit only). **No Odoo user is created** anywhere in this section.
+Staging crons are switched off by the database neutralization: every run below is started by hand with
+the shell helpers of sections Q (`push`, `picks`, `acts`, `run_push`) and R (`moves`, `run_inv`,
+`salla_docs`), plus these:
+```python
+from odoo.addons.salla_connector.models.salla_backend import SallaBackend
+def slug(salla_id):     # Salla's current status of the order (slug only)
+    return mapping.order_status(b._fetch_order(salla_id) or {})
+def run_queue():        # process queued webhooks now (status updates, cancellations)
+    env.ref("salla_connector.ir_cron_salla_order_queue").method_direct_trigger()
+    env.cr.commit()
+_orig_request = SallaBackend._request
+def spy_on():           # print every status POST (slug + send_status_sms), this shell only
+    def _spy(self, method, path, *a, **kw):
+        if method == "POST" and path.endswith("/status"):
+            print("POST status", kw.get("payload"))
+        return _orig_request(self, method, path, *a, **kw)
+    SallaBackend._request = _spy
+def spy_off():
+    SallaBackend._request = _orig_request
+def inv_up(salla_id):   # tax invoice upload fields
+    return [(m.name, m.salla_upload_state, bool(m.salla_invoice_id), m.salla_uploaded_at)
+            for m in so(salla_id).invoice_ids.filtered(lambda m: m.move_type == "out_invoice")]
+```
+`run_push()` with `spy_on()` prints the exact bodies Odoo sends to Salla. That is how "no SMS on
+Completed" is checked without texting anyone.
+
+288. **Build and upgrade.** Build green; Apps > Salla Connector shows **17.0.6.0.0** (press **Upgrade** if the build did not). No ERROR for `salla_connector` in the build log. The backend is still bound to the demo store (Store ID `461067869`, **Test Connection** green; if the build number changed, update the Webhook URL in the Partners Portal, without publishing, as in step 37). Backend form, group **Order Status to Salla**: **Send Status SMS** and **Completed Delay (min)** with help text; the existing backend shows **60**, and **Completed From** shows the upgrade time (your browser's time zone; stored in UTC). As admin, type `-5` in Completed Delay and save: an error, nothing saved (discard). As a sales manager who is **not** admin (existing user only), Completed From is read-only. Shell, right after the upgrade: `print(env["sale.order"].search_count([("salla_push_pending", "=", "completed")]), env["account.move"].search_count([("salla_uploaded_at", "!=", False)]))` -> `0 0` (no old order is waiting for Completed, no old invoice counts as uploaded by this version).
+289. **First push run touches no old order.** `run_push()` once, then the same shell line as 288: still `0 0` (unless you already uploaded a new invoice), and the log shows no `status completed pushed` line. Any old order (copied from production) now pending or pushed `completed`: **STOP AB**, developer (that would be a second waybill in production).
+290. **Configuration (staging only).** **Ops Alerts** = your own user only (never ghanimah or the Operations account on a staging DB). **Send Status SMS** = **off** (as in section Q). **Invoice Confirmed Orders** on, **Require ZATCA Acceptance Before Upload** off (as in section R, staging cannot get ZATCA acceptance). **Completed Delay (min)** = **10** (small enough to wait, large enough to see the "wait"; never test the delay only with 0). **Completed From**: keep the upgrade value (every order of this section is newer; write it down for 303).
+291. **New order -> invoice uploaded -> In progress -> Completed after the delay.** Create a dashboard order (**2 x P1 + 1 x P2**, coupon/discount, a full delivery address with short code), note its Salla id as `ORDER_ID`. Import it (backend **Import Orders Now**, then `run_queue()` if needed): state sale, invoice posted. Right away: `run_inv()`, then:
+    - `inv_up(ORDER_ID)`: `done`, `True`, a time (Uploaded to Salla On). `slug(ORDER_ID)` -> `in_progress` (Odoo moves `under_review` to `in_progress` before uploading, section R).
+    - `push(ORDER_ID)`: `pending == "completed"`, `next_try` = the order date + 10 min (the order date is the confirmation time). If the upload ran after that, `next_try` is the upload time.
+    - `spy_on(); run_push()` **before** `next_try`: nothing printed, `pending` still `completed`, `attempts == 0`, `slug` still `in_progress`.
+    - After `next_try`: `run_push()` prints exactly one line `POST status {'slug': 'completed', 'send_status_sms': False}`. `push()`: `pushed == "completed"`, `pending` empty, `attempts == 0`. Chatter note: *order set to "completed" in Salla (no SMS to the customer), so Salla issues the Aramex waybill*. `slug(ORDER_ID)` -> `completed`; the demo dashboard shows Completed. No activity (`acts(ORDER_ID)` empty).
+    - `run_queue()` (Salla's `order.status.updated` comes back): `salla_status == "completed"`, a second `run_push()` prints nothing, no new chatter note.
+    - **Salla accepts `in_progress` -> `completed`** (201). A 4xx here: write the HTTP code and message, **STOP AB**, developer.
+292. **Address after Completed (webhook payload).** Before 291's Completed push, as admin turn on **Log Full Webhook Payloads** on the backend (staging only) and note `so(ORDER_ID).salla_ship_to_fingerprint` (a hash, not the address). After Completed and `run_queue()`:
+    - In the odoo.sh log, the `Salla webhook order.updated` / `order.status.updated` lines after the push: write down whether `data.shipments[]` is present, its `ship_to.type`, and whether it now carries `tracking_number`, `shipping_number`, `tracking_link` or similar keys (key names only, never values). On the demo there is no Aramex, so probably none: the real check is 307.
+    - The fingerprint is **unchanged**, and the order has no new note "address changed" and no activity. A changed fingerprint (Salla re-sending a different `ship_to` at Completed) would rewrite the Odoo contact and alert Ops after the waybill exists: **STOP AB**, write which key differs (names only), developer.
+    - Turn **Log Full Webhook Payloads** off again.
+    - **Tracking fields (Studio, read only first).** Shell:
+      ```python
+      F = env["sale.order"]._fields
+      for f in ("x_studio_tracking_number", "x_studio_shipping_company", "x_studio_tracking_url", "x_studio_shipped"):
+          fld = F.get(f)
+          print(f, fld and fld.type, fld.get_values(env) if fld and fld.type == "selection" else "")
+      ```
+      Expected: the four fields exist (the number a Char; company and URL selections listing `ARAMEX` and `https://www.aramex.com/us/en/track/shipments`). A missing field or key: write it down and tell the developer (the code then skips that field silently).
+    - **Tracking from a webhook (simulated: the demo store has no Aramex).** Feed a fake number through the queue the way a real webhook arrives: `b._enqueue_order(ORDER_ID, "order.status.updated", None, "", {"tracking_number": "FAKE-TRK-0001", "courier": "aramex"}); env.cr.commit(); run_queue()`.
+      - On an order **not yet** at Completed (no Completed pushed, Salla `in_progress`): nothing is written (tracking only after Completed).
+      - On the order of 291 (Completed pushed): **Shipping details** tab: Tracking number `FAKE-TRK-0001`, Shipping company ARAMEX, Tracking URL the Aramex page, **Shipped** not ticked; chatter note *tracking number FAKE-TRK-0001 recorded from Salla's waybill*; shell `print(so(ORDER_ID).salla_tracking_number)` -> `FAKE-TRK-0001`. Feeding the same number again: nothing changes, no note.
+      - **Re-issued waybill.** Feed `FAKE-TRK-0002` on the same order: the field becomes `FAKE-TRK-0002` with a note *changed from FAKE-TRK-0001 to FAKE-TRK-0002*.
+      - **Hand-typed number is kept.** Type `FAKE-HAND-0001` in Tracking number by hand; feed `FAKE-TRK-0003`. Expected: Tracking number stays `FAKE-HAND-0001`, a chatter note *the waybill in Salla has tracking number FAKE-TRK-0003, Odoo has FAKE-HAND-0001 (typed by hand). Odoo's was kept*. Feed `FAKE-TRK-0003` again: no second note. Feed `FAKE-TRK-0004`: one new note. Clear the field by hand and feed `FAKE-TRK-0004` again: written.
+      - Clear the fields by hand afterwards.
+    - **Rules and templates on the tracking fields (read only).** Shell:
+      ```python
+      TF = ("x_studio_tracking_number", "x_studio_shipping_company", "x_studio_tracking_url")
+      for a in env["base.automation"].with_context(active_test=False).search([("model_id.model", "=", "sale.order"), ("trigger", "in", ("on_write", "on_create_or_write"))]):
+          tf = a.trigger_field_ids.mapped("name")
+          if not tf or set(tf) & set(TF):
+              print(a.id, a.name, a.active, a.trigger, tf, "| after:", a.filter_domain, [(s.name, s.state) for s in a.action_server_ids])
+      for model in ("mail.template", "whatsapp.template"):
+          if model in env:
+              for t in env[model].with_context(active_test=False).search([]):
+                  txt = " ".join(str(t[f] or "") for f in ("body_html", "subject", "body") if f in t._fields)
+                  if any(f in txt for f in TF):
+                      print(model, t.id, t.name)
+      if "whatsapp.template.variable" in env:
+          print(env["whatsapp.template.variable"].search([("field_name", "in", TF)]).mapped(lambda v: (v.wa_template_id.name, v.field_name)))
+      ```
+      Write down every rule and template printed: each would now run, or send, when Odoo writes a tracking number. Anything that sends a message to the customer: **STOP before production**, tell Mafer (rules and templates live in the production DB; she decides).
+293. **WH/OUT validated -> Shipped.** On the order of 291 validate the WH/OUT by hand (done 2 and 1). `push()["pending"] == "shipped"`. `run_push()` prints exactly one line `POST status {'slug': 'shipped', 'send_status_sms': False}` (no second `completed`). `pushed == "shipped"`, `slug` -> `shipped`. **Salla accepts `completed` -> `shipped`** (201); a 4xx: **STOP AB**, developer. The **Push Status to Salla** button is gone.
+294. **Shipped follows Send Status SMS, Completed never texts (optional, only if the demo customer's phone is your own).** Turn **Send Status SMS** on, repeat 291 + 293 on a new order: the spy prints `completed ... False` then `shipped ... True`; your phone gets Salla's SMS for Shipped only. If the demo customer's phone is not yours, skip and write "294 not run": the bodies are covered by `test_status_sms_completed_never_ships_follow_flag`. Turn the flag **off** again.
+295. **WH/OUT validated before the delay ends -> Completed then Shipped.** Completed Delay = **30**. New order, import, `run_inv()` (uploaded, `pending == "completed"`, `next_try` about 30 min ahead). Validate the WH/OUT at once. `push()["pending"] == "shipped"`. `run_push()` prints **two** lines, in this order: `completed` (`send_status_sms: False`), then `shipped` (`send_status_sms` = the backend flag). `pushed == "shipped"`, two chatter notes, `slug` -> `shipped`. **Salla accepts `completed` -> `shipped` seconds later** (both 201).
+296. **WH/OUT validated before the invoice upload, Salla still `under_review` -> Completed then Shipped.** New order, import, and **do not** run `run_inv()` (or turn **Require ZATCA** on first so the upload holds). Check `slug(ORDER_ID) == "under_review"` (if the dashboard order arrives already `in_progress`, write it down: then this step only covers "invoice not uploaded"). Validate the WH/OUT, `run_push()`: two lines `completed` then `shipped`, both 201. **Salla accepts `under_review` -> `completed` directly.** A 4xx on `completed`: write the code and message, **STOP AB**, developer (a Shipped that cannot follow a refused Completed leaves the order without a waybill).
+297. **Invoice upload blocked -> one Ops alert.** Turn **Require ZATCA Acceptance Before Upload** **on**. New order, import, `run_inv()`: the invoice upload holds (`inv_up` -> `pending`, Accounting gets **"Salla: upload on hold"**, section R step 151). `acts(ORDER_ID)`: one activity **"Salla: no Aramex waybill yet"** per Ops Alerts user, with the reason in the text; `push()["pending"]` empty. `run_inv()` twice more: still **one** Ops activity per user, no second note. Then turn **Require ZATCA** off, press **Upload Invoice to Salla** on the invoice, `run_inv()`: uploaded, `pending == "completed"` (the hold flag is reset, so a new failure would alert again). Mark the activity done. Variant, no ZATCA change needed: an order whose WH/OUT is already validated gets **no** "no Aramex waybill yet" activity (its Shipped push sends Completed first).
+298. **Completed push fails -> alert says no waybill.** As in step 111: on an order with `pending == "completed"` and `next_try` passed, set Base URL to `https://api.salla.dev/admin/v2/fake-broken`, `run_push()`. Expected: one activity **"Salla: status push failed"** whose text says *Salla has not issued the Aramex waybill for it*; `pending` stays `completed`. Restore Base URL (Test Connection green), press **Push Status to Salla**: pushed `completed`.
+299. **Cancel in Salla an order at Completed -> existing cancel flow + "cancel the Aramex waybill" once.** Order at `completed` (291 flow, WH/OUT **not** validated, invoice posted and uploaded). Cancel it in the demo dashboard (write down if Salla refuses to cancel from Completed). `run_queue()`. Expected: the section R behaviour (full credit note, order and open WH/OUT cancelled, Accounting To-Do for the refund) **plus** one activity **"Salla: cancel the Aramex waybill"** per Ops Alerts user. Replay the webhook or `run_queue()` again: still one. Variant: cancel an order already **shipped** (293): only the existing "already shipped" alert, **no** "cancel the Aramex waybill". Variant: cancel an order still at `in_progress` with Completed never pushed: no waybill alert.
+300. **Push Status to Salla button.** (a) Order with `pending == "completed"` inside the delay (Completed Delay 30): press the button -> *Salla status set to "completed"* at once (the button does not wait). (b) Uploaded order, nothing pending, nothing pushed, WH/OUT open (clear the pending in the shell as in 114a: `so(ORDER_ID).write({"salla_push_pending": False}); env.cr.commit()`): button -> sends `completed`. (c) The same order after (b): button -> *Not pushed: not every delivery of this order is validated yet ... "completed" is sent once its tax invoice is on Salla.*, nothing sent. (d) Order whose invoice is **not** on Salla, WH/OUT open: button -> the same "Not pushed" message, nothing sent (the button never issues a waybill before the invoice). (e) An order with `pending == "completed"` and every delivery validated (normally the validation turns the pending into `shipped`; to simulate a lost mark: archive the push scheduled action as in 301, validate the WH/OUT, then `so(ORDER_ID).write({"salla_push_pending": "completed"}); env.cr.commit()`) -> one click on the button sends **Shipped**, with Completed first (spy: two lines). Set the scheduled action Active again. A salesman can press it; check with an existing salesman user only (no new users).
+301. **Safety net for a lost Completed mark.** Archive the scheduled action "Salla: Push Order Status", take a new order, `run_inv()` (uploaded, pending `completed`), clear the pending in the shell (`so(ORDER_ID).write({"salla_push_pending": False}); env.cr.commit()`), then after the delay `run_push()`: the sweep marks it again (`pending == "completed"`) and pushes `completed` in the same run or, if the mark landed a second after the run started, on a second `run_push()`. Shell: `print(env["account.move"].search_count([("salla_uploaded_at", "=", False), ("salla_invoice_id", "!=", False)]))` > 0 on this copy of production, and none of those orders got `pending == "completed"` (288 line still counts only this section's orders). **Set the scheduled action Active again** (as staging had it).
+302. **Studio automations on `salla_status` (read only, then observe).** Production has three automation rules on sale.order triggered by `salla_status` ("Salla confirmed / shipped / delivered", ids 13/14/15 in prod; the staging DB is a copy). Shell, read only:
+    ```python
+    for a in env["base.automation"].with_context(active_test=False).search([("model_id.model", "=", "sale.order")]):
+        tf = a.trigger_field_ids.mapped("name")
+        if "salla_status" in tf or "salla_status" in (a.filter_domain or "") + (a.filter_pre_domain or ""):
+            print(a.id, a.name, a.active, a.trigger, tf, "| before:", a.filter_pre_domain, "| after:", a.filter_domain)
+            for s in a.action_server_ids:
+                tpl = {f: s[f].display_name for f in ("template_id", "wa_template_id", "sms_template_id")
+                       if f in s._fields and s[f]}
+                print("    action", s.id, s.name, s.state, tpl)
+    ```
+    Write down each rule's domains and actions. For each: does its domain match `salla_status == "completed"` (e.g. `in (...)` with `completed`, `!=` something, or no status condition)? If **yes**, or the actions send a message (template), **STOP before production**: tell Mafer (the rule lives in the production DB, not in git; she narrows its domain by hand in the UI). Then observe on the order of 291 after `run_queue()` set `salla_status = completed`: `o = so(ORDER_ID); print(env["mail.mail"].search_count([("model", "=", "sale.order"), ("res_id", "=", o.id)]), env["whatsapp.message"].search_count([("mail_message_id.res_id", "=", o.id), ("mail_message_id.model", "=", "sale.order")]) if "whatsapp.message" in env else "no whatsapp")` before and after Completed: the numbers do not grow, and the chatter has no message from those rules. Repeat the count after Shipped (293): rule "Salla shipped" may act there as it did before this version (write down what it did).
+303. **Pickup, address hold, cut-off, silent `in_progress`.**
+    - (a) **Pickup (method from the webhook).** A dashboard order with **pickup** (if the demo store offers it). Before `run_queue()`, shell: `print(env["salla.order.queue"].search([("salla_order_id", "=", ORDER_ID)]).mapped("delivery_method"))` -> contains `pickup` (from the webhook body). After the import: `print(so(ORDER_ID).salla_delivery_method)` -> `pickup`. Empty: write down which webhook events arrived for it and tell the lead **before production** (empty = shipping: Completed + waybill). With `pickup`: after the upload `push()["pending"]` stays empty, never `completed`, no "no Aramex waybill yet" activity; validating its WH/OUT pushes Shipped **only** (spy: one `shipped` line).
+      If the demo store offers no pickup, check the queue path on a throwaway demo order instead (fake values; it changes only that demo order): `b._enqueue_order(ORDER_ID, "order.updated", None, "pickup"); env.cr.commit(); run_queue(); print(so(ORDER_ID).salla_delivery_method)` -> `pickup` (an order Odoo already had takes the method). Then a webhook without it: `b._enqueue_order(ORDER_ID, "order.status.updated"); env.cr.commit(); run_queue(); print(so(ORDER_ID).salla_delivery_method)` -> still `pickup` (never blanked). Cancel that demo order afterwards.
+    - (b) **Address hold (Salla's address incomplete).** Salla's dashboard does not let you type an invalid short code (section O), so the incomplete address is fed to Odoo the way a real `order.updated` arrives: through the order queue, with fake values only (the queue then also re-reads the order's status from the demo store). Take a new order of this section (full address, uploaded, `pending == "completed"`). Shell:
+      ```python
+      def fake_ship_to(code):   # what webhook_ship_to() keeps from an order.updated body (fake values)
+          st = {"type": "address", "city": "FakeCity", "address_line": "Fake Line 1",
+                "building_number": "1234", "postal_code": "12345"}
+          if code:
+              st["short_address"] = code
+          return mapping.webhook_ship_to({"event": "order.updated", "data": {
+              "delivery_method": "shipping", "shipments": [{"ship_to": st}]}})
+      def feed(code):
+          b._enqueue_order(ORDER_ID, "order.updated", fake_ship_to(code))
+          env.cr.commit(); run_queue()
+          print(so(ORDER_ID).salla_ship_to_incomplete)
+      ```
+      `feed("")` -> `True` (Salla's address has no short code). Section Y applies the rest of that address to the demo contact and **keeps** Odoo's short code (a field Salla leaves empty is never blanked): expected, and the point of this step, since Odoo's contact now looks complete while Salla's is not. After the delay, `run_push()`: spy prints nothing, **no** `GET` of the order in the log for this run (local hold), `pending` stays `completed`, `attempts == 0`, `error` empty, `next_try` about **30 min** ahead. `feed("ZZ12")` (invalid code) -> still `True`. `feed("ABCD1234")` -> `False`; then `so(ORDER_ID).write({"salla_push_next_try": fields.Datetime.now()}); env.cr.commit()` (instead of waiting 30 min) and `run_push()` -> one line, `completed`.
+      Variants (each on a new order held with `feed("")`): validate the WH/OUT -> two lines, `completed` then `shipped` (the WH/OUT does not wait); the button -> sends `completed` at once. Reverse case: Salla's address complete but the short code removed from the **Odoo** delivery contact by hand -> `salla_ship_to_incomplete` stays `False` and Completed goes after the delay (the hold follows Salla's address; the section Y safety-net activity still asks Ops about Odoo's gap).
+    - (c) **Cut-off.** Take an order of this section that is uploaded and still pending `completed`. As admin set **Completed From** to a time **after** that order's date (e.g. now + 1 min), then `run_push()` after its `next_try`: spy prints nothing, `pending` cleared, `pushed` empty (skip). Validate its WH/OUT, `run_push()`: **one** line, `shipped` only (no Completed for an order dated before the cut-off). The button on another such order with the WH/OUT open: *Not pushed* message, nothing sent. Set **Completed From** back to the value written down in 290.
+    - (d) **Silent `in_progress`.** Turn **Send Status SMS** on, `spy_on()`, new dashboard order that arrives `under_review`, `run_inv()`: the spy prints `POST status {'slug': 'in_progress', 'send_status_sms': False}` before the upload. Turn **Send Status SMS** off again (do not validate this order's WH/OUT while the flag is on unless the demo customer's phone is yours).
+304. **Clean-up and record.** Set **Completed Delay (min)** back to **60**, **Send Status SMS** off, **Require ZATCA** off, **Log Full Webhook Payloads** off, the push scheduled action as it was before 301, `spy_off()`. Cancel leftover demo orders in the demo dashboard if they are in the way. Ticket: the spy lines of 291/293/295/296 (slug + flag only), HTTP results of the three transitions (in_progress -> completed, under_review -> completed, completed -> shipped), the key names of 292, the rules and domains of 302, which steps were **not run** and why. Demo data and counts only.
+
+### AB.2 Production: ghanimah's real order
+
+**Go-live risk, read before deploying.** Orders already in flight at the deploy may have a waybill
+Ops typed **by hand** in Aramex. If their invoice uploads, or their WH/OUT is validated, after the
+deploy, Odoo sets them to Completed and Salla issues a **second waybill** (a second Aramex shipment
+for the same parcel). **Completed From** prevents this for orders dated (confirmed in Odoo) before
+it: they get Shipped only. The risk left is orders confirmed **after** Completed From whose waybill
+Ops still typed by hand (between the upgrade and the moment Ops hear they must stop), and a Completed
+From moved back in time. So: set Completed From to the cut-over moment, tell Ops at that moment, and
+before the deploy list read-only (Odoo MCP) the Salla orders in state sale with no WH/OUT done and
+Salla status `under_review` / `in_progress` / `processing`, and orders under the **Salla Push Failed**
+filter (a pending Shipped retried after the deploy would send Completed first); Ops say which already
+have a hand-made waybill and cancel the duplicate in Aramex if one is issued. Order names and counts
+only in the ticket.
+
+305. **Prerequisites (Mafer / lead; production data is changed by hand in the UI by Mafer).**
+    - `salla_connector` upgraded in production to the version the lead ported to `main`; no ERROR in the build log.
+    - Backend **Salla KSA**: **Completed Delay (min)** set (60 unless Mafer decides otherwise); **Completed From** = the cut-over moment (filled with the upgrade time automatically; Mafer checks it, and only moves it **forward** if Ops keep typing waybills a while longer; never back); **Ops Alerts** filled with the Ops users (as today); **Send Status SMS** on; **Invoice Confirmed Orders** on; **Require ZATCA Acceptance Before Upload** on.
+    - **Ops stop typing waybills by hand only for orders confirmed after Completed From.** Orders confirmed before it keep the manual waybill (Odoo never sets them to Completed).
+    - Salla dashboard of the real store: Aramex is the active shipping company and is set to create the shipment when the order becomes Completed (as Mafer configured it). Write down the setting's name as Salla shows it.
+    - Studio rules of 302: their domains checked and, if needed, narrowed by Mafer (302 result).
+    - **Rules and templates on the tracking fields (Odoo MCP, read only, before go-live).** List `base.automation` on `sale.order` with trigger `on_write` / `on_create_or_write` and **no** trigger fields, or with trigger fields among `x_studio_tracking_number`, `x_studio_shipping_company`, `x_studio_tracking_url`; and any mail or WhatsApp template whose body or variables use those fields (same check as the staging step after 292). Write down names and what they do; anything that would message the customer when Odoo fills the tracking number: Mafer decides before go-live.
+306. **The real order.** ghanimah orders on https://wayakit.sa as a customer: **2 units of one product + 1 of another** (never 1 unit only), with a coupon if one is available, **delivery** (not pickup) to an address with a short code, paid by card. Write down the Salla order number (not the address or phone). In Odoo (UI, or Odoo MCP read only): imported and confirmed, invoice posted, accepted by ZATCA and uploaded (invoice **Salla** tab: **Uploaded to Salla On** filled); the order shows **Salla Status to Push** = `completed` with **Salla Push Next Try** = order date + the delay. Before that time the Salla order is still In progress (قيد التنفيذ) and has **no** Aramex shipment. ghanimah gets **no** SMS when the order moves to In progress for the invoice upload. Read only: the order's **Salla Delivery Method** shows `shipping` (it now comes from the webhook body; empty = the webhook was lost: write it down, see 303 (a) and 311).
+307. **Completed -> waybill.** Within a few minutes after the delay: the Salla order is **Completed** (تم التنفيذ); Odoo's chatter has the note *set to "completed" in Salla (no SMS to the customer)*. In the Salla order page: an **Aramex shipment / waybill was created automatically** (write down how long after Completed). ghanimah received **no** SMS / WhatsApp / e-mail from Salla about Completed (write down anything that arrived). No waybill after 30 min: write it down, tell the lead (Salla setting of 305), and Ops type it by hand for this order as before.
+    - **Tracking number in Odoo.** Within a few minutes of the waybill, the Odoo order's **Shipping details** tab shows **Tracking number** = the waybill number Salla shows (compare on screen, do not copy it into the ticket), **Shipping company** ARAMEX and **Tracking URL** the Aramex page (if they were empty), **Shipped** not ticked, and a chatter note *tracking number ... recorded from Salla's waybill*. If Ops had already typed a number by hand, it is kept and a note shows Salla's: write down whether they matched (not the numbers).
+    - **Payload check (key names only).** In the odoo.sh production log, the lines `Salla backend <name>: order.updated` / `order.status.updated for order <id>, shipment keys: [...]` (and `payload keys: ...` of the webhook) appear even with **Log Full Webhook Payloads** off. Write down the shipment key names (e.g. whether `tracking_number`, `shipping_number`, `courier_name`, `tracking_link`, `type` are there). Also write down **which event** carried the waybill number (the event name on the same line: `order.updated`, `order.status.updated`, ...). If no order event ever shows a shipment with a tracking key, and Salla only sends it on `shipment.created` / `shipment.updated` (events the app is **not** subscribed to in the Partners Portal), Odoo will never write the tracking number: tell the lead (subscribing them is a Partners Portal change and needs the developer). If the Tracking number above was **not** filled, these names tell the developer what Salla really sends (the names in the code are from Salla's docs). Only if the key list is not enough, and with Mafer's OK, turn **Log Full Webhook Payloads** on for this one order and off right after (customer data is masked, but never paste values into the ticket).
+    - The Odoo order's **address fingerprint** is unchanged after those webhooks (read only, `salla_ship_to_fingerprint`, before and after), and there is no "address changed" note or activity: Salla's shipment did not rewrite the address.
+308. **Ops print the label from Salla.** Ops open the order in the Salla dashboard and print the Aramex waybill. Check, without copying it into the ticket: receiver, city, street and **short code** on the label = the Odoo order's **Delivery Address** and **National Short Code**; the order's short code is the one of its delivery address. Any difference: write which field differs (not the values) and tell the lead; the waybill comes from Salla's address, so a correction typed only in Odoo no longer reaches the label.
+309. **Shipped SMS.** Ops pack, check and validate the WH/OUT in Odoo as usual. Within ~1 min: the Salla order is **Shipped**, Odoo's chatter has the note *set to "shipped"*, and ghanimah receives Salla's **Shipped** SMS (write down whether it has the tracking link; no numbers in the ticket). Odoo sends no Completed again (one Completed note only). No Ops activity on the order. Aramex picks the parcel up with the Salla waybill.
+310. **Studio rules in production.** On ghanimah's order (Odoo UI): no WhatsApp, e-mail or note from the rules "Salla confirmed / shipped / delivered" when it became Completed; at Shipped and Delivered, what they did matches what they did before this version.
+311. **Pickup orders.** Pickup orders are never set to Completed by Odoo; the order's **Salla Delivery Method** (from the webhook body) must say `pickup`. If the store offers pickup and a real pickup order arrives: check its Salla Delivery Method (read only) is `pickup`; its Salla status never becomes Completed from Odoo and Salla creates **no** Aramex waybill for it, including after its WH/OUT is validated. If the field is empty (webhook lost), write it down and tell the lead (empty = treated as shipping: Completed + waybill at WH/OUT; Ops can still cancel that waybill in Salla). Write "no pickup in the store" if pickup is not offered.
+311a. **Address hold in production (read only, when it happens).** A real order whose address **in Salla** lacks the street or a valid short code shows **Salla Address Incomplete** ticked: it stays In progress in Salla (no waybill) and Ops get the "incomplete delivery address" activity. Fixing the address only in Odoo does **not** release it (the waybill is printed from Salla's address): the customer has to fix it in Salla (Salla's address update link); when that `order.updated` arrives the flag clears and Completed follows within ~30 min. If Ops validate the WH/OUT first, Completed and Shipped go together and the waybill carries Salla's address as it is: Ops must check that label. Write down how long such orders waited and how the customer fixed it.
+311b. **First week: orders held by Salla's address (Odoo MCP, read only, 7 days after go-live).** Count Salla orders in state sale, created since Completed From, with **Salla Address Incomplete** ticked (`salla_ship_to_incomplete = True`); of those, how many are still waiting for Completed (`salla_push_pending = completed`) and how many went out by WH/OUT validation anyway. Also count orders still pending Completed more than 24 h after their order date. Counts and order names only, for Mafer and Ops to judge whether the hold helps or stalls orders.
+312. **Record.** Ticket: the Salla order number, times (order, upload, Completed, waybill created, Shipped), whether any SMS arrived at In progress or Completed, the Salla Delivery Method of 306, whether the Tracking number / Shipping company / Tracking URL were filled (307), the shipment key names of 307, the label check result of 308 (match / which field differed), 311, and the list of in-flight orders of the go-live risk with what Ops decided. No customer data.

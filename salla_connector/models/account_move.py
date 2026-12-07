@@ -39,6 +39,10 @@ class AccountMove(models.Model):
         help="Id Salla gave the uploaded document. Set = never uploaded again: Salla "
              "accepts a second tax invoice for the same order.")
     salla_invoice_url = fields.Char(string="Salla Invoice File", readonly=True, copy=False)
+    # v17.0.6.0.0: empty on documents uploaded before, so the push cron's "completed"
+    # sweep never issues waybills for orders Ops already handled by hand.
+    salla_uploaded_at = fields.Datetime(string="Uploaded to Salla On", readonly=True,
+                                        copy=False, index="btree_not_null")
     salla_upload_posted = fields.Boolean(
         string="Salla Upload Attempted", readonly=True, copy=False,
         help="Committed BEFORE the first POST to Salla. Only a move that attempted a POST "
@@ -249,6 +253,8 @@ class AccountMove(models.Model):
                 order._salla_accounting_alert(_("Salla: upload on hold"), _(
                     "Salla: %(n)s is not uploaded to Salla yet because %(r)s. It is "
                     "uploaded on its own once that is solved.") % {"n": move.name, "r": reason}, record=move)
+                if move.move_type == "out_invoice":
+                    order._salla_waybill_hold_alert(reason)
             return "alert", decision
         kind = mapping.upload_kind(move.move_type)
         # No savepoint around the calls: the marker below must be COMMITTED before the
@@ -286,7 +292,8 @@ class AccountMove(models.Model):
                 if target:
                     backend._request("POST", "/orders/%s/status" % order.salla_order_id,
                                      payload=mapping.status_payload(
-                                         target, backend.send_status_sms))
+                                         target, mapping.status_sms(
+                                             target, backend.send_status_sms)))
                     order.message_post(body=_(
                         "Salla: order set to \"%s\" in Salla so the invoice can be "
                         "uploaded.") % target, subtype_xmlid="mail.mt_note")
@@ -315,7 +322,8 @@ class AccountMove(models.Model):
             return move._salla_upload_failed(e)
         move.write({"salla_invoice_id": salla_id, "salla_invoice_url": salla_url or False,
                     "salla_upload_state": "done", "salla_upload_attempts": 0,
-                    "salla_upload_next_try": False, "salla_upload_error": False})
+                    "salla_upload_next_try": False, "salla_upload_error": False,
+                    "salla_uploaded_at": now})
         body = _("Salla: %(n)s uploaded to Salla as %(k)s (Salla id %(i)s).") % {
             "n": move.name, "k": kind, "i": salla_id}
         if outcome == "adopted":
@@ -325,6 +333,18 @@ class AccountMove(models.Model):
         move.message_post(body=body, subtype_xmlid="mail.mt_note")
         _logger.info("Salla: %s %s -> Salla invoice %s (%s)", kind, move.name, salla_id,
                      outcome)
+        if kind == mapping.TAX_INVOICE:
+            # v17.0.6.0.0: the invoice is on Salla, "completed" (Aramex waybill) may
+            # follow after the backend's delay. Only marked here, the push cron sends it;
+            # a failure (e.g. the status webhook our in_progress POST caused updated the
+            # order meanwhile) must not cost the recorded upload: the push cron's sweep
+            # marks it (salla_uploaded_at).
+            try:
+                with self.env.cr.savepoint():
+                    order._salla_mark_completed()
+            except Exception:
+                _logger.warning("Salla: order %s not marked for \"completed\" after %s; use "
+                                "Push Status to Salla", order.name, move.name, exc_info=True)
         return outcome, salla_id
 
     def _salla_upload_failed(self, error):
@@ -359,6 +379,9 @@ class AccountMove(models.Model):
                     "the customer does not have it there. Fix the cause and click \"Upload "
                     "Invoice to Salla\" on it. Error: %(e)s") % {
                         "n": move.name, "a": attempts, "e": detail}, record=move)
+            if move.move_type == "out_invoice":
+                move.salla_sale_order_id._salla_waybill_hold_alert(
+                    _("the upload failed after %s attempt(s)") % attempts)
         return "failed", detail
 
     # ------------------------------------------------------------- cron
@@ -434,6 +457,9 @@ class AccountMove(models.Model):
         move.write({"salla_sale_order_id": order.id, "salla_upload_state": "pending",
                     "salla_upload_attempts": 0, "salla_upload_next_try": fields.Datetime.now(),
                     "salla_upload_error": False, "salla_upload_alerted": False})
+        if move.move_type == "out_invoice":
+            # New attempt cycle: if it fails again, Ops hears again about the waybill.
+            order.sudo().salla_completed_alerted = False
         move._portal_ensure_token()
         self.env.ref("salla_connector.ir_cron_salla_invoices").sudo()._trigger()
         return order.salla_backend_id._notify(_(

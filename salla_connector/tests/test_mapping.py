@@ -2342,7 +2342,8 @@ def test_redact_real_webhook_body():
 # Pure decisions only. Picking states are Odoo's stock.picking.state values; the caller
 # passes the OUTGOING pickings only (returns filtered out). Fake order ids 9000003xx.
 
-_AHEAD = ("shipped", "delivering", "delivered", "completed", "closed")
+# "completed" is NOT ahead of shipped since v17.0.6.0.0: Odoo pushes it first (waybill).
+_AHEAD = ("shipped", "delivering", "delivered", "closed")
 _CANCELS = ("canceled", "cancelled", "restored", "restoring", "refunded")
 _BEFORE = ("under_review", "in_progress", "processing", "ready_for_pickup", "", None,
            "fake_custom_status")
@@ -2425,6 +2426,10 @@ def test_ship_push_already_pushed_is_remembered():
         assert mapping.ship_push_decision("sale", st, " Shipped ", ["done"]) == "skip", st
     # an unrelated pushed value does not count as "already shipped"
     assert mapping.ship_push_decision("sale", "in_progress", "in_progress", ["done"]) == "push"
+    # "completed" pushed (waybill) does not cover "shipped": the WH/OUT still pushes
+    for pushed in ("completed", " Completed "):
+        assert mapping.ship_push_decision("sale", "in_progress", pushed, ["done"]) == "push"
+        assert mapping.ship_push_decision("sale", "completed", pushed, ["done"]) == "push"
 
 
 def test_ship_push_salla_already_ahead_or_cancelled():
@@ -2439,6 +2444,13 @@ def test_ship_push_salla_already_ahead_or_cancelled():
         assert mapping.ship_push_decision("sale", st, "", ["done"]) == "push", st
     assert mapping.SHIPPED_STATUS == "shipped"
     assert set(_AHEAD) == mapping.SHIPPED_OR_LATER_STATUSES
+    # v17.0.6.0.0: Salla at "completed" (set by our own push, waybill issued) is BEFORE
+    # shipped: validating the WH/OUT still pushes "shipped"
+    assert "completed" not in mapping.SHIPPED_OR_LATER_STATUSES
+    for variant in ("completed", "Completed", " COMPLETED "):
+        assert mapping.ship_push_decision("sale", variant, "", ["done"]) == "push", variant
+        assert mapping.ship_push_decision("sale", variant, "completed", ["done"]) == "push"
+        assert mapping.ship_push_decision("sale", variant, "", ["done", "assigned"]) == "wait"
 
 
 def test_ship_push_only_confirmed_orders():
@@ -2467,6 +2479,1130 @@ def test_status_payload():
     body = json.dumps(mapping.status_payload("shipped", True))
     assert body == '{"slug": "shipped", "send_status_sms": true}', body
 
+
+# ================================================== v17.0.6.0.0: "completed" -> Aramex waybill
+# Pushing "completed" makes Salla's Aramex integration issue the waybill. Pure decisions
+# only; fake times around NOW, delays never only 0 (a delay rule checked with 0 proves
+# nothing), fake order ids none needed.
+
+_PRE_COMPLETED = ("under_review", "in_progress", "processing")
+_PRE_VARIANTS = ("Under Review", "under-review", " IN_PROGRESS ", "In Progress", "Processing")
+# Salla statuses "completed" must never be pushed from (never backwards, never reviving)
+_NOT_PRE_COMPLETED = ("completed", "Completed") + _AHEAD + _CANCELS + (
+    "payment_pending", "request_quote", "deleted", "ready_for_pickup", "", None, False,
+    "fake_custom_status")
+# In scope for "completed" (v17.0.6.0.0 review round 2, SF1): an empty "Completed From"
+# means NO order is completed, so every case below that expects "push" / a completed step
+# passes an order dated after the cut-off; the "skip" cases pass it too, so they skip
+# for the reason they test and not for the missing cut-off.
+_SC = dict(order_date=NOW, completed_from=NOW - timedelta(days=1))
+
+
+def test_completed_constants():
+    assert mapping.COMPLETED_STATUS == "completed"
+    assert mapping.PRE_COMPLETED_STATUSES == set(_PRE_COMPLETED)
+    assert mapping.COMPLETED_OR_LATER_STATUSES == set(_AHEAD) | {"completed"}
+    assert mapping.SILENT_STATUSES == {"completed"}
+    assert mapping.COMPLETED_DELAY_DEFAULT == 60
+    # no status is both before and at/after completed, or both silent and shipped
+    assert not mapping.PRE_COMPLETED_STATUSES & mapping.COMPLETED_OR_LATER_STATUSES
+    assert not mapping.PRE_COMPLETED_STATUSES & mapping.CANCEL_STATUSES
+    assert "shipped" not in mapping.SILENT_STATUSES
+
+
+def test_pushed_at_least_ranks():
+    # what was pushed covers itself and everything before it
+    assert mapping.pushed_at_least("completed", "completed") is True
+    assert mapping.pushed_at_least("shipped", "completed") is True   # pre-v6 shipped orders
+    assert mapping.pushed_at_least("shipped", "shipped") is True
+    assert mapping.pushed_at_least("completed", "shipped") is False  # waybill != shipped
+    for pushed in (" Shipped ", "SHIPPED", "shipped"):
+        assert mapping.pushed_at_least(pushed, "Completed") is True, pushed
+    assert mapping.pushed_at_least(" COMPLETED ", " completed ") is True
+    # nothing / unrelated pushed -> covers nothing
+    for pushed in ("", None, False, "in_progress", "delivered", "canceled", "fake"):
+        for slug in ("completed", "shipped"):
+            assert mapping.pushed_at_least(pushed, slug) is False, (pushed, slug)
+    # a slug Odoo never pushes is never "at least" (False, never a crash)
+    for slug in ("delivered", "in_progress", "", None, "fake"):
+        for pushed in ("completed", "shipped", ""):
+            assert mapping.pushed_at_least(pushed, slug) is False, (pushed, slug)
+
+
+def test_completed_due_at_delay():
+    d = NOW
+    assert mapping.completed_due_at(d, 90) == d + timedelta(minutes=90)
+    assert mapping.completed_due_at(d, 60) == d + timedelta(minutes=60)
+    assert mapping.completed_due_at(d, 1) == d + timedelta(minutes=1)
+    assert mapping.completed_due_at(d, 1440) == d + timedelta(days=1)
+    assert mapping.completed_due_at(d, 0) == d                     # 0 = right after upload
+    # an Integer field may come back as a numeric string from a CSV import / shell
+    assert mapping.completed_due_at(d, "45") == d + timedelta(minutes=45)
+    # bad delay: negative / empty / garbage -> no wait, never earlier than the order date
+    for bad in (-1, -90, "-30", None, False, "", "abc", "1.5h", [], {}, float("nan")):
+        assert mapping.completed_due_at(d, bad) == d, bad
+    # fractional minutes are truncated, never rounded up past the configured value
+    assert mapping.completed_due_at(d, 2.9) == d + timedelta(minutes=2)
+    # the input is never modified (datetime is immutable, but the result is a new value)
+    assert mapping.completed_due_at(d, 90) is not d
+
+
+def test_completed_due_at_no_date():
+    for empty in (None, False, ""):
+        for delay in (90, 0, -5, None):
+            assert mapping.completed_due_at(empty, delay) is None, (empty, delay)
+
+
+def test_completed_push_decision_pushes_from_pre_completed():
+    for st in _PRE_COMPLETED + _PRE_VARIANTS:
+        for pushed in ("", None, False, "in_progress"):
+            assert mapping.completed_push_decision("sale", st, pushed, **_SC) == "push", (st, pushed)
+
+
+def test_completed_push_decision_delay_boundaries():
+    due = mapping.completed_due_at(NOW, 90)
+    one_s = timedelta(seconds=1)
+    assert mapping.completed_push_decision("sale", "in_progress", "", due, NOW, **_SC) == "wait"
+    assert mapping.completed_push_decision("sale", "in_progress", "", due, due - one_s, **_SC) == "wait"
+    assert mapping.completed_push_decision("sale", "in_progress", "", due, due, **_SC) == "push"
+    assert mapping.completed_push_decision("sale", "in_progress", "", due, due + one_s, **_SC) == "push"
+    assert mapping.completed_push_decision("sale", "in_progress", "", due,
+                                           due + timedelta(days=3), **_SC) == "push"
+    # no `now` (the button, the hold alert): no delay check
+    assert mapping.completed_push_decision("sale", "in_progress", "", due, None, **_SC) == "push"
+    assert mapping.completed_push_decision("sale", "in_progress", "", due, **_SC) == "push"
+    # no due (order without date): no wait
+    assert mapping.completed_push_decision("sale", "in_progress", "", None, NOW, **_SC) == "push"
+    # delay 0 -> due = the order date -> push as soon as asked
+    due0 = mapping.completed_due_at(NOW, 0)
+    assert mapping.completed_push_decision("sale", "in_progress", "", due0, NOW, **_SC) == "push"
+    # the delay never overrides a skip: inside the delay, an already-pushed / ahead /
+    # cancelled order is "skip", not "wait" (no next try scheduled for nothing)
+    for st, pushed in (("in_progress", "completed"), ("in_progress", "shipped"),
+                       ("completed", ""), ("canceled", ""), ("payment_pending", "")):
+        assert mapping.completed_push_decision("sale", st, pushed, due, NOW, **_SC) == "skip", \
+            (st, pushed)
+    assert mapping.completed_push_decision("draft", "in_progress", "", due, NOW, **_SC) == "skip"
+
+
+def test_completed_push_decision_already_pushed_is_remembered():
+    # remembered by what WE pushed: a stale webhook putting salla_status back to
+    # in_progress never sends "completed" (a second waybill) again
+    for st in _PRE_COMPLETED + _PRE_VARIANTS:
+        for pushed in ("completed", " Completed ", "shipped", "SHIPPED"):
+            assert mapping.completed_push_decision("sale", st, pushed, **_SC) == "skip", (st, pushed)
+            assert mapping.completed_push_decision("sale", st, pushed, NOW,
+                                                   NOW + timedelta(hours=2), **_SC) == "skip"
+
+
+def test_completed_push_decision_salla_ahead_cancelled_unknown():
+    for st in _NOT_PRE_COMPLETED:
+        assert mapping.completed_push_decision("sale", st, "", **_SC) == "skip", st
+        assert mapping.completed_push_decision("sale", st, None, NOW,
+                                               NOW + timedelta(hours=2), **_SC) == "skip", st
+        if isinstance(st, str):
+            assert mapping.completed_push_decision("sale", st.upper(), "", **_SC) == "skip", st
+
+
+def test_completed_push_decision_only_confirmed_orders():
+    for state in ("draft", "sent", "cancel", "done", "", None, False, "SALE "):
+        assert mapping.completed_push_decision(state, "in_progress", "", **_SC) == "skip", state
+    assert mapping.completed_push_decision(" sale ", "in_progress", "", **_SC) == "push"
+
+
+def test_completed_push_decision_garbage_never_raises():
+    for args in ((None, None, None), ("sale", {}, []), ("sale", ["in_progress"], {}),
+                 ("sale", 123, 456), (1, "in_progress", "")):
+        out = mapping.completed_push_decision(*args, **_SC)
+        assert out in ("push", "wait", "skip"), (args, out)
+    assert mapping.completed_push_decision("sale", ["in_progress"], "", **_SC) == "skip"
+
+
+def test_push_steps_shipped_sends_completed_first():
+    # WH/OUT validated inside the delay or before the invoice upload: the waybill must
+    # still be issued -> "completed" first, then "shipped", in this order
+    for st in _PRE_COMPLETED + _PRE_VARIANTS:
+        for pushed in ("", None, False, "in_progress"):
+            steps = mapping.push_steps("shipped", st, pushed, **_SC)
+            assert steps == ["completed", "shipped"], (st, pushed, steps)
+            assert steps.index("completed") < steps.index("shipped")
+    assert mapping.push_steps(" Shipped ", "in_progress", "", **_SC) == ["completed", "shipped"]
+
+
+def test_push_steps_completed_already_there():
+    # completed pushed already (normal flow), or Salla already at completed: shipped only
+    for st in _PRE_COMPLETED + ("completed", "Completed"):
+        assert mapping.push_steps("shipped", st, "completed", **_SC) == ["shipped"], st
+    assert mapping.push_steps("shipped", "completed", "", **_SC) == ["shipped"]
+    assert mapping.push_steps("shipped", "completed", None, **_SC) == ["shipped"]
+    # Salla set past pre-completed by hand (never "completed" behind its back): shipped only
+    for st in ("ready_for_pickup", "", None, "fake_custom_status"):
+        assert mapping.push_steps("shipped", st, "", **_SC) == ["shipped"], st
+    # a "completed" target is one step, whatever was pushed
+    for st in _PRE_COMPLETED + ("completed", ""):
+        for pushed in ("", "completed", "shipped"):
+            assert mapping.push_steps("completed", st, pushed, **_SC) == ["completed"], (st, pushed)
+    assert mapping.push_steps(" COMPLETED ", "in_progress", "", **_SC) == ["completed"]
+
+
+def test_push_steps_returns_fresh_list():
+    a = mapping.push_steps("shipped", "in_progress", "", **_SC)
+    a.append("delivered")
+    a[0] = "x"
+    assert mapping.push_steps("shipped", "in_progress", "", **_SC) == ["completed", "shipped"]
+    b = mapping.push_steps("shipped", "completed", "completed", **_SC)
+    b.clear()
+    assert mapping.push_steps("shipped", "completed", "completed", **_SC) == ["shipped"]
+
+
+def test_push_steps_never_sends_completed_twice_after_partial_failure():
+    """Run as the push does: each step recorded as soon as Salla takes it. After
+    "completed" went and "shipped" failed, the retry sends "shipped" only."""
+    pushed, salla, sent = "", "in_progress", []
+    steps = mapping.push_steps("shipped", salla, pushed, **_SC)
+    sent.append(steps[0])
+    pushed, salla = steps[0], "completed"          # recorded; Salla's webhook follows
+    # "shipped" failed -> retry: the ship decision still pushes, steps = shipped only
+    assert mapping.ship_push_decision("sale", salla, pushed, ["done"]) == "push"
+    retry = mapping.push_steps("shipped", salla, pushed, **_SC)
+    assert retry == ["shipped"], retry
+    # also when the status webhook of our own "completed" has not arrived yet
+    assert mapping.push_steps("shipped", "in_progress", "completed", **_SC) == ["shipped"]
+    sent += retry
+    assert sent == ["completed", "shipped"] and sent.count("completed") == 1
+
+
+def test_manual_push_target_pending_wins():
+    # every delivery done -> "shipped" even with "completed" pending inside its delay
+    # (its push sends "completed" first): Ops must never need a second click
+    for pending in ("completed", " Completed ", "shipped", ""):
+        for comp in ("push", "wait", "skip"):
+            for up in (True, False):
+                assert mapping.manual_push_target(pending, "push", comp, up) == "shipped", \
+                    (pending, comp, up)
+    # otherwise the pending status is what the button sends
+    for ship in ("wait", "skip"):
+        for comp in ("push", "wait", "skip"):
+            for up in (True, False):
+                assert mapping.manual_push_target("completed", ship, comp, up) == "completed"
+                assert mapping.manual_push_target(" Shipped ", ship, comp, up) == "shipped"
+
+
+def test_manual_push_target_branches():
+    for pending in ("", None, False):
+        # every delivery done -> shipped (its push sends completed first if needed),
+        # whatever the invoice
+        for comp in ("push", "wait", "skip"):
+            for up in (True, False):
+                assert mapping.manual_push_target(pending, "push", comp, up) == "shipped"
+        # nothing shipped yet, invoice on Salla, completed still to come -> completed
+        for ship in ("wait", "skip"):
+            assert mapping.manual_push_target(pending, ship, "push", True) == "completed"
+            assert mapping.manual_push_target(pending, ship, "wait", True) == "completed"
+            # invoice NOT on Salla: never a waybill from the button -> shipped (whose own
+            # decision then explains why nothing goes)
+            assert mapping.manual_push_target(pending, ship, "push", False) == "shipped"
+            assert mapping.manual_push_target(pending, ship, "wait", False) == "shipped"
+            assert mapping.manual_push_target(pending, ship, "push", None) == "shipped"
+            # completed not due (already pushed / Salla ahead): shipped
+            assert mapping.manual_push_target(pending, ship, "skip", True) == "shipped"
+
+
+def test_status_sms_completed_never_ships_follow_flag():
+    for slug in ("completed", "Completed", " COMPLETED "):
+        for flag in (True, False, None, 1, 0):
+            assert mapping.status_sms(slug, flag) is False, (slug, flag)
+    for slug in ("shipped", " Shipped ", "SHIPPED"):
+        assert mapping.status_sms(slug, True) is True, slug
+        assert mapping.status_sms(slug, 1) is True, slug
+        for flag in (False, None, 0, ""):
+            assert mapping.status_sms(slug, flag) is False, (slug, flag)
+    # SMS only on shipped (2026-12-07): the in_progress POST before an invoice upload and
+    # any other status Odoo might set are silent whatever the flag
+    for slug in ("in_progress", "In Progress", "delivered", "under_review", "", None,
+                 "fake_custom_status"):
+        for flag in (True, 1, False, None):
+            assert mapping.status_sms(slug, flag) is False, (slug, flag)
+    # what actually goes to Salla
+    assert mapping.status_payload("completed", mapping.status_sms("completed", True)) == \
+        {"slug": "completed", "send_status_sms": False}
+    assert mapping.status_payload("shipped", mapping.status_sms("shipped", True)) == \
+        {"slug": "shipped", "send_status_sms": True}
+    assert mapping.status_payload("shipped", mapping.status_sms("shipped", False)) == \
+        {"slug": "shipped", "send_status_sms": False}
+    # both steps of a "completed first" push: SMS only on shipped
+    sms = [mapping.status_sms(s, True) for s in mapping.push_steps("shipped", "in_progress", "", **_SC)]
+    assert sms == [False, True], sms
+
+
+def test_waybill_hold_alert_when_completed_still_to_come():
+    for st in _PRE_COMPLETED:
+        for states in ([], None, ["assigned"], ["confirmed", "waiting"], ["cancel"],
+                       ["draft", "cancel"]):
+            assert mapping.waybill_hold_alert("sale", st, "", states, **_SC) is True, (st, states)
+            assert mapping.waybill_hold_alert("sale", st, None, states, False, **_SC) is True
+
+
+def test_waybill_hold_alert_idempotent():
+    for st in _PRE_COMPLETED + ("completed", "canceled"):
+        for states in ([], ["assigned"], ["done"]):
+            assert mapping.waybill_hold_alert("sale", st, "", states, alerted=True, **_SC) is False
+            assert mapping.waybill_hold_alert("sale", st, "", states, True, **_SC) is False
+
+
+def test_waybill_hold_alert_not_after_shipping():
+    # a delivery done: the shipped push sends completed first, the waybill is coming
+    for states in (["done"], ["done", "assigned"], ["cancel", "done"], ["done", "done"]):
+        assert mapping.waybill_hold_alert("sale", "in_progress", "", states, **_SC) is False, states
+
+
+def test_waybill_hold_alert_not_when_completed_would_not_go():
+    for pushed in ("completed", "shipped", " Completed "):
+        assert mapping.waybill_hold_alert("sale", "in_progress", pushed, [], **_SC) is False, pushed
+    for st in _NOT_PRE_COMPLETED:
+        assert mapping.waybill_hold_alert("sale", st, "", [], **_SC) is False, st
+    for state in ("draft", "sent", "cancel", "done", "", None):
+        assert mapping.waybill_hold_alert(state, "in_progress", "", [], **_SC) is False, state
+    # the delay never matters here (no `now`): an invoice problem inside the delay alerts
+    assert mapping.waybill_hold_alert("sale", "under_review", "", ["assigned"], **_SC) is True
+
+
+def test_waybill_hold_alert_garbage_never_raises():
+    for states in ("done", [None], [""], [{"state": "done"}], (), set(), ["DONE"]):
+        out = mapping.waybill_hold_alert("sale", "in_progress", "", states, **_SC)
+        assert out in (True, False), (states, out)
+    assert mapping.waybill_hold_alert("sale", "in_progress", "", [None, "done"], **_SC) is False
+
+
+def test_waybill_cancel_alert_at_or_after_completed():
+    for action in ("cancel", "credit_note", "alert_invoiced"):
+        for prev in ("completed", "Completed", " SHIPPED ") + _AHEAD:
+            assert mapping.waybill_cancel_alert(action, prev, "") is True, (action, prev)
+        # "completed" pushed by Odoo, Salla status webhook not back yet (or lost)
+        for pushed in ("completed", "shipped", " Completed "):
+            for prev in _PRE_COMPLETED + ("", None):
+                assert mapping.waybill_cancel_alert(action, prev, pushed) is True, \
+                    (action, prev, pushed)
+
+
+def test_waybill_cancel_alert_before_completed():
+    for action in ("cancel", "credit_note", "alert_invoiced"):
+        for prev in _PRE_COMPLETED + ("payment_pending", "ready_for_pickup", "", None,
+                                      "fake_custom_status") + _CANCELS:
+            for pushed in ("", None, False, "in_progress"):
+                assert mapping.waybill_cancel_alert(action, prev, pushed) is False, \
+                    (action, prev, pushed)
+
+
+def test_waybill_cancel_alert_not_after_shipping_or_noop():
+    # alert_shipped: the parcel travels on that waybill, the existing alert covers it;
+    # "none": already handled (webhook repeated) -> nothing again
+    for action in ("alert_shipped", "none", "", None, "fake"):
+        for prev in ("completed", "shipped", "in_progress", ""):
+            for pushed in ("", "completed", "shipped"):
+                assert mapping.waybill_cancel_alert(action, prev, pushed) is False, \
+                    (action, prev, pushed)
+
+
+def test_waybill_cancel_alert_with_cancel_action():
+    """Chained as _salla_handle_cancel does: Salla cancels an order at completed."""
+    # nothing left the warehouse -> cancel + waybill alert
+    act = mapping.cancel_action("sale", ["assigned"], False)
+    assert act == "cancel" and mapping.waybill_cancel_alert(act, "completed", "completed")
+    act = mapping.cancel_action("sale", [], True, auto_credit_note=True)
+    assert act == "credit_note" and mapping.waybill_cancel_alert(act, "completed", "")
+    act = mapping.cancel_action("sale", [], True, auto_credit_note=False)
+    assert act == "alert_invoiced" and mapping.waybill_cancel_alert(act, "in_progress",
+                                                                    "completed")
+    # shipped: only the existing "already shipped" alert
+    act = mapping.cancel_action("sale", ["done"], True, auto_credit_note=True)
+    assert act == "alert_shipped" and not mapping.waybill_cancel_alert(act, "completed",
+                                                                       "completed")
+    # repeated webhook: handled once, no second waybill alert
+    act = mapping.cancel_action("sale", ["assigned"], False, already_handled=True)
+    assert act == "none" and not mapping.waybill_cancel_alert(act, "completed", "completed")
+
+
+def _module_fn(filename, name):
+    path = os.path.join(os.path.dirname(__file__), "..", "models", filename)
+    with open(path, encoding="utf-8") as f:
+        tree = ast.parse(f.read())
+    fns = {n.name: n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
+    return ast.unparse(fns[name])
+
+
+def _call_text(src, callee):
+    """Full text of the first call `callee(...)` in `src` (balanced parentheses), with
+    whitespace collapsed: robust to line splits and added keyword arguments."""
+    i = src.index(callee + "(")
+    depth, j = 0, i + len(callee)
+    while True:
+        ch = src[j]
+        depth += ch == "("
+        depth -= ch == ")"
+        j += 1
+        if depth == 0:
+            break
+    return re.sub(r"\s+", " ", src[i:j])
+
+
+def _call_args(src, callee):
+    """Top-level argument texts of the first call `callee(...)` in `src`."""
+    call = _call_text(src, callee)
+    expr = ast.parse(call, mode="eval").body
+    return [ast.unparse(a) for a in expr.args] + \
+        [("**" if k.arg is None else k.arg + "=") + ast.unparse(k.value)
+         for k in expr.keywords]
+
+
+def test_completed_wiring_static():
+    """The pure rules above are what the Odoo code actually calls (no local Odoo)."""
+    post = _sale_order_fn("_salla_post_status")
+    # every status POST goes through status_sms: only "shipped" can text the customer
+    assert _call_args(post, "mapping.status_sms") == ["slug", "backend.send_status_sms"]
+    assert "self.salla_pushed_status = slug" in post
+    # the in_progress POST before an invoice upload too (no SMS since 2026-12-07)
+    up = _module_fn("account_move.py", "_salla_upload_now")
+    assert _call_args(up, "mapping.status_sms") == ["target", "backend.send_status_sms"]
+    assert _call_args(up, "mapping.status_payload")[0] == "target"
+    push = _sale_order_fn("_salla_push_now")
+    args = _call_args(push, "mapping.push_steps")
+    assert args[:3] == ["target", "self.salla_status", "self.salla_pushed_status"], args
+    # cut-off and pickup reach push_steps (else a pre-cut-off order gets a 2nd waybill)
+    assert "**self._salla_completed_scope()" in args, args
+    i_steps, i_last = push.index("for slug in steps[:-1]:"), push.index("steps[-1]")
+    assert i_steps < i_last
+    # the cron (not the button) checks the delay and the address hold
+    assert re.search(r"self\._salla_completed_decision\(None if manual else "
+                     r"(now|fields\.Datetime\.now\(\))\)", push), push
+    scope = _sale_order_fn("_salla_completed_scope")
+    for key in ("'order_date': self.date_order",
+                "'completed_from': self.salla_backend_id.completed_from",
+                "'delivery_method': self.salla_delivery_method or ''"):
+        assert key in scope, key
+    decision = _sale_order_fn("_salla_completed_decision")
+    dargs = _call_args(decision, "mapping.completed_push_decision")
+    assert "**self._salla_completed_scope()" in dargs, dargs
+    # address hold = the address SALLA holds (it issues the waybill from it), not the
+    # Odoo contact; the pure rule applies it only with `now` (button / WH/OUT force it)
+    assert "address_incomplete=self.salla_ship_to_incomplete" in dargs, dargs
+    # the cron checks the hold locally BEFORE the GET (no API call every 30 min), and
+    # never for the button
+    i_hold = push.index("self._salla_completed_hold(now)")
+    assert i_hold < push.index("backend._fetch_order(self.salla_order_id)")
+    # (ast.unparse may wrap operands in parentheses; compare without them)
+    flat = re.sub(r"\s+", " ", re.sub(r"[()]", " ", push))
+    assert "if target == mapping.COMPLETED_STATUS and not manual and " \
+        "self._salla_completed_decision now == 'wait' :" in flat, push
+    hold_fn = _sale_order_fn("_salla_completed_hold")
+    assert "if due and due > now:" in hold_fn and "_trigger(at=next_try)" in hold_fn
+    assert "now + timedelta(minutes=mapping.PUSH_RETRY_MINUTES[1])" in hold_fn
+    assert mapping.PUSH_RETRY_MINUTES[1] == 30
+    # the flag is written at import and on every order.updated carrying an address
+    create = _sale_order_fn("_create_from_salla")
+    assert "'salla_ship_to_incomplete': mapping.ship_to_incomplete((buyer or {}).get('address'))" \
+        in re.sub(r"\s+", " ", create), "import does not store the Salla address hold"
+    apply_fn = _sale_order_fn("_salla_apply_ship_to")
+    assert "mapping.ship_to_incomplete(buyer['address'])" in apply_fn
+    assert apply_fn.index("mapping.ship_to_incomplete(") < \
+        apply_fn.index("mapping.address_update_plan(")
+    # Ops' incomplete-address activity also covers Salla's address
+    assert "('salla_ship_to_incomplete', '=', True)" in \
+        _sale_order_fn("_salla_alert_incomplete_addresses")
+    mark = _sale_order_fn("_salla_mark_completed")
+    assert "order.salla_push_pending or order._salla_completed_decision() == 'skip'" in mark
+    assert "max(now, due)" in mark
+    # the go-live guard: only invoices uploaded by v17.0.6.0.0 (salla_uploaded_at) are
+    # swept, so the first run never issues waybills for orders Ops handled by hand
+    sweep = _sale_order_fn("_salla_sweep_completed")
+    assert "'salla_uploaded_at', '>=', now - PUSH_SWEEP_WINDOW" in sweep
+    assert "('move_type', '=', 'out_invoice')" in sweep
+    cancel = _sale_order_fn("_salla_handle_cancel")
+    assert _call_args(cancel, "mapping.waybill_cancel_alert") == \
+        ["action", "previous", "self.salla_pushed_status"]
+    assert cancel.index("waybill_cancel_alert") < cancel.index("if action == 'credit_note':")
+    assert "self._salla_handle_cancel(status, previous=previous)" in \
+        _sale_order_fn("_salla_apply_status")
+    hold = _sale_order_fn("_salla_waybill_hold_alert")
+    hargs = _call_args(hold, "mapping.waybill_hold_alert")
+    assert "order.salla_completed_alerted" in hargs, hargs
+    assert "**order._salla_completed_scope()" in hargs, hargs
+    # marked only for a tax invoice (never a credit note), after the upload is recorded,
+    # in its own savepoint (a failure must not cost the recorded upload)
+    i_rec, i_kind = up.index("'salla_uploaded_at': now"), up.index("if kind == mapping.TAX_INVOICE:")
+    i_mark = up.index("order._salla_mark_completed()")
+    assert i_rec < i_kind < i_mark, (i_rec, i_kind, i_mark)
+    assert "with self.env.cr.savepoint():" in up[i_kind:i_mark]
+    target = _sale_order_fn("_salla_manual_target")
+    assert "m.move_type == 'out_invoice' and m.salla_invoice_id" in target
+
+
+def test_completed_backend_guards_static():
+    """Completed From is admin-write only (moving it back issues waybills for orders whose
+    waybill Ops typed by hand); the delay can never be negative."""
+    path = os.path.join(os.path.dirname(__file__), "..", "models", "salla_backend.py")
+    with open(path, encoding="utf-8") as f:
+        tree = ast.parse(f.read())
+    swf = next(n for n in ast.walk(tree) if isinstance(n, ast.Assign)
+               and any(getattr(t, "id", "") == "SYSTEM_WRITE_FIELDS" for t in n.targets))
+    assert "completed_from" in ast.literal_eval(swf.value)
+    check = _module_fn("salla_backend.py", "_check_completed_delay")
+    assert "backend.completed_delay_minutes < 0" in check and "raise" in check
+    fn = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)
+              and n.name == "_check_completed_delay")
+    decos = [ast.unparse(d) for d in fn.decorator_list]
+    assert "api.constrains('completed_delay_minutes')" in decos, decos
+
+
+# Cut-off (backend "Completed From") and pickup, v17.0.6.0.0 review round. Fake times.
+_CUT = NOW
+_OLD = NOW - timedelta(days=2)          # in flight at go-live: waybill typed by hand
+_NEW = NOW + timedelta(minutes=5)       # ordered after the cut-over
+
+
+def test_completed_applies():
+    # no cut-off = switched off (review round 2, SF1): an empty "Completed From" never
+    # re-opens old orders to a duplicate waybill
+    for d in (_OLD, _NEW, _CUT, None, False):
+        for cut in (None, False, ""):
+            assert mapping.completed_applies(d, cut) is False, (d, cut)
+            assert mapping.completed_applies(d, cut, "shipping") is False, (d, cut)
+    # boundary: dated exactly at the cut-off -> applies; one second before -> not
+    assert mapping.completed_applies(_CUT, _CUT) is True
+    assert mapping.completed_applies(_CUT - timedelta(seconds=1), _CUT) is False
+    assert mapping.completed_applies(_CUT + timedelta(seconds=1), _CUT) is True
+    assert mapping.completed_applies(_OLD, _CUT) is False
+    assert mapping.completed_applies(_NEW, _CUT) is True
+    # cut-off set but no order date: never (safe side, no possible duplicate waybill)
+    for d in (None, False):
+        assert mapping.completed_applies(d, _CUT) is False, d
+    # pickup, any case / spacing: never, with or without cut-off
+    assert mapping.PICKUP_METHOD == "pickup"
+    for m in ("pickup", "PICKUP", " Pickup ", "Pickup\n"):
+        for d, cut in ((_NEW, _CUT), (_NEW, None), (None, None), (_CUT, _CUT)):
+            assert mapping.completed_applies(d, cut, m) is False, (m, d, cut)
+    # empty / unknown method = shipping
+    for m in ("", None, False, "shipping", "SHIPPING", "fake_method", "delivery"):
+        assert mapping.completed_applies(_NEW, _CUT, m) is True, m
+        assert mapping.completed_applies(_OLD, _CUT, m) is False, m
+
+
+def test_completed_push_decision_cutoff_and_pickup():
+    due = mapping.completed_due_at(_NEW, 60)
+    after = due + timedelta(minutes=1)
+    kw = dict(completed_from=_CUT)
+    assert mapping.completed_push_decision("sale", "in_progress", "", due, after,
+                                           order_date=_CUT, **kw) == "push"
+    assert mapping.completed_push_decision("sale", "in_progress", "", due, after,
+                                           order_date=_NEW, **kw) == "push"
+    # before the cut-off / no date with a cut-off: skip, never "wait" (inside the delay)
+    for d in (_OLD, _CUT - timedelta(seconds=1), None, False):
+        for now in (None, NOW, after):
+            assert mapping.completed_push_decision("sale", "in_progress", "", due, now,
+                                                   order_date=d, **kw) == "skip", (d, now)
+    # pickup: skip in every spelling, also without a cut-off and inside the delay
+    for m in ("pickup", " PICKUP ", "Pickup"):
+        for now in (None, NOW, after):
+            assert mapping.completed_push_decision(
+                "sale", "in_progress", "", due, now, order_date=_NEW,
+                delivery_method=m) == "skip", (m, now)
+    assert mapping.completed_push_decision("sale", "in_progress", "", due, after,
+                                           order_date=_NEW, delivery_method="shipping",
+                                           **kw) == "push"
+
+
+def test_completed_push_decision_address_hold():
+    due = mapping.completed_due_at(_NEW, 60)
+    after = due + timedelta(minutes=1)
+    sc = dict(order_date=_NEW, completed_from=_CUT)
+    # incomplete address: "wait" only on the automatic path (with `now`), even after due
+    assert mapping.completed_push_decision("sale", "in_progress", "", due, after,
+                                           address_incomplete=True, **sc) == "wait"
+    assert mapping.completed_push_decision("sale", "in_progress", "", None, NOW,
+                                           address_incomplete=True, **sc) == "wait"
+    # without `now` (button, deciding whether to mark): no hold
+    assert mapping.completed_push_decision("sale", "in_progress", "", due, None,
+                                           address_incomplete=True, **sc) == "push"
+    assert mapping.completed_push_decision("sale", "in_progress", "",
+                                           address_incomplete=True, **sc) == "push"
+    # complete address after the delay: push
+    assert mapping.completed_push_decision("sale", "in_progress", "", due, after,
+                                           address_incomplete=False, **sc) == "push"
+    # skip always wins over the hold (no endless 30-min re-checks for nothing)
+    for st, pushed, extra in (("in_progress", "completed", {}), ("completed", "", {}),
+                              ("canceled", "", {}),
+                              ("in_progress", "", {"delivery_method": "pickup"}),
+                              ("in_progress", "", {"order_date": _OLD,
+                                                   "completed_from": _CUT})):
+        assert mapping.completed_push_decision("sale", st, pushed, due, after,
+                                               address_incomplete=True,
+                                               **dict(sc, **extra)) == \
+            "skip", (st, pushed, extra)
+    # the WH/OUT forces it: the shipped push sends completed first, address or not
+    assert mapping.push_steps("shipped", "in_progress", "", order_date=_NEW,
+                              completed_from=_CUT) == ["completed", "shipped"]
+
+
+def test_push_steps_cutoff_and_pickup():
+    kw = dict(completed_from=_CUT)
+    assert mapping.push_steps("shipped", "in_progress", "", order_date=_NEW, **kw) == \
+        ["completed", "shipped"]
+    assert mapping.push_steps("shipped", "in_progress", "", order_date=_CUT, **kw) == \
+        ["completed", "shipped"]
+    for d in (_OLD, _CUT - timedelta(seconds=1), None):
+        assert mapping.push_steps("shipped", "in_progress", "", order_date=d, **kw) == \
+            ["shipped"], d
+    for m in ("pickup", " PICKUP ", "Pickup"):
+        assert mapping.push_steps("shipped", "in_progress", "", order_date=_NEW,
+                                  delivery_method=m) == ["shipped"], m
+        assert mapping.push_steps("shipped", "under_review", "", delivery_method=m) == \
+            ["shipped"], m
+    # no cut-off = off: shipped only, whatever the date
+    for d in (_OLD, _NEW, None):
+        assert mapping.push_steps("shipped", "in_progress", "", order_date=d) == \
+            ["shipped"], d
+
+
+def test_waybill_hold_alert_cutoff_and_pickup():
+    kw = dict(completed_from=_CUT)
+    assert mapping.waybill_hold_alert("sale", "in_progress", "", [], order_date=_NEW,
+                                      **kw) is True
+    assert mapping.waybill_hold_alert("sale", "in_progress", "", [], order_date=_CUT,
+                                      **kw) is True
+    for d in (_OLD, None):
+        assert mapping.waybill_hold_alert("sale", "in_progress", "", [], order_date=d,
+                                          **kw) is False, d
+    for m in ("pickup", " Pickup "):
+        assert mapping.waybill_hold_alert("sale", "in_progress", "", ["assigned"],
+                                          order_date=_NEW, delivery_method=m) is False, m
+    # still once only
+    assert mapping.waybill_hold_alert("sale", "in_progress", "", [], True,
+                                      order_date=_NEW, **kw) is False
+
+
+def test_completed_go_live_scenarios():
+    """Orders in flight at go-live (dated before Completed From): Ops typed their waybill
+    by hand, Odoo must never set them to completed (a second Salla waybill)."""
+    kw = dict(order_date=_OLD, completed_from=_CUT)
+    later = _CUT + timedelta(hours=3)
+    # (a) WH/OUT validated after the cut-off: shipped only, no completed step
+    assert mapping.ship_push_decision("sale", "in_progress", "", ["done"]) == "push"
+    assert mapping.push_steps("shipped", "in_progress", "", **kw) == ["shipped"]
+    assert mapping.push_steps("shipped", "under_review", None, **kw) == ["shipped"]
+    # (b) its invoice uploaded after the cut-off: completed never marked nor pushed, and
+    # Ops get no "no Aramex waybill yet" alert for it
+    due = mapping.completed_due_at(_OLD, 60)
+    assert mapping.completed_push_decision("sale", "in_progress", "", **kw) == "skip"
+    assert mapping.completed_push_decision("sale", "in_progress", "", due, later,
+                                           **kw) == "skip"
+    assert mapping.waybill_hold_alert("sale", "in_progress", "", ["assigned"], **kw) is False
+    # (c) the button on it (invoice on Salla, WH/OUT open): never "completed"
+    comp = mapping.completed_push_decision("sale", "in_progress", "", due, None, **kw)
+    assert comp == "skip"
+    target = mapping.manual_push_target(None, "wait", comp, True)
+    assert target == "shipped"
+    assert mapping.ship_push_decision("sale", "in_progress", "", ["assigned"]) == "wait"
+    # ... and once its WH/OUT is done, the button sends shipped only
+    target = mapping.manual_push_target("", "push", comp, True)
+    assert target == "shipped" and mapping.push_steps(target, "in_progress", "", **kw) == \
+        ["shipped"]
+    # pending "completed" with every delivery done: the button sends shipped
+    for up in (True, False):
+        assert mapping.manual_push_target("completed", "push", "push", up) == "shipped"
+    # an order dated after the cut-off still gets its waybill
+    assert mapping.push_steps("shipped", "in_progress", "", order_date=_NEW,
+                              completed_from=_CUT) == ["completed", "shipped"]
+
+
+def test_completed_no_cutoff_is_off():
+    """SF1: an empty "Completed From" (cleared by hand, or a backend created without
+    one) means NO order gets "completed": no waybill, Shipped only, no hold alert."""
+    due = mapping.completed_due_at(_NEW, 60)
+    for cut in (None, False, ""):
+        for d in (_OLD, _NEW, None):
+            kw = dict(order_date=d, completed_from=cut)
+            for now in (None, NOW, due + timedelta(minutes=1)):
+                assert mapping.completed_push_decision("sale", "in_progress", "", due, now,
+                                                       **kw) == "skip", (cut, d, now)
+                assert mapping.completed_push_decision(
+                    "sale", "under_review", "", due, now, address_incomplete=True,
+                    **kw) == "skip", (cut, d, now)
+            assert mapping.push_steps("shipped", "in_progress", "", **kw) == ["shipped"]
+            assert mapping.push_steps("shipped", "under_review", "", **kw) == ["shipped"]
+            assert mapping.waybill_hold_alert("sale", "in_progress", "", ["assigned"],
+                                              **kw) is False, (cut, d)
+    # defaults (nothing passed) are "off" too
+    assert mapping.completed_push_decision("sale", "in_progress", "") == "skip"
+    assert mapping.push_steps("shipped", "in_progress", "") == ["shipped"]
+    assert mapping.waybill_hold_alert("sale", "in_progress", "", []) is False
+    # the button on such an order: never "completed"
+    comp = mapping.completed_push_decision("sale", "in_progress", "", order_date=_NEW)
+    assert mapping.manual_push_target(None, "wait", comp, True) == "shipped"
+
+
+def _salla_addr(**over):
+    """shipping_address() as the import / order.updated sees it, from the real webhook
+    shape (fake values)."""
+    st = mapping.webhook_ship_to(_real_webhook_body(_real_ship_to(**over)))
+    detail = {"id": 900000601, "delivery_method": "shipping", "customer": {"id": 7700002}}
+    return mapping.shipping_address(mapping.with_ship_to(detail, st))
+
+
+def test_ship_to_incomplete_basic():
+    assert mapping.ship_to_incomplete({"street": "1 A St", "short_code": "ABCD1234"}) is False
+    assert mapping.ship_to_incomplete({"street": "1 A St", "short_code": "ABCD1234",
+                                       "city": "", "zip": ""}) is False
+    # no street, or no short code: Salla's waybill would carry that same gap
+    for addr in ({"street": "", "short_code": "ABCD1234"},
+                 {"street": "   ", "short_code": "ABCD1234"},
+                 {"street": None, "short_code": "ABCD1234"},
+                 {"short_code": "ABCD1234", "city": "FakeCity"},
+                 {"street": "1 A St", "short_code": ""},
+                 {"street": "1 A St", "short_code": None},
+                 {"street": "1 A St", "short_code": "  "},
+                 {"street": "1 A St", "city": "FakeCity"}):
+        assert mapping.ship_to_incomplete(addr) is True, addr
+    # unknown is not incomplete: no address at all (pickup, webhook lost) or garbage
+    for addr in ({}, None, False, "", "1 A St", [], ["street"], 0):
+        assert mapping.ship_to_incomplete(addr) is False, addr
+
+
+def test_ship_to_incomplete_from_real_webhook_shape():
+    full = _salla_addr()
+    assert full.get("street") and full.get("short_code"), sorted(full)
+    assert mapping.ship_to_incomplete(full) is False
+    # invalid short code: shipping_address() drops it -> incomplete
+    for bad in ("ZZ12", "1234ABCD", "ABCD12345", "not a code"):
+        addr = _salla_addr(short_address=bad)
+        assert not addr.get("short_code"), (bad, addr.get("short_code"))
+        assert mapping.ship_to_incomplete(addr) is True, bad
+    # no short code at all -> incomplete
+    for empty in ("", None):
+        assert mapping.ship_to_incomplete(_salla_addr(short_address=empty)) is True, empty
+    # no street (no address line, building number nor street number) -> incomplete
+    no_street = _salla_addr(address_line="", building_number="", street_number="")
+    assert not no_street.get("street"), no_street.get("street")
+    assert mapping.ship_to_incomplete(no_street) is True
+    # Arabic digits / spaces / lower case in a valid code are normalised, not a gap
+    assert mapping.ship_to_incomplete(_salla_addr(short_address="abcd \u0661\u0662\u0663\u0664")) \
+        is False
+    # pickup: no address -> unknown, not incomplete (pickup is excluded elsewhere)
+    st = mapping.webhook_ship_to(_real_webhook_body(_real_ship_to(), delivery="pickup"))
+    pick = {"id": 900000602, "delivery_method": "pickup", "customer": {"id": 7700002}}
+    assert mapping.ship_to_incomplete(mapping.shipping_address(
+        mapping.with_ship_to(pick, st))) is False
+    # never mutates its input
+    before = dict(full)
+    mapping.ship_to_incomplete(full)
+    assert full == before
+
+
+# Delivery method and Aramex tracking from the webhook body (v17.0.6.0.0): the light API
+# detail carries neither. Field names of shipments[] are from Salla's docs only.
+
+def _order_webhook(event, data):
+    return {"event": event, "merchant": 1000000001, "created_at": "2026-12-07 10:00:00",
+            "data": data}
+
+
+def test_webhook_delivery_method():
+    for ev in ("order.created", "order.updated", "Order.Updated", " ORDER.CREATED "):
+        for raw, want in (("shipping", "shipping"), ("pickup", "pickup"),
+                          (" Pickup ", "pickup"), ("PICKUP", "pickup"),
+                          ("pick-up", "pick_up"), ("fake method", "fake_method")):
+            body = _order_webhook(ev, {"id": 900000701, "delivery_method": raw})
+            got = mapping.webhook_delivery_method(body)
+            assert got == want, (ev, raw, got)
+    # absent / empty / garbage -> "" (never "None")
+    for raw in (None, "", "   ", {"x": 1}, ["pickup"], True, False):
+        body = _order_webhook("order.updated", {"id": 900000701, "delivery_method": raw})
+        assert mapping.webhook_delivery_method(body) == "", raw
+    # literal "None" / "null" strings are kept lower-cased (not blanked): harmless, they
+    # are not "pickup", so the order is treated as shipping like an empty method
+    for raw in ("None", "null"):
+        body = _order_webhook("order.updated", {"id": 900000701, "delivery_method": raw})
+        got = mapping.webhook_delivery_method(body)
+        assert got != "pickup" and mapping.completed_applies(NOW, NOW, got), (raw, got)
+    assert mapping.webhook_delivery_method(_order_webhook("order.updated",
+                                                          {"id": 900000701})) == ""
+    # other events: never read, even when the body says pickup
+    for ev in ("order.status.updated", "order.cancelled", "order.refunded",
+               "app.store.authorize", "review.added", "", None):
+        body = _order_webhook(ev, {"id": 900000701, "delivery_method": "pickup"})
+        assert mapping.webhook_delivery_method(body) == "", ev
+    # garbage payloads never raise
+    for body in (None, "", [], "order.created", {"event": "order.created"},
+                 {"event": "order.created", "data": None},
+                 {"event": "order.created", "data": ["pickup"]},
+                 {"event": "order.created", "data": "pickup"}):
+        assert mapping.webhook_delivery_method(body) == "", body
+    # capped (a column, never a free-text dump)
+    long = mapping.webhook_delivery_method(
+        _order_webhook("order.created", {"delivery_method": "x" * 500}))
+    assert long == "x" * mapping.DELIVERY_METHOD_MAX_LEN
+    assert mapping.DELIVERY_METHOD_MAX_LEN == 32
+    # the real body shape (fake values)
+    assert mapping.webhook_delivery_method(_real_webhook_body(_real_ship_to())) == "shipping"
+    assert mapping.webhook_delivery_method(
+        _real_webhook_body(_real_ship_to(), delivery="pickup")) == "pickup"
+
+
+def test_webhook_delivery_method_feeds_pickup_rule():
+    """End to end on pure code: the webhook's "pickup" keeps the order out of the
+    completed step (the light API detail would have left it empty = shipping)."""
+    method = mapping.webhook_delivery_method(
+        _real_webhook_body(_real_ship_to(), delivery="Pickup"))
+    sc = dict(order_date=NOW, completed_from=NOW - timedelta(days=1))
+    assert mapping.completed_applies(NOW, sc["completed_from"], method) is False
+    assert mapping.completed_push_decision("sale", "in_progress", "", delivery_method=method,
+                                           **sc) == "skip"
+    assert mapping.push_steps("shipped", "in_progress", "", delivery_method=method,
+                              **sc) == ["shipped"]
+    assert mapping.waybill_hold_alert("sale", "in_progress", "", [], delivery_method=method,
+                                      **sc) is False
+    # the same order with the method lost (light detail only): treated as shipping
+    assert mapping.push_steps("shipped", "in_progress", "", delivery_method="", **sc) == \
+        ["completed", "shipped"]
+
+
+def test_shipment_tracking_basic():
+    assert mapping.ARAMEX_COURIER == "aramex" and mapping.TRACKING_MAX_LEN == 64
+    one = {"shipments": [{"type": "shipment", "courier_name": "Aramex",
+                          "tracking_number": "123"}]}
+    assert mapping.shipment_tracking(one) == {"tracking_number": "123", "courier": "aramex"}
+    # a single dict counts as one entry; no type = a shipment
+    assert mapping.shipment_tracking({"shipments": {"tracking_number": "T1"}}) == \
+        {"tracking_number": "T1", "courier": ""}
+    # returns are skipped, in any case / spacing, before or after the shipment
+    for rtype in ("return", "Return", " RETURN "):
+        for ships in ([{"type": rtype, "tracking_number": "R1", "courier_name": "Aramex"},
+                       {"courier_name": "SMSA", "tracking_number": "S2"}],
+                      [{"courier_name": "SMSA", "tracking_number": "S2"},
+                       {"type": rtype, "tracking_number": "R1", "courier_name": "Aramex"}]):
+            got = mapping.shipment_tracking({"shipments": ships})
+            assert got == {"tracking_number": "S2", "courier": "smsa"}, (rtype, got)
+    assert mapping.shipment_tracking({"shipments": [{"type": "return",
+                                                     "tracking_number": "R1"}]}) is None
+    # the LAST valid entry wins (a re-issued waybill comes after the old one); empty
+    # ones and non-dicts are skipped
+    got = mapping.shipment_tracking({"shipments": [
+        None, "x", 7, {"tracking_number": "A1"}, {"tracking_number": ""},
+        {"tracking_number": "B2"}, {"tracking_number": "0"}, {}]})
+    assert got["tracking_number"] == "B2", got
+    # shipping_number is NOT read (what it holds is unconfirmed)
+    for ships in ([{"shipping_number": "S1"}],
+                  [{"tracking_number": "0", "shipping_number": "SN9"}],
+                  [{"tracking_number": None, "shipping_number": 123456}]):
+        assert mapping.shipment_tracking({"shipments": ships}) is None, ships
+    assert mapping.shipment_tracking({"shipments": [
+        {"tracking_number": "T1", "shipping_number": "S9"}]})["tracking_number"] == "T1"
+    # nothing usable -> None
+    for order in ({"shipments": []}, {"shipments": None}, {"shipments": "T1"},
+                  {"shipments": [{}]}, {}, None, [], "x",
+                  {"shipments": [{"tracking_number": 0, "shipping_number": ""}]}):
+        assert mapping.shipment_tracking(order) is None, order
+
+
+def test_shipment_tracking_cancelled_and_reissued():
+    a1 = {"tracking_number": "A1", "courier_name": "Aramex"}
+    # a cancelled waybill is skipped: string or {"slug"}, any case / spacing / spelling
+    for status in ("cancelled", "canceled", "Cancelled", " CANCELED ", {"slug": "cancelled"},
+                   {"slug": " Canceled "}):
+        b2 = {"tracking_number": "B2", "courier_name": "Aramex", "status": status}
+        for ships in ([a1, b2], [b2, a1]):
+            got = mapping.shipment_tracking({"shipments": ships})
+            assert got == {"tracking_number": "A1", "courier": "aramex"}, (status, got)
+        assert mapping.shipment_tracking({"shipments": [b2]}) is None, status
+    # other statuses are live waybills: the last one wins
+    for status in ("created", "shipped", "delivered", {"slug": "in_transit"}, "", None,
+                   {"name": "cancelled"}):           # no slug -> not read as cancelled
+        b2 = {"tracking_number": "B2", "status": status}
+        assert mapping.shipment_tracking({"shipments": [a1, b2]})["tracking_number"] \
+            == "B2", status
+    # re-issued: old waybill cancelled, new one after it, a return at the end
+    got = mapping.shipment_tracking({"shipments": [
+        {"tracking_number": "OLD1", "status": "cancelled", "courier_name": "Aramex"},
+        {"tracking_number": "NEW2", "status": "created", "courier_name": "Aramex"},
+        {"tracking_number": "RET3", "type": "return", "courier_name": "Aramex"}]})
+    assert got == {"tracking_number": "NEW2", "courier": "aramex"}, got
+
+
+def test_shipment_tracking_number_values():
+    def num(value):
+        got = mapping.shipment_tracking({"shipments": [{"tracking_number": value}]})
+        return got and got["tracking_number"]
+    # empty-like values never become a "tracking number"
+    for empty in (None, "", "   ", 0, 0.0, "0", "null", "NULL", "none", "None", "false",
+                  "False", True, False, [], {}, ["123"], {"number": "123"}):
+        assert num(empty) is None, empty
+        # an empty-like number never hides an earlier valid one
+        got = mapping.shipment_tracking({"shipments": [{"tracking_number": "OK1"},
+                                                       {"tracking_number": empty}]})
+        assert got["tracking_number"] == "OK1", (empty, got)
+    assert num(12345.0) == "12345"           # JSON number read as float
+    assert num(9876543210) == "9876543210"
+    assert num(123.5) == "123.5"
+    assert num("  AB \t 12\n ") == "AB 12"
+    assert num("x" * 200) == "x" * mapping.TRACKING_MAX_LEN
+    assert num("00123") == "00123"           # leading zeros kept (not a number)
+
+
+def test_shipment_tracking_courier():
+    def courier(name):
+        return mapping.shipment_tracking({"shipments": [{"tracking_number": "T",
+                                                         "courier_name": name}]})["courier"]
+    for name in ("Aramex", "ARAMEX", "aramex express", "Aramex KSA", {"name": "Aramex"},
+                 "أرامكس", "شركة ارامكس", {"name": "أرامكس للشحن"}):
+        assert courier(name) == "aramex", name
+    assert courier("SMSA") == "smsa"
+    assert courier({"name": "SPL Express"}) == "spl express"
+    for name in (None, "", {}, {"name": ""}):
+        assert courier(name) == "", name
+    assert courier("Z" * 100) == "z" * mapping.DELIVERY_METHOD_MAX_LEN
+
+
+def test_webhook_shipment_tracking_events_and_nesting():
+    ship = {"shipments": [{"tracking_number": "T7", "courier_name": "aramex express"}]}
+    want = {"tracking_number": "T7", "courier": "aramex"}
+    for ev in sorted(mapping.ORDER_EVENTS):
+        assert mapping.webhook_shipment_tracking(_order_webhook(ev, dict(ship, id=1))) == \
+            want, ev
+    # status change body: the order nested under data.order
+    body = {"event": "order.status.updated", "data": {"id": 555, "order": ship}}
+    assert mapping.webhook_shipment_tracking(body) == want
+    # data first, then data.order
+    both = _order_webhook("order.updated", {"id": 1, "shipments": [
+        {"tracking_number": "D1"}], "order": {"shipments": [{"tracking_number": "N1"}]}})
+    assert mapping.webhook_shipment_tracking(both)["tracking_number"] == "D1"
+    only_nested = _order_webhook("order.updated", {"id": 1, "shipments": [
+        {"type": "return", "tracking_number": "R"}],
+        "order": {"shipments": [{"tracking_number": "N1"}]}})
+    assert mapping.webhook_shipment_tracking(only_nested)["tracking_number"] == "N1"
+    # other events / no shipments / garbage -> None
+    for ev in ("app.store.authorize", "review.added", "product.updated", "", None):
+        assert mapping.webhook_shipment_tracking(_order_webhook(ev, ship)) is None, ev
+    for body in (None, [], "x", {"event": "order.updated"},
+                 {"event": "order.updated", "data": None},
+                 {"event": "order.updated", "data": [ship]},
+                 {"event": "order.updated", "data": {"order": "x"}},
+                 _real_webhook_body(_real_ship_to())):     # address only, no number
+        assert mapping.webhook_shipment_tracking(body) is None, body
+
+
+def test_webhook_shipment_keys_never_values():
+    body = _order_webhook("order.updated", {"id": 1, "shipments": [
+        {"type": "shipment", "courier_name": "Aramex", "tracking_number": "SECRET-T1",
+         "ship_to": {"city": "FakeCity"}}],
+        "order": {"shipments": {"shipping_number": "SECRET-S2", "label": "SECRET-L"}}})
+    keys = mapping.webhook_shipment_keys(body)
+    assert keys == sorted(["courier_name", "label", "ship_to", "shipping_number",
+                           "tracking_number", "type"]), keys
+    dump = json.dumps(keys)
+    for value in ("SECRET-T1", "SECRET-S2", "SECRET-L", "FakeCity", "Aramex"):
+        assert value not in dump, value
+    for body in (_order_webhook("review.added", {"shipments": [{"a": 1}]}),
+                 _order_webhook("order.updated", {"id": 1}),
+                 _order_webhook("order.updated", {"shipments": ["x", None]}),
+                 None, "x", {"event": "order.updated", "data": None}):
+        assert mapping.webhook_shipment_keys(body) == [], body
+    # real body shape (address shipment, fake values): keys only, no PII
+    keys = mapping.webhook_shipment_keys(_real_webhook_body(_real_ship_to()))
+    assert "ship_to" in keys and all(isinstance(k, str) for k in keys)
+    assert "Fake Receiver" not in json.dumps(keys)
+
+
+def _backend_fn(name):
+    return _module_fn("salla_backend.py", name)
+
+
+def _module_const(filename, name):
+    path = os.path.join(os.path.dirname(__file__), "..", "models", filename)
+    with open(path, encoding="utf-8") as f:
+        tree = ast.parse(f.read())
+    node = next(n for n in tree.body if isinstance(n, ast.Assign)
+                and any(getattr(t, "id", "") == name for t in n.targets))
+    return ast.literal_eval(node.value)
+
+
+def test_delivery_method_and_tracking_wiring_static():
+    flat = lambda src: re.sub(r"\s+", " ", src)
+    hook = flat(_backend_fn("_process_webhook"))
+    enq = _call_args(hook, "self._enqueue_order")
+    assert "delivery_method=mapping.webhook_delivery_method(payload)" in enq, enq
+    assert "tracking=mapping.webhook_shipment_tracking(payload)" in enq, enq
+    assert "ship_to=mapping.webhook_ship_to(payload)" in enq, enq
+    # shipment keys are logged, never the payload or the tracking values
+    assert "keys = mapping.webhook_shipment_keys(payload)" in hook
+    i = hook.index("keys = mapping.webhook_shipment_keys(payload)")
+    log = _call_text(hook[i:], "_logger.info")
+    assert "keys)" in log and "payload" not in log and "tracking" not in log, log
+    insert = flat(_backend_fn("_enqueue_order"))
+    for col in ("delivery_method", "tracking_number", "tracking_courier"):
+        assert col in insert[insert.index("INSERT INTO salla_order_queue"):], col
+    assert "delivery_method or None" in insert
+    # newest row that carries a value; delivery method and tracking travel with the
+    # surviving queue row when duplicates are deleted
+    for fn, col in (("_queued_delivery_method", "delivery_method"),
+                    ("_queued_tracking", "tracking_number")):
+        src = _backend_fn(fn)
+        assert "order='id desc'" in src and "('%s', '!=', False)" % col in src, fn
+    assert _module_const("salla_backend.py", "QUEUE_CARRIED_FIELDS") == \
+        (("delivery_method",), ("tracking_number", "tracking_courier"))
+    carried = _backend_fn("_queue_carried")
+    assert "group.sorted('id', reverse=True)" in carried
+    sync = _backend_fn("_sync_order")
+    # known order (queue path): method first (pickup takes no address), then address;
+    # tracking only AFTER the status refresh (the waybill gate reads salla_status), and
+    # only on the queue path (summary is None)
+    i_m = sync.index("existing._salla_set_delivery_method_safe(self._queued_delivery_method(order_id))")
+    i_a = sync.index("existing._salla_apply_ship_to_safe(self._queued_ship_to(order_id))")
+    i_t = sync.index("existing._salla_apply_tracking_safe(self._queued_tracking(order_id))")
+    i_s = sync.index("existing._salla_apply_status(order['status'])")
+    assert i_m < i_a < i_s < i_t, (i_m, i_a, i_s, i_t)
+    between = sync[i_s:i_t]
+    assert "if summary is None:" in between, between
+    assert sync.count("_salla_apply_tracking_safe(") == 2     # known order + new import
+    # new import: the webhook's method wins over the light detail's, never an empty one
+    i_dm = sync.index("order['delivery_method'] = self._queued_delivery_method(order_id) "
+                      "or order.get('delivery_method') or ''".replace("  ", " "))
+    assert i_dm < sync.index("SaleOrder._create_from_salla(")
+    assert sync.index("SaleOrder._create_from_salla(") < \
+        sync.index("so._salla_apply_tracking_safe(self._queued_tracking(order_id))")
+    setm = _sale_order_fn("_salla_set_delivery_method_safe")
+    assert "if not method or method == self.salla_delivery_method:" in setm
+    assert "with self.env.cr.savepoint():" in setm
+    assert "[:mapping.DELIVERY_METHOD_MAX_LEN]" in setm
+    # tracking -> Studio shipping fields: number follows Salla, company / URL only for
+    # Aramex and only when empty; x_studio_shipped never written
+    assert _module_const("sale_order.py", "TRACKING_NUMBER_FIELD") == "x_studio_tracking_number"
+    assert _module_const("sale_order.py", "SHIPPING_COMPANY_FIELD") == "x_studio_shipping_company"
+    assert _module_const("sale_order.py", "TRACKING_URL_FIELD") == "x_studio_tracking_url"
+    assert _module_const("sale_order.py", "ARAMEX_COMPANY_KEY") == "ARAMEX"
+    assert _module_const("sale_order.py", "ARAMEX_TRACKING_URL_KEY") == \
+        "https://www.aramex.com/us/en/track/shipments"
+    apply_t = _sale_order_fn("_salla_apply_tracking")
+    assert "x_studio_shipped" not in apply_t
+    targs = _call_args(apply_t, "mapping.tracking_action")
+    assert targs == ["number", "current", "self.salla_tracking_number",
+                     "self.salla_tracking_noted", "self.salla_status",
+                     "self.salla_pushed_status"], targs
+    # conflict: only the noted value and a note, never the tracking field
+    i_c = apply_t.index("if action == 'conflict':")
+    i_w = apply_t.index("if action != 'write':")
+    conflict_br = apply_t[i_c:i_w]
+    assert "self.salla_tracking_noted = number" in conflict_br
+    assert ".write(" not in conflict_br and "TRACKING_NUMBER_FIELD:" not in conflict_br
+    # write: the tracking field and Odoo's own copy move together
+    assert "{TRACKING_NUMBER_FIELD: number, 'salla_tracking_number': number}" in apply_t
+    for fname in ("salla_tracking_number", "salla_tracking_noted"):
+        assert "%s = fields.Char(" % fname in open(os.path.join(
+            os.path.dirname(__file__), "..", "models", "sale_order.py"),
+            encoding="utf-8").read(), fname
+    assert "if tracking.get('courier') == mapping.ARAMEX_COURIER:" in apply_t
+    assert "and (not self[SHIPPING_COMPANY_FIELD])" in apply_t \
+        or "and not self[SHIPPING_COMPANY_FIELD]" in apply_t
+    assert "and (not self[TRACKING_URL_FIELD])" in apply_t \
+        or "and not self[TRACKING_URL_FIELD]" in apply_t
+    assert "self._salla_selection_ok(SHIPPING_COMPANY_FIELD, ARAMEX_COMPANY_KEY)" in apply_t
+    assert "self._salla_selection_ok(TRACKING_URL_FIELD, ARAMEX_TRACKING_URL_KEY)" in apply_t
+    # a concurrent update / lock is re-raised (queue rows kept and retried), anything
+    # else is swallowed; logs carry the error type only, never exc_info (values)
+    src_so = open(os.path.join(os.path.dirname(__file__), "..", "models", "sale_order.py"),
+                  encoding="utf-8").read()
+    assert "RETRYABLE_DB_ERRORS = (pg_errors.SerializationFailure, " \
+        "pg_errors.LockNotAvailable)" in src_so
+    for fn in ("_salla_apply_tracking_safe", "_salla_set_delivery_method_safe"):
+        safe = _sale_order_fn(fn)
+        assert "with self.env.cr.savepoint():" in safe, fn
+        i_r, i_e = safe.index("except RETRYABLE_DB_ERRORS:"), safe.index("except Exception")
+        assert i_r < i_e and safe[i_r:i_e].split(":", 1)[1].strip() == "raise", fn
+        assert "exc_info" not in safe, fn
+
+
+def test_waybill_possible():
+    for pushed in ("completed", "shipped", " Completed ", "SHIPPED"):
+        for st in ("in_progress", "under_review", "", None, "canceled"):
+            assert mapping.waybill_possible(st, pushed) is True, (st, pushed)
+    for st in ("completed", "Completed", " SHIPPED ", "delivering", "delivered", "closed"):
+        for pushed in ("", None, False, "in_progress"):
+            assert mapping.waybill_possible(st, pushed) is True, (st, pushed)
+    for st in ("in_progress", "under_review", "processing", "payment_pending",
+               "ready_for_pickup", "canceled", "restored", "", None, "fake"):
+        for pushed in ("", None, False, "in_progress", "delivered"):
+            assert mapping.waybill_possible(st, pushed) is False, (st, pushed)
+
+
+def test_tracking_action_table():
+    ta = mapping.tracking_action
+    # the developer's examples
+    assert ta("T1", "", "", "", "completed", "") == "write"
+    assert ta("T1", "", "", "", "in_progress", "") == "none"
+    assert ta("T2", "T1", "T1", "", "completed", "") == "write"
+    assert ta("T2", "OPS", "T1", "", "completed", "") == "conflict"
+    assert ta("T2", "OPS", "", "T2", "completed", "") == "none"
+    assert ta("T3", "OPS", "", "T2", "completed", "") == "conflict"
+    # gate: before any waybill can exist, nothing at all (not even a conflict)
+    for st, pushed in (("in_progress", ""), ("under_review", None), ("", "")):
+        for cur, last in (("", ""), ("T1", "T1"), ("OPS", "")):
+            assert ta("T9", cur, last, "", st, pushed) == "none", (st, pushed, cur)
+    # Odoo pushed completed, Salla's webhook not back yet: open
+    assert ta("T1", "", "", "", "in_progress", "completed") == "write"
+    assert ta("T1", "", "", "", "in_progress", "shipped") == "write"
+    # no incoming number / same as shown: nothing (whitespace-insensitive)
+    for inc in ("", None, "   ", False):
+        assert ta(inc, "", "", "", "completed", "") == "none", inc
+    assert ta("T1", "T1", "", "", "completed", "") == "none"
+    assert ta(" T1 ", "T1", "T1", "", "completed", "") == "none"
+    assert ta("T1", " T1 ", "", "", "completed", "") == "none"
+    # field still holds Odoo's own value (spacing ignored): a new waybill replaces it
+    assert ta("T2", "T1", " T1 ", "", "delivered", "") == "write"
+    # hand-typed differs: conflict, once per Salla value, also after other values
+    assert ta("T2", "OPS", "T1", "T1", "completed", "") == "conflict"
+    assert ta("T2", "OPS", "T1", " T2 ", "completed", "") == "none"
+    # a hand-typed value equal to Odoo's last write is not "hand-typed"
+    assert ta("T2", "T1", "T1", "T2", "completed", "") == "write"
+    # garbage never raises
+    for args in ((None,) * 6, (1, 2, 3, 4, 5, 6), ({}, [], (), set(), "x", "y")):
+        assert ta(*args) in ("write", "conflict", "none"), args
+
+
+def test_tracking_action_sequence():
+    """Simulated life of one order, as _salla_apply_tracking keeps its fields."""
+    order = {"field": "", "written": "", "noted": "", "notes": 0}
+
+    def receive(number, st="completed", pushed="completed"):
+        act = mapping.tracking_action(number, order["field"], order["written"],
+                                      order["noted"], st, pushed)
+        if act == "write":
+            order.update(field=number, written=number)
+            order["notes"] += 1
+        elif act == "conflict":
+            order["noted"] = number
+            order["notes"] += 1
+        return act
+    assert receive("A1", st="in_progress", pushed="") == "none"   # before completed
+    assert receive("A1") == "write" and order["field"] == "A1"
+    assert receive("A1") == "none"                                   # webhook repeated
+    assert receive("B2") == "write" and order["field"] == "B2"     # re-issued waybill
+    order["field"] = "OPS-HAND"                                      # Ops type their own
+    assert receive("B2") == "conflict" and order["field"] == "OPS-HAND"
+    assert receive("B2") == "none"                                   # reported once
+    assert receive("C3") == "conflict" and order["noted"] == "C3"   # new value: again
+    assert receive("C3") == "none" and order["field"] == "OPS-HAND"
+    order["field"] = ""                                              # Ops clear it
+    assert receive("C3") == "write" and order["field"] == "C3"
+    assert order["notes"] == 5, order
+
+
+def test_status_sms_in_progress_before_upload_is_silent():
+    # the move under_review -> in_progress before an invoice upload never texts
+    target = mapping.status_before_upload("tax_invoice", "under_review")
+    assert target == "in_progress"
+    for flag in (True, 1):
+        assert mapping.status_sms(target, flag) is False
+        assert mapping.status_payload(target, mapping.status_sms(target, flag)) == \
+            {"slug": "in_progress", "send_status_sms": False}
+    assert mapping.status_sms("shipped", True) is True
 
 def test_is_permanent_error():
     for code in (400, 401, 403, 404, 405, 409, 422, "422", " 404 "):
@@ -2717,8 +3853,8 @@ def test_status_before_upload_never_backwards():
         assert mapping.status_before_upload("tax_invoice", st) == "in_progress", st
         assert mapping.status_before_upload("credit_note", st) == "", st
     assert mapping.IN_PROGRESS_STATUS == "in_progress"
-    for st in _AHEAD + _CANCELS + ("in_progress", "processing", "payment_pending",
-                                    "request_quote", "deleted", "", None):
+    for st in _AHEAD + _CANCELS + ("completed", "in_progress", "processing",
+                                    "payment_pending", "request_quote", "deleted", "", None):
         assert mapping.status_before_upload("tax_invoice", st) == "", st
     assert mapping.status_before_upload("", "under_review") == ""
 
@@ -7104,6 +8240,57 @@ if __name__ == "__main__":
                test_ship_push_salla_already_ahead_or_cancelled,
                test_ship_push_only_confirmed_orders, test_ship_push_garbage_never_raises,
                test_status_payload, test_is_permanent_error, test_push_next_try_bounded,
+               # v17.0.6.0.0: completed (Aramex waybill)
+               test_completed_constants,
+               test_pushed_at_least_ranks,
+               test_completed_due_at_delay,
+               test_completed_due_at_no_date,
+               test_completed_push_decision_pushes_from_pre_completed,
+               test_completed_push_decision_delay_boundaries,
+               test_completed_push_decision_already_pushed_is_remembered,
+               test_completed_push_decision_salla_ahead_cancelled_unknown,
+               test_completed_push_decision_only_confirmed_orders,
+               test_completed_push_decision_garbage_never_raises,
+               test_push_steps_shipped_sends_completed_first,
+               test_push_steps_completed_already_there,
+               test_push_steps_returns_fresh_list,
+               test_push_steps_never_sends_completed_twice_after_partial_failure,
+               test_manual_push_target_pending_wins,
+               test_manual_push_target_branches,
+               test_status_sms_completed_never_ships_follow_flag,
+               test_waybill_hold_alert_when_completed_still_to_come,
+               test_waybill_hold_alert_idempotent,
+               test_waybill_hold_alert_not_after_shipping,
+               test_waybill_hold_alert_not_when_completed_would_not_go,
+               test_waybill_hold_alert_garbage_never_raises,
+               test_waybill_cancel_alert_at_or_after_completed,
+               test_waybill_cancel_alert_before_completed,
+               test_waybill_cancel_alert_not_after_shipping_or_noop,
+               test_waybill_cancel_alert_with_cancel_action,
+               test_completed_wiring_static,
+               test_completed_backend_guards_static,
+               test_completed_applies,
+               test_completed_push_decision_cutoff_and_pickup,
+               test_completed_push_decision_address_hold,
+               test_push_steps_cutoff_and_pickup,
+               test_waybill_hold_alert_cutoff_and_pickup,
+               test_completed_go_live_scenarios,
+               test_status_sms_in_progress_before_upload_is_silent,
+               test_completed_no_cutoff_is_off,
+               test_ship_to_incomplete_basic,
+               test_ship_to_incomplete_from_real_webhook_shape,
+               test_webhook_delivery_method,
+               test_webhook_delivery_method_feeds_pickup_rule,
+               test_shipment_tracking_basic,
+               test_shipment_tracking_cancelled_and_reissued,
+               test_shipment_tracking_number_values,
+               test_shipment_tracking_courier,
+               test_webhook_shipment_tracking_events_and_nesting,
+               test_webhook_shipment_keys_never_values,
+               test_delivery_method_and_tracking_wiring_static,
+               test_waybill_possible,
+               test_tracking_action_table,
+               test_tracking_action_sequence,
                test_cancel_action_not_shipped_cancels, test_cancel_action_shipped_alerts_only,
                test_cancel_action_posted_invoice_alerts, test_cancel_action_idempotent,
                # F5: invoices, payments, credit notes
