@@ -2792,3 +2792,104 @@ def spy_apply_then_refuse_once():   # the first POST with a note REACHES Salla, 
     - the SMS checks of 318 (b) and (c).
 
     No real tracking numbers, phones or customer data.
+
+## AC. Upload as soon as ZATCA accepts (17.0.6.2.0)
+
+What changed, in plain words:
+- **ZATCA** is the Saudi tax authority: every KSA invoice is sent to it from Odoo, and Odoo uploads a
+  Salla order's invoice to Salla only **after ZATCA accepted it** (section R). The upload is done by
+  the **scheduled action** (an Odoo job that runs on its own, also called a cron) **"Salla: Invoices
+  and Upload"**, every 30 minutes.
+- Before this version, if ZATCA had not accepted the invoice yet when the job looked at it, the job
+  set **Salla Upload Next Try** to 10 minutes later, but nothing ran the job again before its next
+  regular slot. Real case **S02922**: ZATCA accepted at 14:40:32, the invoice reached Salla at 15:12:37,
+  and the customer's WhatsApp went out about 35 minutes late.
+- Now:
+  - (A) The moment ZATCA accepts a Salla invoice (or credit note) that is waiting, Odoo sets its next
+    try to "now" and starts the upload job once. Expected gap between ZATCA's acceptance and the
+    upload: **a couple of minutes at most**.
+  - (B) Safety net: at the end of every run, if some upload is due **before** the job's next regular
+    slot, the job is woken at that time (never in the past). So even if (A) were missed, the gap
+    stays around **10 minutes**, not 30.
+- Invoices that are **not** from Salla (POS, manual invoices, B2B) are not touched: ZATCA works for
+  them exactly as before.
+
+**Where to run it: production, read only.** Staging cannot run ZATCA end to end here, so these steps
+use **real Salla orders** in production and only **look** at the screens: nothing is clicked,
+edited, posted or resent. Do not post or resend invoices to test (golden rule of section R: invoices
+in INV are reported to ZATCA and cannot be undone). No new users are needed.
+
+How to read times: the **chatter** is the message history at the bottom (or right) of an invoice or
+order. Hover over the time of a message to see the exact time. All times in this section are read in
+the same screen and time zone, so only the **difference** matters (write it in minutes).
+
+Before pushing: `python3 salla_connector/tests/test_mapping.py` and
+`python3 salla_connector/tests/test_attribution_carts.py` both end in `all passed`.
+
+320. **Version in production.** Apps > search `salla_connector` (remove the "Apps" filter): the version
+    is the one the lead ported to `main` for this change (main uses its own numbering, so it is not
+    `17.0.6.2.0`; take the number from the lead). Settings > Technical > Scheduled Actions (developer
+    mode): **"Salla: Invoices and Upload"** is still active and **every 30 minutes**. Write down the
+    time the new version went live: only invoices posted **after** it count below.
+321. **A Salla invoice where ZATCA took a while (the main case).** Invoicing > Customers > Invoices,
+    filter **Salla Invoices**, sort by date, open one posted after 320 whose **Other Info** tab >
+    **Salla** group shows **Salla Upload = Uploaded**. In its chatter find:
+    - (a) the ZATCA acceptance message, a green or yellow box posted by Odoo's ZATCA module: **Invoice
+      Successfully Submitted to ZATCA** (accepted), or **Invoice was Accepted by ZATCA (with
+      Warnings)** (accepted with warnings; also counts). Write its time. A red *Invoice was rejected by
+      ZATCA* or *Warning: Unable to Retrieve a Response from ZATCA* is **not** an acceptance: skip that
+      invoice here (see 324);
+    - (b) the note *Salla: <invoice> uploaded to Salla as tax_invoice (Salla id ...)*; write its time;
+    - (c) **Uploaded to Salla On** (Other Info > Salla) must match (b).
+
+    Expected: (b) − (a) is **a couple of minutes at most** (pass: up to 2 minutes; tell the lead if it
+    is 3–10 minutes, that means only the safety net (B) worked; **fail** if it is more than 10 minutes,
+    as before the change). Check at least **3** invoices like this, not only one; prefer ones where
+    the posting time and (a) are a few minutes apart (ZATCA was not instant).
+322. **The customer's WhatsApp on the same orders.** From each invoice of 321, open its sale order
+    (the **Salla Order** field). In the order's chatter find the WhatsApp message **"Salla Order
+    Confirmed"** and write its time. Expected: it comes right after the upload of 321 (b), within a
+    couple of minutes, and no longer ~30 minutes after ZATCA's acceptance. Only one such WhatsApp per
+    order (no duplicate because of the earlier wake-up). Write down the gap ZATCA (321 a) → WhatsApp,
+    in minutes. If the order has no such WhatsApp at all, write that down and tell the lead (it is
+    sent by an automation in the database, not by this change).
+323. **A Salla invoice where ZATCA was instant.** Find a Salla invoice posted after 320 whose ZATCA
+    acceptance message has the **same minute** as its posting (ZATCA answered at once). Expected: the
+    upload note (321 b) comes within a couple of minutes of the acceptance, as before this change
+    (posting already starts the job). It is uploaded **once**: exactly one *uploaded to Salla* note,
+    one **Salla Invoice ID**, no *already on Salla* note, no **Salla Upload Error**.
+324. **Nothing stuck.** Invoicing > Customers > Invoices, filters **Salla Invoices** + **Salla Upload
+    Pending**. For each invoice listed, open it and compare: if its ZATCA acceptance message is more
+    than **10 minutes** old, it should not still be Pending; write down its name, its **Salla Upload
+    Next Try** and **Salla Upload Error** (if shown) and tell the lead. Pending invoices that ZATCA has
+    **not** accepted yet (or rejected) are normal: they wait, and ZATCA errors still raise the
+    accounting alert once, as in section R. Also with filter **Salla Upload Failed**: nothing new since
+    320 because of this change.
+
+    **Server log (read only).** On odoo.sh, open the **production** branch > **Logs** > `odoo.log` and
+    search for both texts below, over the period since 320:
+    - `Salla: upload not woken after ZATCA acceptance`: the wake-up of (A) failed. It must be
+      **absent**.
+    - `Salla: next upload not scheduled`: the safety net of (B) failed. It must be **absent**.
+
+    If either appears, copy the warning and the traceback under it (they contain no customer data,
+    but remove any name or phone before sharing), tell the lead, and also check that the invoice
+    of that time still shows its ZATCA acceptance message (the acceptance must never be lost
+    because of this change).
+325. **A non-Salla invoice is unaffected.** Open one **POS invoice** (journal **POSS**, from a POS
+    order) and one **manual customer invoice** (journal **INV**, not from Salla), both posted after
+    320 and both accepted by ZATCA. Expected for each:
+    - the ZATCA acceptance message (*Invoice Successfully Submitted to ZATCA*, or *... Accepted by ZATCA
+      (with Warnings)*) is there, exactly as on older invoices of the same kind;
+    - **no** *Salla:* note in the chatter, and **no Salla** group in the Other Info tab (it only shows
+      on Salla invoices);
+    - no new error on the invoice (no red ZATCA banner caused by this change).
+
+    Optional: if a credit note of a non-Salla invoice was accepted by ZATCA after 320, same checks.
+326. **Optional: a Salla credit note.** Only if one was posted after 320 for a real reason (never create
+    one to test). Same as 321: ZATCA acceptance → *uploaded to Salla as credit_note* within a couple of
+    minutes.
+327. **Record.** In the ticket: the version and live time of 320; for each invoice of 321–323 only the
+    invoice name, the posting → ZATCA and ZATCA → upload gaps in minutes, and the ZATCA → WhatsApp gap
+    of 322; anything listed in 324; the two invoice names checked in 325 and the result. No customer
+    names, phones or amounts.
