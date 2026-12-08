@@ -10,7 +10,7 @@ REQUIRED_COSTS = ('bottle_cost', 'label_cost', 'microfibers_cost', 'plastic_bag_
 
 @tagged('post_install', '-at_install')
 class TestPricingAnchor(TransactionCase):
-    """The family's gatekeeper (anchor) and the AI price of sizes other than 0.7 L, 4 L, 20 L and the box."""
+    """The family's gatekeeper (anchor) when the family has no 0.7 L SKU."""
 
     @classmethod
     def setUpClass(cls):
@@ -67,30 +67,18 @@ class TestPricingAnchor(TransactionCase):
         self.assertFalse(small.is_ai_pricing_active or mid.is_ai_pricing_active)
         self.assertAlmostEqual(small.price_tier_spark, 4.0 / (1.0 - 0.34))
 
-    def test_other_sizes_use_their_own_ai_price_when_the_07_passes(self):
+    def test_families_with_07_are_unchanged(self):
         cls = self._classification('PA disinfectant')
-        main, small, tiny = self._master(cls, 0.7, 5.0), self._master(cls, 0.3, 3.0), self._master(cls, 0.02, 1.0)
-        self._suggest(main, 15.0)
-        self._suggest(small, 9.0)
-        self._suggest(tiny, 1.2)  # margin 1 - 1/1.2 < 30 %: own price rejected
-        self._price(main | small | tiny)
-        self.assertTrue(small.is_ai_pricing_active)
-        self.assertAlmostEqual(main.price_tier_spark, 15.0)
-        self.assertAlmostEqual(small.price_tier_spark, 9.0)
-        self.assertAlmostEqual(tiny.price_tier_spark, 1.0 / (1.0 - 0.30))
-
-    def test_the_box_still_copies_the_07_and_a_refill_never_gatekeeps(self):
-        cls = self._classification('PA all purpose')
-        refill = self._master(cls, 0.7, 4.0, packaging='refill')
-        normal = self._master(cls, 0.7, 5.0)
+        main, small = self._master(cls, 0.7, 5.0), self._master(cls, 0.3, 3.0)
         gallon, box = self._master(cls, 4.0, 15.0), self._master(cls, 8.4, 60.0)
-        self._suggest(refill, 4.5)  # rejected (margin < 30 %)
-        self._suggest(normal, 12.0)
-        self.assertEqual(gallon._get_anchor_record(), (normal, False))
-        self._price(refill | normal | gallon | box)
-        self.assertTrue(gallon.is_ai_pricing_active and box.is_ai_pricing_active)
-        self.assertAlmostEqual(box.price_tier_spark, 144.0)
-        self.assertFalse(refill.is_ai_pricing_active)  # a 0.7 L SKU is always its own anchor
+        self._suggest(main, 15.0)
+        self._suggest(small, 9.0)  # valid, but a 300 mL next to a 0.7 L stays cost-plus as before
+        self.assertEqual(gallon._get_anchor_record(), (main, False))
+        self._price(main | small | gallon | box)
+        self.assertTrue(small.is_ai_pricing_active and box.is_ai_pricing_active)
+        self.assertAlmostEqual(main.price_tier_spark, 15.0)
+        self.assertAlmostEqual(small.price_tier_spark, 3.0 / (1.0 - 0.30))
+        self.assertAlmostEqual(box.price_tier_spark, 180.0)
 
     def test_a_family_box_without_07_uses_its_own_price(self):
         cls = self._classification('PA odor spray')

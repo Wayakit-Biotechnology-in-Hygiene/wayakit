@@ -472,10 +472,7 @@ class ProductMaster(models.Model):
         if self.type_of_product_id.subindustry_id:
             domain.append(('type_of_product_id.subindustry_id', '=', self.type_of_product_id.subindustry_id.id))
 
-        # Prefer a normal SKU over a refill of the same size (a refill is priced below its normal SKU).
-        candidates = self.search(domain, order='id')
-        normal = candidates.filtered(lambda r: r.type != 'refill')
-        return (normal or candidates)[:1]
+        return self.search(domain, limit=1)
 
     def _get_family_records(self):
         """Sized siblings of the same family (same generic type and subindustry), without self."""
@@ -495,10 +492,10 @@ class ProductMaster(models.Model):
     def _get_anchor_record(self):
         """The family's gatekeeper (anchor) and whether it is self.
 
-        The 0.7 L SKU when the family has one (self when self is 0.7 L; else a normal 0.7 L
-        sibling before a refill). A family without a 0.7 L SKU (Sports 300/500 mL, baby bottle
-        foam wash 500 mL/4 L) is anchored on the SKU whose size is closest to 0.7 L, a normal
-        one before a refill, the smaller size on a tie.
+        The 0.7 L SKU when the family has one (self when self is 0.7 L; else the 0.7 L sibling,
+        as before). A family without a 0.7 L SKU (Sports 300/500 mL, baby bottle foam wash
+        500 mL/4 L) is anchored on the SKU whose size is closest to 0.7 L, a normal one before
+        a refill, the smaller size on a tie.
         """
         self.ensure_one()
         vol = self.volume_liters or 0.0
@@ -726,10 +723,13 @@ class ProductMaster(models.Model):
                             if target_m >= 0.99: target_m = 0.99
                             tier1_price = cost / (1.0 - target_m)
 
-                # Default (otros tamaños: 20 mL, 300 mL, 500 mL...): su propia IA si es válida
-                # (rango de mercado y margen >= 30%), si no, costo + margen base
+                # Default (otros tamaños: 20 mL, 300 mL, 500 mL...). En una familia SIN 0.7L
+                # cada producto usa su propia IA si es válida (rango de mercado y margen >= 30%);
+                # en una familia con 0.7L, y si no es válida, costo + margen base (como antes)
                 else:
-                    p_ai, valid_ai = record._get_ai_suggestion(vol)
+                    p_ai, valid_ai = 0.0, False
+                    if not anchor_is_07:
+                        p_ai, valid_ai = record._get_ai_suggestion(vol)
                     if valid_ai:
                         tier1_price = p_ai
                     else:
