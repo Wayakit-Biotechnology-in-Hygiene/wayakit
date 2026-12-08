@@ -474,6 +474,43 @@ class ProductMaster(models.Model):
 
         return self.search(domain, limit=1)
 
+    def _get_family_records(self):
+        """Sized siblings of the same family (same generic type and subindustry), without self."""
+        self.ensure_one()
+        if not self.generic_product_type:
+            return self.browse()
+        domain = [
+            ('generic_product_type', '=', self.generic_product_type),
+            ('volume_liters', '>', 0),
+            ('type_of_product_id', '!=', False),
+        ]
+        if self.type_of_product_id.subindustry_id:
+            domain.append(('type_of_product_id.subindustry_id', '=', self.type_of_product_id.subindustry_id.id))
+        origin_id = self._origin.id
+        return self.search(domain, order='id').filtered(lambda r: r.id != origin_id)
+
+    def _get_anchor_record(self):
+        """The family's gatekeeper (anchor) and whether it is self.
+
+        The 0.7 L SKU when the family has one (self when self is 0.7 L; else the 0.7 L sibling,
+        as before). A family without a 0.7 L SKU (Sports 300/500 mL, baby bottle foam wash
+        500 mL/4 L) is anchored on the SKU whose size is closest to 0.7 L, a normal one before
+        a refill, the smaller size on a tie.
+        """
+        self.ensure_one()
+        vol = self.volume_liters or 0.0
+        if abs(vol - 0.7) < 0.05:
+            return self, True
+        rec_07 = self._get_sibling_record(0.7)
+        if rec_07:
+            return rec_07, False
+        candidates = ([self] if vol > 0 else []) + list(self._get_family_records())
+        if not candidates:
+            return None, False
+        anchor = min(candidates, key=lambda r: (abs(r.volume_liters - 0.7), r.type == 'refill',
+                                                r.volume_liters))
+        return anchor, anchor is self
+
     def _get_ai_suggestion(self, volume_liters):
         self.ensure_one()
         if not self.product_id:
@@ -552,12 +589,10 @@ class ProductMaster(models.Model):
             # =========================================================
             use_smart_mode = False
 
-            # Identificar el registro de 0.7L (puede ser self o un hermano)
-            rec_07 = None
-            if abs(vol - 0.7) < 0.05:
-                rec_07 = record
-            else:
-                rec_07 = record._get_sibling_record(0.7)
+            # Identificar el ancla de la familia: el 0.7L (self o un hermano) o, si la familia
+            # no tiene 0.7L, el tamaño más cercano a 0.7L (p. ej. 500 mL o 300 mL)
+            rec_07, is_anchor = record._get_anchor_record()
+            anchor_is_07 = bool(rec_07) and abs(rec_07.volume_liters - 0.7) < 0.05
 
             # Validar IA del 0.7L
             price_ai_07 = 0.0
@@ -565,7 +600,7 @@ class ProductMaster(models.Model):
 
             if rec_07:
                 # Checa existencia, rango de mercado y margen >= 30%
-                price_ai_07, has_valid_ai_07 = rec_07._get_ai_suggestion(0.7)
+                price_ai_07, has_valid_ai_07 = rec_07._get_ai_suggestion(rec_07.volume_liters)
 
             # DECISIÓN GLOBAL: ¿Modo Inteligente o Tradicional?
             if has_valid_ai_07:
@@ -625,12 +660,13 @@ class ProductMaster(models.Model):
 
                 # --- A. CALCULO DEL TIER 1 SEGÚN ENVASE ---
 
-                # 1. Caso 0.7L (Ya validado y obtenido en Gatekeeper)
-                if abs(vol - 0.7) < 0.05:
+                # 1. Caso ancla (0.7L, o el tamaño más cercano si la familia no tiene 0.7L):
+                #    ya validado y obtenido en el Gatekeeper
+                if is_anchor:
                     tier1_price = price_ai_07
 
-                # 2. Caso 8.4L (La Caja) -> Copia x12
-                elif 8.0 <= vol <= 9.0:
+                # 2. Caso 8.4L (La Caja) -> Copia x12 del 0.7L
+                elif 8.0 <= vol <= 9.0 and anchor_is_07:
                     # Usamos el precio unitario del 0.7L (Tier 1) * 12
                     tier1_price = price_ai_07 * 12.0
 
@@ -687,10 +723,18 @@ class ProductMaster(models.Model):
                             if target_m >= 0.99: target_m = 0.99
                             tier1_price = cost / (1.0 - target_m)
 
-                # Default (otros tamaños raros que no son 0.7, caja, 4L ni 20L)
+                # Default (otros tamaños: 20 mL, 300 mL, 500 mL...). En una familia SIN 0.7L
+                # cada producto usa su propia IA si es válida (rango de mercado y margen >= 30%);
+                # en una familia con 0.7L, y si no es válida, costo + margen base (como antes)
                 else:
-                    base = record.type_of_product_id.base_margin_07 or 0.30
-                    tier1_price = cost / (1.0 - base)
+                    p_ai, valid_ai = 0.0, False
+                    if not anchor_is_07:
+                        p_ai, valid_ai = record._get_ai_suggestion(vol)
+                    if valid_ai:
+                        tier1_price = p_ai
+                    else:
+                        base = record.type_of_product_id.base_margin_07 or 0.30
+                        tier1_price = cost / (1.0 - base)
 
                 # --- B. ASIGNACIÓN DE TIER 1 Y BAJADA (TARGET PRICING) ---
 
