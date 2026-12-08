@@ -450,7 +450,14 @@ class ProductMaster(models.Model):
             )
 
     def _get_sibling_record(self, target_vol):
-        """Ayuda a encontrar el registro hermano (mismo tipo) con otro volumen."""
+        """The family's sibling of size target_vol (same generic type and subindustry).
+
+        When several match (a family has inactive base records, refills and other types that
+        share the generic type, e.g. kitchen degreaser and oven cleaner), the best one wins:
+        active, then the same Type of Product, then one with a price suggestion, then a normal
+        SKU before a refill, then the oldest. Before, the oldest match won, which was often an
+        inactive base record without a suggestion, so the whole family failed the gatekeeper.
+        """
         self.ensure_one()
         if not self.generic_product_type:
             return None
@@ -472,7 +479,17 @@ class ProductMaster(models.Model):
         if self.type_of_product_id.subindustry_id:
             domain.append(('type_of_product_id.subindustry_id', '=', self.type_of_product_id.subindustry_id.id))
 
-        return self.search(domain, limit=1)
+        siblings = self.search(domain, order='id')
+        if len(siblings) <= 1:
+            return siblings
+        suggested = set(self.env['product.price.suggestion'].search(
+            [('product_id_str', 'in', [p for p in siblings.mapped('product_id') if p])]
+        ).mapped('product_id_str'))
+        return min(siblings, key=lambda r: (r.status != 'active',
+                                            r.type_of_product_id != self.type_of_product_id,
+                                            r.product_id not in suggested,
+                                            r.type == 'refill',
+                                            r.id))
 
     def _get_family_records(self):
         """Sized siblings of the same family (same generic type and subindustry), without self."""
@@ -723,13 +740,11 @@ class ProductMaster(models.Model):
                             if target_m >= 0.99: target_m = 0.99
                             tier1_price = cost / (1.0 - target_m)
 
-                # Default (otros tamaños: 20 mL, 300 mL, 500 mL...). En una familia SIN 0.7L
-                # cada producto usa su propia IA si es válida (rango de mercado y margen >= 30%);
-                # en una familia con 0.7L, y si no es válida, costo + margen base (como antes)
+                # Default (otros tamaños: 20 mL, 300 mL, 500 mL...). Cada producto usa su propia
+                # IA si es válida (rango de mercado y margen >= 30%), tenga o no la familia un
+                # 0.7L; si no es válida, costo + margen base (como antes)
                 else:
-                    p_ai, valid_ai = 0.0, False
-                    if not anchor_is_07:
-                        p_ai, valid_ai = record._get_ai_suggestion(vol)
+                    p_ai, valid_ai = record._get_ai_suggestion(vol)
                     if valid_ai:
                         tier1_price = p_ai
                     else:
