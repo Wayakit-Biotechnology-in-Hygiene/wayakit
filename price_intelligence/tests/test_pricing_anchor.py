@@ -34,7 +34,8 @@ class TestPricingAnchor(TransactionCase):
         return self.Master.create({
             'product_id': code, 'product_name': code, 'label_product_name': code,
             'type_of_product_id': classification.id, 'volume_liters': volume, 'type': packaging,
-            'liquid_cost': cost, **{name: 0.0 for name in REQUIRED_COSTS},
+            # liquid_cost is computed (formula), so the whole unit cost goes in bottle_cost.
+            **{name: 0.0 for name in REQUIRED_COSTS}, 'bottle_cost': cost,
         })
 
     def _suggest(self, master, price, market_min=1.0, market_max=1000.0):
