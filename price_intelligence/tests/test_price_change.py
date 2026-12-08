@@ -6,6 +6,11 @@ from odoo.tests.common import TransactionCase, tagged
 from ..models.price_change_logic import price_change
 
 
+# Float costs that product.master requires (a create without them hits the NOT NULL constraint).
+REQUIRED_COSTS = ('bottle_cost', 'label_cost', 'microfibers_cost', 'plastic_bag_cost',
+                  'labor_cost', 'shipping_cost', 'other_costs')
+
+
 @tagged('post_install', '-at_install')
 class TestPriceChangeLogic(TransactionCase):
     """The pure comparison (no records)."""
@@ -57,6 +62,7 @@ class TestPriceChangeFields(TransactionCase):
         return self.env['product.master'].create({
             'product_id': product_id, 'product_name': product_id, 'label_product_name': product_id,
             'type_of_product_id': self.classification.id,
+            **{name: 0.0 for name in REQUIRED_COSTS},
         })
 
     def _history(self, product_id, price, date):
@@ -78,7 +84,8 @@ class TestPriceChangeFields(TransactionCase):
             self.assertEqual(record.prev_price, 29.82)
             self.assertEqual(record.prev_price_date, datetime(2026, 11, 22))
             self.assertEqual(record.price_diff, -11.85)
-            self.assertAlmostEqual(record.price_diff_pct, -11.85 / 29.82)
+            # The field rounds to its 4 digits.
+            self.assertAlmostEqual(record.price_diff_pct, -11.85 / 29.82, places=4)
             self.assertEqual(record.price_trend, '▼')
             self.assertEqual(record.price_history_count, 3)
 
