@@ -6,6 +6,8 @@ from markupsafe import Markup
 import logging
 import re
 
+from . import pricing_logic
+
 _logger = logging.getLogger(__name__)
 
 
@@ -529,39 +531,27 @@ class ProductMaster(models.Model):
         return anchor, anchor is self
 
     def _get_ai_suggestion(self, volume_liters):
+        """`(price, valid)` of this product's newest PI suggestion (`pricing_logic.validate_ai_price`:
+        market range, cost and 30 % margin). `volume_liters` is unused (kept for callers)."""
         self.ensure_one()
         if not self.product_id:
             return 0.0, False
-
         suggestion = self.env['product.price.suggestion'].search([
             ('product_id_str', '=', self.product_id)
         ], limit=1, order='last_update_date desc')
-
         if not suggestion:
             return 0.0, False
+        return pricing_logic.validate_ai_price(suggestion.suggested_price, self.unit_cost_sar,
+                                               suggestion.market_min_found, suggestion.market_max_found)
 
-        price = suggestion.suggested_price
-
-        # 1. Validación Básica
-        if price <= 0:
-            return 0.0, False
-
-        # 2. VALIDACIÓN DE RANGOS DE MERCADO (CRÍTICO)
-        # Si el precio está fuera de rango, la predicción NO ES ACEPTADA.
-        if suggestion.market_min_found > 0 and price < suggestion.market_min_found:
-            return 0.0, False  # Rechazada por estar muy barata
-
-        if suggestion.market_max_found > 0 and price > suggestion.market_max_found:
-            return 0.0, False  # Rechazada por estar muy cara
-
-        # 3. Validación de Margen Mínimo (Safety Net)
-        if self.unit_cost_sar > 0:
-            margin = 1.0 - (self.unit_cost_sar / price)
-            if margin < 0.30:
-                return 0.0, False  # Rechazada por margen riesgoso
-
-        # Si pasa todo, es una predicción ACEPTADA
-        return price, True
+    def _pricing_margins(self):
+        """The Type of Product's margins for `pricing_logic`, or None without a type."""
+        self.ensure_one()
+        ptype = self.type_of_product_id
+        if not ptype:
+            return None
+        return {'base_margin_07': ptype.base_margin_07, 'variance_box': ptype.variance_box,
+                'variance_4l': ptype.variance_4l, 'variance_20l': ptype.variance_20l}
 
     @api.depends('unit_cost_sar', 'volume_liters', 'type_of_product_id',
                  'manual_base_margin',
@@ -572,260 +562,56 @@ class ProductMaster(models.Model):
                  'ai_predicted_price',
                  'ai_last_updated')
     def _compute_pricing_list(self):
+        """Price tiers of the product form; the rules are in `pricing_logic` (pure, tested without Odoo).
+
+        Gatekeeper: the family's anchor (the 0.7 L SKU, or the size closest to 0.7 L in a family
+        without one) must have a valid PI price for smart mode; otherwise every size is cost-plus.
+        """
         for record in self:
             cost = record.unit_cost_sar
             vol = record.volume_liters or 1.0
-
             record.is_ai_pricing_active = False
 
-            # Limpiar valores previos
-            record.price_tier_spark = 0.0
-            record.price_tier_flow = 0.0
-            record.price_tier_cycle = 0.0
-            record.price_tier_stream = 0.0
-            record.price_tier_source = 0.0
-
-            # Si no hay costo, no podemos calcular nada con seguridad
             if not cost:
-                # Resetear metadata visual
-                record.margin_tier_spark = 0.0;
-                record.pl_tier_spark = 0.0
-                record.margin_tier_flow = 0.0;
-                record.pl_tier_flow = 0.0
-                record.margin_tier_cycle = 0.0;
-                record.pl_tier_cycle = 0.0
-                record.margin_tier_stream = 0.0;
-                record.pl_tier_stream = 0.0
-                record.margin_tier_source = 0.0;
-                record.pl_tier_source = 0.0
+                # Without a cost nothing can be priced safely
+                for tier in pricing_logic.TIERS:
+                    record['price_tier_%s' % tier] = 0.0
+                    record['margin_tier_%s' % tier] = 0.0
+                    record['pl_tier_%s' % tier] = 0.0
                 record.base_prediction_margin = 0.0
                 continue
 
-            # =========================================================
-            # PASO 1: EVALUAR "CONDICIÓN MADRE" (El Gatekeeper 0.7L)
-            # =========================================================
-            use_smart_mode = False
-
-            # Identificar el ancla de la familia: el 0.7L (self o un hermano) o, si la familia
-            # no tiene 0.7L, el tamaño más cercano a 0.7L (p. ej. 500 mL o 300 mL)
+            margins = record._pricing_margins()
             rec_07, is_anchor = record._get_anchor_record()
-            anchor_is_07 = bool(rec_07) and abs(rec_07.volume_liters - 0.7) < 0.05
+            anchor_is_07 = bool(rec_07) and pricing_logic.is_07(rec_07.volume_liters)
+            price_ai_07, has_valid_ai_07 = (rec_07._get_ai_suggestion(rec_07.volume_liters)
+                                            if rec_07 else (0.0, False))
+            record.is_ai_pricing_active = has_valid_ai_07
 
-            # Validar IA del 0.7L
-            price_ai_07 = 0.0
-            has_valid_ai_07 = False
-
-            if rec_07:
-                # Checa existencia, rango de mercado y margen >= 30%
-                price_ai_07, has_valid_ai_07 = rec_07._get_ai_suggestion(rec_07.volume_liters)
-
-            # DECISIÓN GLOBAL: ¿Modo Inteligente o Tradicional?
-            if has_valid_ai_07:
-                use_smart_mode = True
+            if not has_valid_ai_07:
+                tiers, base_margin = pricing_logic.cost_plus_tiers(cost, vol, margins)
             else:
-                use_smart_mode = False
+                own_ai = (0.0, False) if is_anchor else record._get_ai_suggestion(vol)
+                gallon_ai = None
+                if pricing_logic.is_drum(vol) and not own_ai[1]:
+                    rec_4l = record._get_sibling_record(4.0)
+                    if rec_4l:
+                        gallon_ai = rec_4l._get_ai_suggestion(4.0) + (rec_4l.unit_cost_sar,)
+                spark, _rule = pricing_logic.smart_spark(
+                    cost, vol, margins, is_anchor, anchor_is_07, price_ai_07, rec_07.unit_cost_sar,
+                    own_ai=own_ai, gallon_ai=gallon_ai)
+                tiers = pricing_logic.tiers_from_spark(cost, vol, spark)
+                base_margin = None
 
-            record.is_ai_pricing_active = use_smart_mode
+            for tier in pricing_logic.TIERS:
+                price = tiers[tier]
+                record['price_tier_%s' % tier] = price
+                record['margin_tier_%s' % tier] = 1.0 - (cost / price) if price > 0 else 0.0
+                record['pl_tier_%s' % tier] = price / vol if price > 0 and vol > 0 else 0.0
 
-            # =========================================================
-            # PASO 2: CALCULAR PRECIOS (Dos Ramas)
-            # =========================================================
-
-            tier1_price = 0.0
-            tier1_margin = 0.0
-
-            # --- RAMA A: MODO TRADICIONAL (COST PLUS) ---
-            # (Se usa si falla la IA del 0.7L o su margen es < 30%)
-            if not use_smart_mode:
-                # Lógica original: Base Margin + Varianza -> Tier 5 -> Tier 1
-                base = record.type_of_product_id.base_margin_07 if record.type_of_product_id else 0.30
-
-                added_margin = 0.0
-                if record.type_of_product_id and vol > 0:
-                    if 8.0 <= vol <= 9.0:
-                        added_margin = record.type_of_product_id.variance_box
-                    elif 3.5 <= vol <= 5.0:
-                        added_margin = record.type_of_product_id.variance_4l
-                    elif vol >= 18.0:
-                        added_margin = record.type_of_product_id.variance_20l
-
-                effective_margin = base + added_margin  # Margen Base (Source)
-
-                # Definir Extras (Deltas hacia arriba)
-                # Tiers: Source(Base), Stream, Cycle, Flow, Spark(Top)
-                if (0.6 <= vol <= 0.8) or (8.0 <= vol <= 9.0):
-                    extras = [0.25, 0.15, 0.10, 0.05]  # [Spark, Flow, Cycle, Stream]
-                elif 3.5 <= vol <= 5.0:
-                    extras = [0.08, 0.06, 0.04, 0.02]
-                else:
-                    extras = [0.04, 0.03, 0.02, 0.01]
-
-                def calc_price_up(c, m_target):
-                    if m_target >= 0.99: m_target = 0.99
-                    return c / (1.0 - m_target)
-
-                # Calcular Tiers Ascendentes
-                record.price_tier_source = calc_price_up(cost, effective_margin)  # Base
-                record.price_tier_stream = calc_price_up(cost, effective_margin + extras[3])
-                record.price_tier_cycle = calc_price_up(cost, effective_margin + extras[2])
-                record.price_tier_flow = calc_price_up(cost, effective_margin + extras[1])
-                record.price_tier_spark = calc_price_up(cost, effective_margin + extras[0])
-
-            # --- RAMA B: MODO INTELIGENTE (TARGET PRICING) ---
-            else:
-                # Aquí calculamos el Tier 1 (Spark) primero y bajamos
-
-                # --- A. CALCULO DEL TIER 1 SEGÚN ENVASE ---
-
-                # 1. Caso ancla (0.7L, o el tamaño más cercano si la familia no tiene 0.7L):
-                #    ya validado y obtenido en el Gatekeeper
-                if is_anchor:
-                    tier1_price = price_ai_07
-
-                # 2. Caso 8.4L (La Caja) -> Copia x12 del 0.7L
-                elif 8.0 <= vol <= 9.0 and anchor_is_07:
-                    # Usamos el precio unitario del 0.7L (Tier 1) * 12
-                    tier1_price = price_ai_07 * 12.0
-
-                # 3. Caso 4L (Galón)
-                elif 3.5 <= vol <= 5.0:
-                    p_ai, valid_ai = record._get_ai_suggestion(vol)
-                    if valid_ai:
-                        # Prioridad 1: IA Propia
-                        tier1_price = p_ai
-                    else:
-                        # Fallback: Margen 0.7L + Varianza 4L
-                        # Margen real del 0.7L (Tier 1 AI)
-                        m_07 = 1.0 - (rec_07.unit_cost_sar / price_ai_07)
-                        variance = record.type_of_product_id.variance_4l if record.type_of_product_id else 0.15
-                        target_m = m_07 + variance
-                        if target_m >= 0.99: target_m = 0.99
-                        tier1_price = cost / (1.0 - target_m)
-
-                # 4. Caso 20L (Bidón)
-                elif vol >= 18.0:
-                    p_ai, valid_ai = record._get_ai_suggestion(vol)
-
-                    if valid_ai:
-                        # Prioridad 1: IA Propia
-                        tier1_price = p_ai
-                    else:
-                        # Buscar hermano de 4L para Prioridad 2
-                        rec_4l = record._get_sibling_record(4.0)
-
-                        # Validar si el hermano de 4L tiene IA válida (llamando a la funcion, NO asumiendo)
-                        # Ojo: aquí _get_ai_suggestion ya valida rango y margen del 4L
-                        p_ai_4l, valid_ai_4l = 0.0, False
-                        if rec_4l:
-                            p_ai_4l, valid_ai_4l = rec_4l._get_ai_suggestion(4.0)
-
-                        if valid_ai_4l:
-                            # Prioridad 2: Derivar de 4L
-                            # Margen efectivo del 4L (usando su IA)
-                            m_4l = 1.0 - (rec_4l.unit_cost_sar / p_ai_4l)
-
-                            # Calcular el "salto" de varianza.
-                            v_4l = record.type_of_product_id.variance_4l
-                            v_20l = record.type_of_product_id.variance_20l
-                            delta_variance = v_20l - v_4l
-
-                            target_m = m_4l + delta_variance
-                            if target_m >= 0.99: target_m = 0.99
-                            tier1_price = cost / (1.0 - target_m)
-                        else:
-                            # Prioridad 3: Derivar de 0.7L (Fallback final)
-                            m_07 = 1.0 - (rec_07.unit_cost_sar / price_ai_07)
-                            variance = record.type_of_product_id.variance_20l if record.type_of_product_id else 0.20
-                            target_m = m_07 + variance
-                            if target_m >= 0.99: target_m = 0.99
-                            tier1_price = cost / (1.0 - target_m)
-
-                # Default (otros tamaños: 20 mL, 300 mL, 500 mL...). Cada producto usa su propia
-                # IA si es válida (rango de mercado y margen >= 30%), tenga o no la familia un
-                # 0.7L; si no es válida, costo + margen base (como antes)
-                else:
-                    p_ai, valid_ai = record._get_ai_suggestion(vol)
-                    if valid_ai:
-                        tier1_price = p_ai
-                    else:
-                        base = record.type_of_product_id.base_margin_07 or 0.30
-                        tier1_price = cost / (1.0 - base)
-
-                # --- B. ASIGNACIÓN DE TIER 1 Y BAJADA (TARGET PRICING) ---
-
-                # Asignar Tier 1 (Spark)
-                record.price_tier_spark = tier1_price
-
-                # Calcular margen real del Tier 1 obtenido para usar como ancla de bajada
-                if tier1_price > 0:
-                    tier1_margin = 1.0 - (cost / tier1_price)
-                else:
-                    tier1_margin = 0.0
-
-                # Definir Deltas de BAJADA (cuánto restamos al margen del Tier 1)
-                # Basado en la inversa de los extras tradicionales para mantener consistencia visual
-
-                if (0.6 <= vol <= 0.8) or (8.0 <= vol <= 9.0):
-                    # Tradicional subía: [0.25, 0.15, 0.10, 0.05] vs Base 0
-                    # Bajada desde 0.25:
-                    drops = [0.10, 0.15, 0.20, 0.25]
-                    # Spark-0.10=Flow(0.15); Spark-0.15=Cycle(0.10); Spark-0.20=Stream(0.05); Spark-0.25=Source(0)
-                elif 3.5 <= vol <= 5.0:
-                    # Tradicional subía: [0.08, 0.06, 0.04, 0.02]
-                    # Bajada desde 0.08:
-                    drops = [0.02, 0.04, 0.06, 0.08]
-                else:
-                    # Tradicional subía: [0.04, 0.03, 0.02, 0.01]
-                    # Bajada desde 0.04:
-                    drops = [0.01, 0.02, 0.03, 0.04]
-
-                def calc_price_down(c, m_top, drop):
-                    target = m_top - drop
-                    # FLOOR 30%: Si baja de 0.30, se queda forzosamente en 0.30
-                    if target < 0.30:
-                        target = 0.30
-                    return c / (1.0 - target)
-
-                record.price_tier_flow = calc_price_down(cost, tier1_margin, drops[0])
-                record.price_tier_cycle = calc_price_down(cost, tier1_margin, drops[1])
-                record.price_tier_stream = calc_price_down(cost, tier1_margin, drops[2])
-                record.price_tier_source = calc_price_down(cost, tier1_margin, drops[3])
-
-            # =========================================================
-            # CALCULO FINAL DE METADATA (Márgenes y P/L)
-            # =========================================================
-            # Esto aplica para ambas ramas (para llenar los campos informativos en la vista)
-
-            def get_meta(p, c, v):
-                if p <= 0: return 0.0, 0.0
-                m = 1.0 - (c / p)
-                pl = p / v if v > 0 else 0.0
-                return m, pl
-
-            record.margin_tier_spark, record.pl_tier_spark = get_meta(record.price_tier_spark, cost, vol)
-            record.margin_tier_flow, record.pl_tier_flow = get_meta(record.price_tier_flow, cost, vol)
-            record.margin_tier_cycle, record.pl_tier_cycle = get_meta(record.price_tier_cycle, cost, vol)
-            record.margin_tier_stream, record.pl_tier_stream = get_meta(record.price_tier_stream, cost, vol)
-            record.margin_tier_source, record.pl_tier_source = get_meta(record.price_tier_source, cost, vol)
-
-            # Guardamos el margen efectivo aplicado en 'base_prediction_margin'
-            # En modo inteligente es Spark (Tier 1), en tradicional es Source (Base) conceptualmente,
-            # pero para estandarizar guardaremos el margen del Tier 1 (Spark) si hay IA, o el calculado base si no.
-            if use_smart_mode:
-                record.base_prediction_margin = record.margin_tier_spark
-            else:
-                # En modo tradicional, el "base_prediction_margin" solía ser el margen de entrada (0.30 + var)
-                # Lo mantenemos así para referencia
-                base = record.type_of_product_id.base_margin_07 if record.type_of_product_id else 0.30
-                add_m = 0.0
-                if record.type_of_product_id and vol > 0:
-                    if 8.0 <= vol <= 9.0:
-                        add_m = record.type_of_product_id.variance_box
-                    elif 3.5 <= vol <= 5.0:
-                        add_m = record.type_of_product_id.variance_4l
-                    elif vol >= 18.0:
-                        add_m = record.type_of_product_id.variance_20l
-                record.base_prediction_margin = base + add_m
+            # Smart mode: Spark's margin; cost-plus: the base margin plus the size's variance
+            record.base_prediction_margin = (record.margin_tier_spark if base_margin is None
+                                             else base_margin)
 
     @api.depends('product_id', 'ai_last_updated', 'unit_cost_sar')
     def _compute_ai_predicted_price(self):
