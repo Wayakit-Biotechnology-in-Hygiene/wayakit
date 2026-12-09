@@ -194,6 +194,10 @@ Expected `mail.mail` record for every form (once the parameter exists, 7.2 onwar
 - [ ] 7.17 **Other websites unchanged.** For KSA Website and WAYAKIT MX (backend switcher, never the real domain), open `/contactus`. **Expected:** the page and its form look as in prod (same form, same destination). Submit it once with fake data: it behaves as before this module (lead or email, per its own setup); if it creates a `mail.mail`, its To is **not** the B2B MX parameter addresses, and the log has **no** `wayakit_website_mx_b2b: system parameter` WARNING for that submission.
 - [ ] 7.18 Delete the test `mail.mail` records afterwards (optional; staging is discarded anyway).
 
+**D. Injected attachment (v17.0.1.1.6)** (parameter as in 7.2)
+
+- [ ] 7.19 **An existing file must never be mailed.** Developer mode › *Settings › Technical › Database Structure › Attachments* › pick a **harmless public file** (e.g. an image of a website page, never an invoice or contract) and write down its **ID**. Then, logged out, on the home form: DevTools › Elements › add inside the form `<input type="hidden" name="attachment_ids" value="<that ID>">` and `<input type="hidden" name="record_name" value="Injected">` › fill with fake data › submit. **Expected:** the thank-you card; the newest `mail.mail` has an **empty Attachments** tab, and its record name is not "Injected". A body line such as `attachment_ids : <ID>` is plain text and is fine; write down whether it appears. If the file **is** attached, stop and report it (do not send further tests).
+
 ## 8. Website editor and upgrade
 
 - [ ] 8.1 Before editing: on the home, select the **3rd tab**, click the **4th press note**; on `/cotizar` switch to **quote** mode. Then on each page click **Edit**, change nothing, **Save**, reload. **Expected:** home back on tab 1 and note 1, `/cotizar` back in DEMO mode (the editor must not save the clicked state).

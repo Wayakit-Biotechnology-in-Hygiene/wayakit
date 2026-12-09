@@ -57,6 +57,13 @@ class MailMail(models.Model):
             )
         values.pop('email_cc', None)
         values.pop('email_bcc', None)
+        # Whitelisted for mail.mail by website (mail_mail_data.xml): a plain-text
+        # attachment_ids=<id> would be turned into (6, 0, [id]) and the record is created as
+        # superuser, so send() would mail ANY ir.attachment (invoice, contract, ...) to the
+        # inbox with the visitor as Reply-To. No B2B MX form posts either field. Defense in
+        # depth: the Odoo 17 core we test on already drops both (_get_form_writable_fields).
+        values.pop('attachment_ids', None)
+        values.pop('record_name', None)
         if values.get('subject') not in ALLOWED_SUBJECTS:
             values['subject'] = DEFAULT_SUBJECT
         # Reply-To: one well-formed address or none (the raw value stays in the body, where
