@@ -1,0 +1,674 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- /home: ported from the approved design (copy kept verbatim). Shared classes and the
+     form template: see the module's CLAUDE.md / the page builders' CONVENTIONS.md.
+     Styles: static/src/css/pages/home.css, behaviour: static/src/js/pages/home.js. -->
+<odoo>
+    <!-- noupdate: once installed the page belongs to the website editor; a module upgrade
+         must not overwrite what was edited in the UI. website_id is set by
+         website._wk_b2b_ksa_bind (data/website_bind.xml), never here. -->
+    <data noupdate="1">
+        <template id="page_home" name="WAYAKIT B2B KSA · Home">
+            <t t-call="website.layout">
+                <div id="wrap" class="oe_structure wks wks-p-home">
+
+                    <!-- HERO -->
+                    <section class="wks-light wks-home-hero">
+                        <img class="wks-hero-bg wks-home-hero-bg" src="/wayakit_website_ksa_b2b/static/src/img/hero-home-aircraft-hangar.jpg" alt="" aria-hidden="true" width="1600" height="900" loading="eager" fetchpriority="high"/>
+                        <div class="wks-container wks-container--narrow wks-home-hero-in">
+                            <div class="wks-glass wks-home-hero-panel">
+                                <div class="wks-stack wks-gap-18">
+                                    <div class="wks-eyebrow">RESEARCH CONDUCTED AT KAUST · MADE IN SAUDI ARABIA</div>
+                                    <h1 class="wks-h1">Proven by science. Honestly priced.</h1>
+                                    <p class="wks-lead">Your hygiene partner: certified chemistry and process optimization that raise hygiene and lower cleaning costs, with no water and no hazardous chemicals.</p>
+                                    <div class="wks-btns wks-home-hero-btns">
+                                        <a class="wks-btn wks-btn-pri" href="/contact">Book a DEMO →</a>
+                                        <a class="wks-btn wks-btn-sec" href="/contact">Contact us</a>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="wks-grid wks-home-hero-cards">
+                                <div class="wks-glass wks-hover wks-home-benefit">
+                                    <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-coins.png" alt="" aria-hidden="true" width="46" height="46"/></span>
+                                    <div class="wks-home-benefit-text">
+                                        <div class="wks-home-benefit-title">Lower cost</div>
+                                        <div class="wks-home-benefit-desc">Less labor, water and chemicals. SGS cut cleaning costs by 39%.</div>
+                                    </div>
+                                </div>
+                                <div class="wks-glass wks-hover wks-home-benefit">
+                                    <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-clock.png" alt="" aria-hidden="true" width="46" height="46"/></span>
+                                    <div class="wks-home-benefit-text">
+                                        <div class="wks-home-benefit-title">Higher efficiency</div>
+                                        <div class="wks-home-benefit-desc">Clean and disinfect in one waterless step: 99.999% in 30 seconds.</div>
+                                    </div>
+                                </div>
+                                <div class="wks-glass wks-hover wks-home-benefit">
+                                    <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-leaf.png" alt="" aria-hidden="true" width="46" height="46"/></span>
+                                    <div class="wks-home-benefit-text">
+                                        <div class="wks-home-benefit-title">Sustainability you can verify</div>
+                                        <div class="wks-home-benefit-desc">93% biodegradable, quat-free, with evidence for your ESG reports.</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- CLIENTS. [Brackets] = client logos still missing (content to be supplied). -->
+                    <section class="wks-bg-white wks-home-clients">
+                        <div class="wks-container wks-container--narrow wks-home-clients-in">
+                            <div class="wks-eyebrow wks-eyebrow--muted">OUR CLIENTS BACK US</div>
+                            <div class="wks-home-logos">
+                                <div class="wks-home-logo">[SGS]</div>
+                                <div class="wks-home-logo">[Swissport]</div>
+                                <div class="wks-home-logo">[Saudia]</div>
+                                <div class="wks-home-logo">[Petco]</div>
+                                <div class="wks-home-logo">[KAUST]</div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- 01 INDUSTRIES: vertical tabs + detail card (tabs: ksa_b2b.js). -->
+                    <section id="industries" class="wks-section wks-bg-white">
+                        <div class="wks-container wks-container--narrow wks-stack wks-gap-28">
+                            <div class="wks-head">
+                                <div class="wks-eyebrow"><span class="wks-eyebrow-num">01</span><span>INDUSTRIES</span><span class="wks-eyebrow-line" aria-hidden="true"/></div>
+                                <h2 class="wks-h2 wks-home-h2-760">Find the solution for your operation</h2>
+                                <p class="wks-intro">Choose your industry: we show you where it is used and which registrations back it.</p>
+                            </div>
+                            <div class="wks-home-ind" data-wks-tabs="">
+                                <div class="wks-home-ind-tabs" role="tablist" aria-label="Industries">
+                                    <button type="button" role="tab" class="wks-home-tab" id="wks-home-tab-av" data-wks-tab="av" aria-selected="true" aria-controls="wks-home-ind-av">
+                                        <span class="wks-blob wks-blob--xs"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-aviation.png" alt="" aria-hidden="true" width="42" height="42"/></span>
+                                        <span class="wks-home-tab-name">Aviation</span><span aria-hidden="true">→</span>
+                                    </button>
+                                    <button type="button" role="tab" class="wks-home-tab" id="wks-home-tab-tr" data-wks-tab="tr" aria-selected="false" aria-controls="wks-home-ind-tr">
+                                        <span class="wks-blob wks-blob--xs"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-transportation.png" alt="" aria-hidden="true" width="42" height="42"/></span>
+                                        <span class="wks-home-tab-name">Transportation</span><span aria-hidden="true">→</span>
+                                    </button>
+                                    <button type="button" role="tab" class="wks-home-tab" id="wks-home-tab-fm" data-wks-tab="fm" aria-selected="false" aria-controls="wks-home-ind-fm">
+                                        <span class="wks-blob wks-blob--xs"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-facilities.png" alt="" aria-hidden="true" width="42" height="42"/></span>
+                                        <span class="wks-home-tab-name">Facilities management</span><span aria-hidden="true">→</span>
+                                    </button>
+                                    <button type="button" role="tab" class="wks-home-tab" id="wks-home-tab-hu" data-wks-tab="hu" aria-selected="false" aria-controls="wks-home-ind-hu">
+                                        <span class="wks-blob wks-blob--xs"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-hajj-umrah.png" alt="" aria-hidden="true" width="42" height="42"/></span>
+                                        <span class="wks-home-tab-name">Hajj &amp; Umrah</span><span aria-hidden="true">→</span>
+                                    </button>
+                                    <button type="button" role="tab" class="wks-home-tab" id="wks-home-tab-in" data-wks-tab="in" aria-selected="false" aria-controls="wks-home-ind-in">
+                                        <span class="wks-blob wks-blob--xs"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-industrial.png" alt="" aria-hidden="true" width="42" height="42"/></span>
+                                        <span class="wks-home-tab-name">Industrial</span><span aria-hidden="true">→</span>
+                                    </button>
+                                    <button type="button" role="tab" class="wks-home-tab" id="wks-home-tab-tm" data-wks-tab="tm" aria-selected="false" aria-controls="wks-home-ind-tm">
+                                        <span class="wks-blob wks-blob--xs"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-flask.png" alt="" aria-hidden="true" width="42" height="42"/></span>
+                                        <span class="wks-home-tab-name">Tailor-made</span><span aria-hidden="true">→</span>
+                                    </button>
+                                </div>
+
+                                <div class="wks-home-ind-panel" id="wks-home-ind-av" role="tabpanel" aria-labelledby="wks-home-tab-av" data-wks-panel="av">
+                                    <img class="wks-home-ind-img" src="/wayakit_website_ksa_b2b/static/src/img/sector-aviation.jpg" alt="Bright aircraft cabin" width="1680" height="944" loading="lazy"/>
+                                    <div class="wks-glass wks-home-ind-card">
+                                        <div class="wks-stack wks-gap-12">
+                                            <span class="wks-tag">Maximum certified antiviral disinfection</span>
+                                            <div class="wks-home-ind-title">Fast cleaning and disinfection of hard and soft surfaces in aircraft.</div>
+                                            <div class="wks-home-ind-kicker">WHERE IT'S USED</div>
+                                            <ul class="wks-home-ind-list">
+                                                <li>Cabin, galley, restrooms and cockpit (under authorized supervision).</li>
+                                                <li>Apply directly on the surface and remove with a microfiber cloth.</li>
+                                                <li>Safe on sensitive aircraft materials.</li>
+                                            </ul>
+                                            <div class="wks-home-ind-hl">Shorter cleaning and disinfection times, so the aircraft is available sooner.</div>
+                                            <div class="wks-home-ind-meta">
+                                                <div><div class="wks-home-ind-meta-k">Sectors</div>Commercial airlines · Private jets · Maintenance (MRO)</div>
+                                                <div><div class="wks-home-ind-meta-k">Registrations</div>EN1276 · GSO 1948 · OECD-406 · Boeing and Boltaron compatibility</div>
+                                            </div>
+                                            <a class="wks-link wks-link--strong wks-self-start wks-home-ind-cta" href="/industries/aviation">See the aviation solution →</a>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="wks-home-ind-panel" id="wks-home-ind-tr" role="tabpanel" aria-labelledby="wks-home-tab-tr" data-wks-panel="tr" hidden="hidden">
+                                    <img class="wks-home-ind-img" src="/wayakit_website_ksa_b2b/static/src/img/sector-transportation.jpg" alt="Fleet of vans and a bus" width="1600" height="900" loading="lazy"/>
+                                    <div class="wks-glass wks-home-ind-card">
+                                        <div class="wks-stack wks-gap-12">
+                                            <span class="wks-tag">100% waterless cleaning</span>
+                                            <div class="wks-home-ind-title">External and internal cleaning of airports, fleets and vessels, with no water.</div>
+                                            <div class="wks-home-ind-kicker">WHERE IT'S USED</div>
+                                            <ul class="wks-home-ind-list">
+                                                <li>Airport terminals, lounges and restrooms.</li>
+                                                <li>Fleets and delivery units, inside and out.</li>
+                                                <li>Yachts, boats and water transport units.</li>
+                                            </ul>
+                                            <div class="wks-home-ind-hl">No water and no lengthy cleaning steps: you save time and money.</div>
+                                            <div class="wks-home-ind-meta">
+                                                <div><div class="wks-home-ind-meta-k">Sectors</div>Airports · Transportation · Maritime</div>
+                                                <div><div class="wks-home-ind-meta-k">Registrations</div>EN1276 · GSO 1948 · OECD-406</div>
+                                            </div>
+                                            <a class="wks-link wks-link--strong wks-self-start wks-home-ind-cta" href="/industries/transportation">See the transportation solution →</a>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="wks-home-ind-panel" id="wks-home-ind-fm" role="tabpanel" aria-labelledby="wks-home-tab-fm" data-wks-panel="fm" hidden="hidden">
+                                    <img class="wks-home-ind-img" src="/wayakit_website_ksa_b2b/static/src/img/sector-facilities.jpg" alt="Bright office lobby" width="1600" height="900" loading="lazy"/>
+                                    <div class="wks-glass wks-home-ind-card">
+                                        <div class="wks-stack wks-gap-12">
+                                            <span class="wks-tag">Certified non-toxic products</span>
+                                            <div class="wks-home-ind-title">Waterless, non-toxic cleaning for facilities, restaurants, hotels, spas and sports areas.</div>
+                                            <div class="wks-home-ind-kicker">WHERE IT'S USED</div>
+                                            <ul class="wks-home-ind-list">
+                                                <li>Offices, buildings and large facilities.</li>
+                                                <li>Restaurants and hotels: kitchens, dining areas, common areas and guest rooms.</li>
+                                                <li>Spa tools, salon spaces, sports gear and exercise areas.</li>
+                                            </ul>
+                                            <div class="wks-home-ind-hl">Saves water and time: no rinsing and no toxic residues.</div>
+                                            <div class="wks-home-ind-meta">
+                                                <div><div class="wks-home-ind-meta-k">Sectors</div>Facilities · Food services · Hospitality · Spas and salons · Sports</div>
+                                                <div><div class="wks-home-ind-meta-k">Registrations</div>EN1276 · GSO 1948 · OECD-406</div>
+                                            </div>
+                                            <a class="wks-link wks-link--strong wks-self-start wks-home-ind-cta" href="/industries/facilities-management">See the facilities solution →</a>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="wks-home-ind-panel" id="wks-home-ind-hu" role="tabpanel" aria-labelledby="wks-home-tab-hu" data-wks-panel="hu" hidden="hidden">
+                                    <img class="wks-home-ind-img" src="/wayakit_website_ksa_b2b/static/src/img/sector-hajj-umrah.jpg" alt="Marble prayer hall with arches" width="1600" height="900" loading="lazy"/>
+                                    <div class="wks-glass wks-home-ind-card">
+                                        <div class="wks-stack wks-gap-12">
+                                            <span class="wks-tag">Shariah-compliant hygiene</span>
+                                            <div class="wks-home-ind-title">Eco-conscious hygiene for holy sites and pilgrims.</div>
+                                            <div class="wks-home-ind-kicker">WHERE IT'S USED</div>
+                                            <ul class="wks-home-ind-list">
+                                                <li>Holy sites and sacred spaces.</li>
+                                                <li>Pilgrims' hygiene.</li>
+                                                <li>Formulas aligned with the Islamic virtue of Taharah.</li>
+                                            </ul>
+                                            <div class="wks-home-ind-hl">A unique certification tailored to Islamic values.</div>
+                                            <div class="wks-home-ind-meta">
+                                                <div><div class="wks-home-ind-meta-k">Sectors</div>Holy sites · Pilgrims' hygiene</div>
+                                                <div><div class="wks-home-ind-meta-k">Registrations</div>EN1276 · GSO 1948 · OECD-406</div>
+                                            </div>
+                                            <a class="wks-link wks-link--strong wks-self-start wks-home-ind-cta" href="/industries/hajj-umrah">See the Hajj and Umrah solution →</a>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="wks-home-ind-panel" id="wks-home-ind-in" role="tabpanel" aria-labelledby="wks-home-tab-in" data-wks-panel="in" hidden="hidden">
+                                    <img class="wks-home-ind-img" src="/wayakit_website_ksa_b2b/static/src/img/sector-industrial.jpg" alt="Industrial plant with steel tanks" width="1600" height="900" loading="lazy"/>
+                                    <div class="wks-glass wks-home-ind-card">
+                                        <div class="wks-stack wks-gap-12">
+                                            <span class="wks-tag">Safe, certified cleaning for industrial operations</span>
+                                            <div class="wks-home-ind-title">Non-toxic cleaning engineered with advanced biotechnology for tough industrial grime.</div>
+                                            <div class="wks-home-ind-kicker">WHERE IT'S USED</div>
+                                            <ul class="wks-home-ind-list">
+                                                <li>Industrial facilities and equipment.</li>
+                                                <li>Warehouses and production areas.</li>
+                                                <li>Military bases and defense facilities.</li>
+                                            </ul>
+                                            <div class="wks-home-ind-hl">All-in-one formulas that cut operating costs.</div>
+                                            <div class="wks-home-ind-meta">
+                                                <div><div class="wks-home-ind-meta-k">Sectors</div>GreenTech Defense · Industrial facilities</div>
+                                                <div><div class="wks-home-ind-meta-k">Registrations</div>EN1276 · GSO 1948 · OECD-406</div>
+                                            </div>
+                                            <a class="wks-link wks-link--strong wks-self-start wks-home-ind-cta" href="/industries/industrial">See the industrial solution →</a>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="wks-home-ind-panel" id="wks-home-ind-tm" role="tabpanel" aria-labelledby="wks-home-tab-tm" data-wks-panel="tm" hidden="hidden">
+                                    <img class="wks-home-ind-img" src="/wayakit_website_ksa_b2b/static/src/img/lab-bench-flasks.jpg" alt="Laboratory bench with flasks" width="1400" height="788" loading="lazy"/>
+                                    <div class="wks-glass wks-home-ind-card">
+                                        <div class="wks-stack wks-gap-12">
+                                            <span class="wks-tag">Your industry is not here?</span>
+                                            <div class="wks-home-ind-title">We formulate the right product for your operation and train your team.</div>
+                                            <div class="wks-home-ind-kicker">WHERE IT'S USED</div>
+                                            <ul class="wks-home-ind-list">
+                                                <li>Surface type and cleaning method (manual or machine).</li>
+                                                <li>Available dilution system.</li>
+                                                <li>Level of cleanliness, shine and foam you need.</li>
+                                            </ul>
+                                            <div class="wks-home-ind-hl">Trial, pilot and transition: start with one product, no commitment.</div>
+                                            <div class="wks-home-ind-meta">
+                                                <div><div class="wks-home-ind-meta-k">Sectors</div>Any industry</div>
+                                                <div><div class="wks-home-ind-meta-k">Registrations</div>EN1276 · GSO 1948 · OECD-406</div>
+                                            </div>
+                                            <a class="wks-link wks-link--strong wks-self-start wks-home-ind-cta" href="/contact">Request a quotation →</a>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- PRESS RESULTS BANNER -->
+                    <section class="wks-bg-white wks-home-results">
+                        <div class="wks-container wks-container--narrow wks-stack wks-gap-28">
+                            <div class="wks-eyebrow"><span>RESULTS REPORTED BY THE PRESS</span><span class="wks-eyebrow-line" aria-hidden="true"/></div>
+                            <div class="wks-grid wks-grid--220 wks-home-results-grid">
+                                <div class="wks-home-result">
+                                    <div class="wks-num wks-home-result-num">−39%</div>
+                                    <div class="wks-home-result-desc">in costs for Saudi Ground Services (SGS)</div>
+                                    <a class="wks-home-result-src" href="#press">Saudi Gazette ↗</a>
+                                </div>
+                                <div class="wks-home-result">
+                                    <div class="wks-num wks-home-result-num">20,000 L</div>
+                                    <div class="wks-home-result-desc">daily capacity at the pilot plant</div>
+                                    <a class="wks-home-result-src" href="#press">KAUST News ↗</a>
+                                </div>
+                                <div class="wks-home-result">
+                                    <div class="wks-num wks-home-result-num">3 airports</div>
+                                    <div class="wks-home-result-desc">Jeddah, Dammam and Riyadh, with Swissport</div>
+                                    <a class="wks-home-result-src" href="#press">KAUST News ↗</a>
+                                </div>
+                                <div class="wks-home-result">
+                                    <div class="wks-num wks-home-result-num">93%</div>
+                                    <div class="wks-home-result-desc">biodegradable components in the flagship disinfectant</div>
+                                    <a class="wks-home-result-src" href="#press">Arab News ↗</a>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- 02 PRESS: featured article + list (tabs: ksa_b2b.js). -->
+                    <section id="press" class="wks-section wks-light">
+                        <div class="wks-container wks-container--narrow wks-stack wks-gap-28">
+                            <div class="wks-head">
+                                <div class="wks-eyebrow"><span class="wks-eyebrow-num">02</span><span>IN THE MEDIA</span><span class="wks-eyebrow-line" aria-hidden="true"/></div>
+                                <div class="wks-head-row">
+                                    <h2 class="wks-h2">WAYAKIT in the press</h2>
+                                    <a class="wks-link" href="/press">See all articles →</a>
+                                </div>
+                            </div>
+                            <div class="wks-home-press" data-wks-tabs="">
+                                <div class="wks-glass wks-r-lg wks-home-press-feat" id="wks-home-press-1" role="tabpanel" aria-labelledby="wks-home-ptab-1" data-wks-panel="p1">
+                                    <div class="wks-home-press-inner">
+                                        <div class="wks-home-press-pic"><img src="/wayakit_website_ksa_b2b/static/src/img/press-aircraft-cabin.jpg" alt="Passenger aircraft cabin" width="1400" height="553" loading="lazy"/></div>
+                                        <div class="wks-stack wks-gap-10 wks-home-press-body">
+                                            <span class="wks-tag wks-tag--soft">Aviation · −39% costs</span>
+                                            <div class="wks-home-press-title">WAYAKIT partners with SGS to provide sustainable aircraft cleaning solutions across Saudi Arabia</div>
+                                            <div class="wks-text">39% cost reduction in Saudi Ground Services' operation.</div>
+                                            <div class="wks-small wks-muted">Saudi Gazette · 2023</div>
+                                            <a class="wks-link wks-link--strong wks-self-start" href="https://saudigazette.com.sa/article/635683" target="_blank" rel="noopener">Read article ↗</a>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="wks-glass wks-r-lg wks-home-press-feat" id="wks-home-press-2" role="tabpanel" aria-labelledby="wks-home-ptab-2" data-wks-panel="p2" hidden="hidden">
+                                    <div class="wks-home-press-inner">
+                                        <div class="wks-home-press-pic wks-ref" style="--refsz:26px"><img src="/wayakit_website_ksa_b2b/static/src/img/press-placeholder-molecules.jpg" alt="Reference image: article placeholder" width="1400" height="788" loading="lazy"/><span class="wks-ref-label" aria-hidden="true">[Article image pending]</span></div>
+                                        <div class="wks-stack wks-gap-10 wks-home-press-body">
+                                            <span class="wks-tag wks-tag--soft">93% biodegradable</span>
+                                            <div class="wks-home-press-title">WAYAKIT, a women-led biotech, among the companies redefining ESG leadership</div>
+                                            <div class="wks-text">Its flagship disinfectant eliminates 99.999% of viruses and bacteria in 30 seconds and has 93% biodegradable components.</div>
+                                            <div class="wks-small wks-muted">Arab News · 4 Apr 2025</div>
+                                            <a class="wks-link wks-link--strong wks-self-start" href="https://www.arabnews.com/node/2595953/saudi-arabia" target="_blank" rel="noopener">Read article ↗</a>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="wks-glass wks-r-lg wks-home-press-feat" id="wks-home-press-3" role="tabpanel" aria-labelledby="wks-home-ptab-3" data-wks-panel="p3" hidden="hidden">
+                                    <div class="wks-home-press-inner">
+                                        <div class="wks-home-press-pic wks-ref" style="--refsz:26px"><img src="/wayakit_website_ksa_b2b/static/src/img/press-placeholder-molecules.jpg" alt="Reference image: article placeholder" width="1400" height="788" loading="lazy"/><span class="wks-ref-label" aria-hidden="true">[Article image pending]</span></div>
+                                        <div class="wks-stack wks-gap-10 wks-home-press-body">
+                                            <span class="wks-tag wks-tag--soft">3 airports</span>
+                                            <div class="wks-home-press-title">WAYAKIT and Swissport partner to protect travelers</div>
+                                            <div class="wks-text">Disinfection of aircraft and buses at Jeddah, Dammam and Riyadh airports.</div>
+                                            <div class="wks-small wks-muted">KAUST News · 26 Jul 2020</div>
+                                            <a class="wks-link wks-link--strong wks-self-start" href="https://www.kaust.edu.sa/en/news/wayakit-and-swissport-partner-to-protect-travelers" target="_blank" rel="noopener">Read article ↗</a>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="wks-glass wks-r-lg wks-home-press-feat" id="wks-home-press-4" role="tabpanel" aria-labelledby="wks-home-ptab-4" data-wks-panel="p4" hidden="hidden">
+                                    <div class="wks-home-press-inner">
+                                        <div class="wks-home-press-pic wks-ref" style="--refsz:26px"><img src="/wayakit_website_ksa_b2b/static/src/img/press-placeholder-molecules.jpg" alt="Reference image: article placeholder" width="1400" height="788" loading="lazy"/><span class="wks-ref-label" aria-hidden="true">[Article image pending]</span></div>
+                                        <div class="wks-stack wks-gap-10 wks-home-press-body">
+                                            <span class="wks-tag wks-tag--soft">20,000 L/day</span>
+                                            <div class="wks-home-press-title">WAYAKIT inaugurates pilot production facility</div>
+                                            <div class="wks-text">Our first pilot production plant in Saudi Arabia, at KAUST.</div>
+                                            <div class="wks-small wks-muted">KAUST News · 29 Apr 2021</div>
+                                            <a class="wks-link wks-link--strong wks-self-start" href="https://www.kaust.edu.sa/en/news/wayakit-inaugurates-pilot-production-facility" target="_blank" rel="noopener">Read article ↗</a>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="wks-glass wks-r-lg wks-home-press-feat" id="wks-home-press-5" role="tabpanel" aria-labelledby="wks-home-ptab-5" data-wks-panel="p5" hidden="hidden">
+                                    <div class="wks-home-press-inner">
+                                        <div class="wks-home-press-pic wks-ref" style="--refsz:26px"><img src="/wayakit_website_ksa_b2b/static/src/img/press-placeholder-molecules.jpg" alt="Reference image: article placeholder" width="1400" height="788" loading="lazy"/><span class="wks-ref-label" aria-hidden="true">[Article image pending]</span></div>
+                                        <div class="wks-stack wks-gap-10 wks-home-press-body">
+                                            <span class="wks-tag wks-tag--soft">30 seconds</span>
+                                            <!-- The article's own title writes "Wayakit": brand kept uppercase. -->
+                                            <div class="wks-home-press-title">TAQADAM Tales: Biotech startup WAYAKIT is creating organic, non-toxic products that will help make travel safer</div>
+                                            <div class="wks-text">A non-toxic disinfectant that kills the coronavirus in 30 seconds.</div>
+                                            <div class="wks-small wks-muted">Entrepreneur Middle East · 14 Sep 2021</div>
+                                            <a class="wks-link wks-link--strong wks-self-start" href="https://www.entrepreneur.com/article/385221" target="_blank" rel="noopener">Read article ↗</a>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="wks-glass wks-r-lg wks-home-press-feat" id="wks-home-press-6" role="tabpanel" aria-labelledby="wks-home-ptab-6" data-wks-panel="p6" hidden="hidden">
+                                    <div class="wks-home-press-inner">
+                                        <div class="wks-home-press-pic wks-ref" style="--refsz:26px"><img src="/wayakit_website_ksa_b2b/static/src/img/press-placeholder-molecules.jpg" alt="Reference image: article placeholder" width="1400" height="788" loading="lazy"/><span class="wks-ref-label" aria-hidden="true">[Article image pending]</span></div>
+                                        <div class="wks-stack wks-gap-10 wks-home-press-body">
+                                            <span class="wks-tag wks-tag--soft">Born at KAUST</span>
+                                            <div class="wks-home-press-title">WAYAKIT: The sweet smell of success</div>
+                                            <div class="wks-text">More than 100 interviews with the KAUST community shaped our first product.</div>
+                                            <div class="wks-small wks-muted">KAUST News · 16 Jun 2019</div>
+                                            <a class="wks-link wks-link--strong wks-self-start" href="https://www.kaust.edu.sa/en/news/wayakit-the-sweet-smell-of-success" target="_blank" rel="noopener">Read article ↗</a>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="wks-home-press-list" role="tablist" aria-label="Press articles">
+                                    <button type="button" role="tab" class="wks-home-ptab" id="wks-home-ptab-1" data-wks-tab="p1" aria-selected="true" aria-controls="wks-home-press-1">
+                                        <span class="wks-home-ptab-meta">Saudi Gazette · 2023</span>
+                                        <span class="wks-home-ptab-title">WAYAKIT partners with SGS to provide sustainable aircraft cleaning solutions across Saudi Arabia</span>
+                                        <span class="wks-tag wks-tag--soft wks-tag--sm">Aviation · −39% costs</span>
+                                    </button>
+                                    <button type="button" role="tab" class="wks-home-ptab" id="wks-home-ptab-2" data-wks-tab="p2" aria-selected="false" aria-controls="wks-home-press-2">
+                                        <span class="wks-home-ptab-meta">Arab News · 4 Apr 2025</span>
+                                        <span class="wks-home-ptab-title">WAYAKIT, a women-led biotech, among the companies redefining ESG leadership</span>
+                                        <span class="wks-tag wks-tag--soft wks-tag--sm">93% biodegradable</span>
+                                    </button>
+                                    <button type="button" role="tab" class="wks-home-ptab" id="wks-home-ptab-3" data-wks-tab="p3" aria-selected="false" aria-controls="wks-home-press-3">
+                                        <span class="wks-home-ptab-meta">KAUST News · 26 Jul 2020</span>
+                                        <span class="wks-home-ptab-title">WAYAKIT and Swissport partner to protect travelers</span>
+                                        <span class="wks-tag wks-tag--soft wks-tag--sm">3 airports</span>
+                                    </button>
+                                    <button type="button" role="tab" class="wks-home-ptab" id="wks-home-ptab-4" data-wks-tab="p4" aria-selected="false" aria-controls="wks-home-press-4">
+                                        <span class="wks-home-ptab-meta">KAUST News · 29 Apr 2021</span>
+                                        <span class="wks-home-ptab-title">WAYAKIT inaugurates pilot production facility</span>
+                                        <span class="wks-tag wks-tag--soft wks-tag--sm">20,000 L/day</span>
+                                    </button>
+                                    <button type="button" role="tab" class="wks-home-ptab" id="wks-home-ptab-5" data-wks-tab="p5" aria-selected="false" aria-controls="wks-home-press-5">
+                                        <span class="wks-home-ptab-meta">Entrepreneur Middle East · 14 Sep 2021</span>
+                                        <span class="wks-home-ptab-title">TAQADAM Tales: Biotech startup WAYAKIT is creating organic, non-toxic products that will help make travel safer</span>
+                                        <span class="wks-tag wks-tag--soft wks-tag--sm">30 seconds</span>
+                                    </button>
+                                    <button type="button" role="tab" class="wks-home-ptab" id="wks-home-ptab-6" data-wks-tab="p6" aria-selected="false" aria-controls="wks-home-press-6">
+                                        <span class="wks-home-ptab-meta">KAUST News · 16 Jun 2019</span>
+                                        <span class="wks-home-ptab-title">WAYAKIT: The sweet smell of success</span>
+                                        <span class="wks-tag wks-tag--soft wks-tag--sm">Born at KAUST</span>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- 03 HOW WE WORK -->
+                    <section class="wks-section wks-bg-white">
+                        <div class="wks-container wks-container--narrow wks-stack wks-gap-28">
+                            <div class="wks-head">
+                                <div class="wks-eyebrow"><span class="wks-eyebrow-num">03</span><span>HOW WE WORK</span><span class="wks-eyebrow-line" aria-hidden="true"/></div>
+                                <h2 class="wks-h2 wks-home-h2-820">No matter the size of your operation, we walk with you</h2>
+                            </div>
+                            <div class="wks-grid wks-gap-20">
+                                <div class="wks-card wks-home-step">
+                                    <div class="wks-home-step-head"><span class="wks-home-step-n">01</span><span class="wks-home-step-line" aria-hidden="true"/></div>
+                                    <div class="wks-card-title">Tell us about your operation</div>
+                                    <div class="wks-text">Surface type, manual or machine method, dilution system and the cleanliness level you need.</div>
+                                </div>
+                                <div class="wks-card wks-home-step">
+                                    <div class="wks-home-step-head"><span class="wks-home-step-n">02</span><span class="wks-home-step-line" aria-hidden="true"/></div>
+                                    <div class="wks-card-title">We formulate for you</div>
+                                    <div class="wks-text">Biosurfactants, pH, green solvents and additives adjusted to your operation.</div>
+                                </div>
+                                <div class="wks-card wks-home-step">
+                                    <div class="wks-home-step-head"><span class="wks-home-step-n">03</span><span class="wks-home-step-line" aria-hidden="true"/></div>
+                                    <div class="wks-card-title">Trial and pilot</div>
+                                    <div class="wks-text">One product in one application, then a full area. No commitment.</div>
+                                </div>
+                                <div class="wks-card wks-home-step">
+                                    <div class="wks-home-step-head"><span class="wks-home-step-n">04</span><span class="wks-home-step-line" aria-hidden="true"/></div>
+                                    <div class="wks-card-title">Train and certify</div>
+                                    <div class="wks-text">We train your staff and you earn your Environmental Circle certificate.</div>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- 04 REGISTRATIONS -->
+                    <section id="registrations" class="wks-section wks-bg-s1">
+                        <div class="wks-container wks-container--narrow wks-stack wks-gap-24">
+                            <div class="wks-head">
+                                <div class="wks-eyebrow"><span class="wks-eyebrow-num">04</span><span>REGISTRATIONS AND CERTIFICATIONS</span><span class="wks-eyebrow-line" aria-hidden="true"/></div>
+                                <div class="wks-head-row">
+                                    <h2 class="wks-h2">Certified antiviral disinfection</h2>
+                                    <a class="wks-link" href="/science#registrations">See all registrations →</a>
+                                </div>
+                            </div>
+                            <div class="wks-regs">
+                                <div class="wks-regs-row">
+                                    <span class="wks-regs-icon"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-shield-check.png" alt="" aria-hidden="true" width="46" height="46"/></span>
+                                    <div class="wks-regs-title">Saudi Standards, Metrology and Quality Organization (SASO)</div>
+                                    <div class="wks-regs-lines"><div><span class="wks-regs-k">Certificate No.</span> <b class="wks-regs-v">[to confirm]</b></div></div>
+                                </div>
+                                <div class="wks-regs-row">
+                                    <span class="wks-regs-icon"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-flask.png" alt="" aria-hidden="true" width="46" height="46"/></span>
+                                    <div class="wks-regs-title">Virucidal and antimicrobial activity evaluation</div>
+                                    <div class="wks-regs-lines">
+                                        <div><span class="wks-regs-k">European standard</span> <b class="wks-regs-v">EN1276</b></div>
+                                        <div><span class="wks-regs-k">Gulf states regulation</span> <b class="wks-regs-v">GSO 1948</b></div>
+                                    </div>
+                                </div>
+                                <div class="wks-regs-row">
+                                    <span class="wks-regs-icon"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-drop.png" alt="" aria-hidden="true" width="46" height="46"/></span>
+                                    <div class="wks-regs-title">Negligible dermal irritation and sensitization</div>
+                                    <div class="wks-regs-lines"><div><span class="wks-regs-k">Reference</span> <b class="wks-regs-v">OECD-406</b></div></div>
+                                </div>
+                                <div class="wks-regs-row">
+                                    <span class="wks-regs-icon"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-aviation.png" alt="" aria-hidden="true" width="46" height="46"/></span>
+                                    <div class="wks-regs-title">Material compatibility according to aviation standards</div>
+                                    <div class="wks-regs-lines">
+                                        <div><span class="wks-regs-k">Boeing</span> <b class="wks-regs-v">BSS7434, AMS1451C, AMS1452C, AMS1550B, AMS1453A</b></div>
+                                        <div><span class="wks-regs-k">Boltaron</span> <b class="wks-regs-v">9851N and 9815E</b></div>
+                                    </div>
+                                </div>
+                                <div class="wks-regs-row">
+                                    <span class="wks-regs-icon"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-check.png" alt="" aria-hidden="true" width="46" height="46"/></span>
+                                    <div class="wks-regs-title">Women Owned International</div>
+                                    <div class="wks-regs-lines"><div><span class="wks-regs-k">Awarded by</span> <b class="wks-regs-v">WBENC and WeConnect</b></div></div>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- 05 PRODUCTS: no catalogue here (evergreen site), quotation on request. -->
+                    <section id="products" class="wks-section wks-bg-white">
+                        <div class="wks-container wks-container--narrow wks-stack wks-gap-28">
+                            <div class="wks-head">
+                                <div class="wks-eyebrow"><span class="wks-eyebrow-num">05</span><span>PRODUCTS</span><span class="wks-eyebrow-line" aria-hidden="true"/></div>
+                                <h2 class="wks-h2">Biotech cleaning products for every need</h2>
+                                <a class="wks-link wks-self-start" href="/products">See products →</a>
+                            </div>
+                            <div class="wks-home-prod">
+                                <div class="wks-home-prod-biz">
+                                    <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-industrial.png" alt="" aria-hidden="true" width="46" height="46"/></span>
+                                    <div class="wks-eyebrow wks-home-prod-kicker">INDUSTRY</div>
+                                    <div class="wks-home-prod-title">For your business</div>
+                                    <p class="wks-home-prod-text">We have products for every industry. We share the professional portfolio on request.</p>
+                                    <p class="wks-home-prod-text">Aviation, transportation, facilities management, Hajj &amp; Umrah, industrial and tailor-made solutions.</p>
+                                    <a class="wks-btn wks-btn-sec wks-btn--bold wks-self-start wks-home-prod-btn" href="/contact">Request a quotation</a>
+                                </div>
+                                <div class="wks-home-prod-home">
+                                    <div class="wks-eyebrow">FOR YOUR HOME</div>
+                                    <a class="wks-card wks-home-shop" href="https://wayakit.sa">
+                                        <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-household.png" alt="" aria-hidden="true" width="46" height="46"/></span>
+                                        <span class="wks-home-shop-text">
+                                            <span class="wks-home-shop-title">Household</span>
+                                            <span class="wks-home-shop-desc">Biodegradable, water-saving products for complete home cleaning.</span>
+                                            <span class="wks-home-shop-cta">Shop online ↗</span>
+                                        </span>
+                                    </a>
+                                    <a class="wks-card wks-home-shop" href="https://wayakit.sa">
+                                        <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-pets.png" alt="" aria-hidden="true" width="46" height="46"/></span>
+                                        <span class="wks-home-shop-text">
+                                            <span class="wks-home-shop-title">Pets</span>
+                                            <span class="wks-home-shop-desc">Waterless, hypoallergenic pet cleaning.</span>
+                                            <span class="wks-home-shop-cta">Shop online ↗</span>
+                                        </span>
+                                    </a>
+                                    <a class="wks-card wks-home-shop" href="https://wayakit.sa">
+                                        <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-automotive.png" alt="" aria-hidden="true" width="46" height="46"/></span>
+                                        <span class="wks-home-shop-text">
+                                            <span class="wks-home-shop-title">Automotive</span>
+                                            <span class="wks-home-shop-desc">Non-corrosive products for dry eco-washing of every vehicle.</span>
+                                            <span class="wks-home-shop-cta">Shop online ↗</span>
+                                        </span>
+                                    </a>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- 06 SCIENCE / TEAM -->
+                    <section id="science" class="wks-section wks-light">
+                        <div class="wks-container wks-container--narrow wks-home-sci">
+                            <div class="wks-stack wks-home-sci-text">
+                                <div class="wks-eyebrow"><span class="wks-eyebrow-num">06</span><span>SCIENCE</span><span class="wks-eyebrow-line" aria-hidden="true"/></div>
+                                <h2 class="wks-h2">The science of cleaning combined with the power of nature</h2>
+                                <p class="wks-home-p">A team of researchers and entrepreneurs led by Latin American women, based at KAUST.</p>
+                                <div class="wks-home-wo">
+                                    <img src="/wayakit_website_ksa_b2b/static/src/img/logo-women-owned.png" alt="Women Owned certified" width="60" height="60" loading="lazy"/>
+                                    <span>Women Owned International · WBENC &amp; WeConnect</span>
+                                </div>
+                                <a class="wks-link wks-self-start" href="/about">Meet our team →</a>
+                            </div>
+                            <div class="wks-grid wks-grid--220 wks-home-team">
+                                <div class="wks-glass wks-home-person">
+                                    <div class="wks-stack wks-gap-6">
+                                        <img class="wks-home-person-pic" src="/wayakit_website_ksa_b2b/static/src/img/team-luisa-javier.jpg" alt="Luisa Javier" width="80" height="80" loading="lazy"/>
+                                        <div class="wks-card-title">Luisa Javier</div>
+                                        <div class="wks-home-person-role">Executive Director</div>
+                                        <div class="wks-home-person-bio">PhD in Biotechnology, KAUST. Expert in sustainable cleaning formulations.</div>
+                                    </div>
+                                </div>
+                                <div class="wks-glass wks-home-person">
+                                    <div class="wks-stack wks-gap-6">
+                                        <img class="wks-home-person-pic" src="/wayakit_website_ksa_b2b/static/src/img/team-sandra-medina.jpg" alt="Sandra Medina" width="80" height="80" loading="lazy"/>
+                                        <div class="wks-card-title">Sandra Medina</div>
+                                        <div class="wks-home-person-role">Operations Director</div>
+                                        <div class="wks-home-person-bio">PhD in Environmental Sciences and Engineering, KAUST.</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- 07 CERTIFICATIONS (Environmental Circle seals) -->
+                    <section id="sustainability" class="wks-section wks-bg-s2">
+                        <div class="wks-container wks-container--narrow wks-stack wks-gap-24">
+                            <div class="wks-head">
+                                <div class="wks-eyebrow wks-eyebrow--sky"><span class="wks-eyebrow-num">07</span><span>CERTIFICATIONS</span><span class="wks-eyebrow-line" aria-hidden="true"/></div>
+                                <h2 class="wks-h2 wks-home-h2-760">Certify your business as a sustainable one</h2>
+                                <p class="wks-home-p wks-home-p-760">By having an environmental certification in your business you positively impact your clients and you can reach new markets.</p>
+                            </div>
+                            <div class="wks-grid wks-grid--160 wks-gap-14">
+                                <div class="wks-card wks-home-tier">
+                                    <img src="/wayakit_website_ksa_b2b/static/src/img/seal-green-circle.png" alt="Green circle seal" width="112" height="112" loading="lazy"/>
+                                    <div class="wks-home-tier-name">Green circle</div>
+                                    <div class="wks-home-tier-l">20 to 239 L / year</div>
+                                </div>
+                                <div class="wks-card wks-home-tier">
+                                    <img src="/wayakit_website_ksa_b2b/static/src/img/seal-blue-circle.png" alt="Blue circle seal" width="112" height="112" loading="lazy"/>
+                                    <div class="wks-home-tier-name">Blue circle</div>
+                                    <div class="wks-home-tier-l">240 to 999 L / year</div>
+                                </div>
+                                <div class="wks-card wks-home-tier">
+                                    <img src="/wayakit_website_ksa_b2b/static/src/img/seal-bronze-circle.png" alt="Bronze circle seal" width="112" height="112" loading="lazy"/>
+                                    <div class="wks-home-tier-name">Bronze circle</div>
+                                    <div class="wks-home-tier-l">1,000 to 9,999 L / year</div>
+                                </div>
+                                <div class="wks-card wks-home-tier">
+                                    <img src="/wayakit_website_ksa_b2b/static/src/img/seal-silver-circle.png" alt="Silver circle seal" width="112" height="112" loading="lazy"/>
+                                    <div class="wks-home-tier-name">Silver circle</div>
+                                    <div class="wks-home-tier-l">10,000 to 49,999 L / year</div>
+                                </div>
+                                <div class="wks-card wks-home-tier">
+                                    <img src="/wayakit_website_ksa_b2b/static/src/img/seal-gold-circle.png" alt="Gold circle seal" width="112" height="112" loading="lazy"/>
+                                    <div class="wks-home-tier-name">Gold circle</div>
+                                    <div class="wks-home-tier-l">50,000 to 199,999 L / year</div>
+                                </div>
+                                <div class="wks-card wks-home-tier">
+                                    <img src="/wayakit_website_ksa_b2b/static/src/img/seal-platinum-circle.png" alt="Platinum circle seal" width="112" height="112" loading="lazy"/>
+                                    <div class="wks-home-tier-name">Platinum circle</div>
+                                    <div class="wks-home-tier-l">More than 200,000 L / year</div>
+                                </div>
+                            </div>
+                            <a class="wks-link wks-link--strong wks-self-start" href="/certifications">Learn how to get your certificate →</a>
+                        </div>
+                    </section>
+
+                    <!-- 08 FAQ (accordion: ksa_b2b.js; first answer open as in the design) -->
+                    <section class="wks-section wks-bg-white">
+                        <div class="wks-container wks-container--narrow wks-home-faq">
+                            <div class="wks-stack wks-home-faq-head">
+                                <div class="wks-eyebrow"><span class="wks-eyebrow-num">08</span><span>FAQ</span><span class="wks-eyebrow-line" aria-hidden="true"/></div>
+                                <h2 class="wks-h2">What your purchasing team will ask</h2>
+                                <a class="wks-link wks-self-start" href="https://wa.me/966545754908">Questions? Write to us on WhatsApp →</a>
+                            </div>
+                            <div class="wks-home-faq-list" data-wks-accordion="single">
+                                <div class="wks-panel wks-home-faq-item">
+                                    <button type="button" class="wks-home-faq-q" data-wks-acc="" aria-expanded="true" aria-controls="wks-home-faq-1"><span>Does the cleaning process need water?</span><span class="wks-home-faq-sign" aria-hidden="true"/></button>
+                                    <div id="wks-home-faq-1" class="wks-home-faq-a">No. Our ready-to-use formulas are applied directly and removed with a microfiber cloth: no rinsing, so the process uses no water. We also offer concentrates that you dilute once, in your own dilution system, which saves water and transport compared with traditional cleaning.</div>
+                                </div>
+                                <div class="wks-panel wks-home-faq-item">
+                                    <button type="button" class="wks-home-faq-q" data-wks-acc="" aria-expanded="false" aria-controls="wks-home-faq-2"><span>How long does disinfection take?</span><span class="wks-home-faq-sign" aria-hidden="true"/></button>
+                                    <div id="wks-home-faq-2" class="wks-home-faq-a" hidden="hidden">99.999% of common viruses and bacteria in 30 seconds. Most products take 5 to 30 minutes.</div>
+                                </div>
+                                <div class="wks-panel wks-home-faq-item">
+                                    <button type="button" class="wks-home-faq-q" data-wks-acc="" aria-expanded="false" aria-controls="wks-home-faq-3"><span>Which registrations do you have?</span><span class="wks-home-faq-sign" aria-hidden="true"/></button>
+                                    <div id="wks-home-faq-3" class="wks-home-faq-a" hidden="hidden">EN1276, GSO 1948, OECD-406 and aviation material compatibility (Boeing, Boltaron).</div>
+                                </div>
+                                <div class="wks-panel wks-home-faq-item">
+                                    <button type="button" class="wks-home-faq-q" data-wks-acc="" aria-expanded="false" aria-controls="wks-home-faq-4"><span>Can you develop a product for my operation?</span><span class="wks-home-faq-sign" aria-hidden="true"/></button>
+                                    <div id="wks-home-faq-4" class="wks-home-faq-a" hidden="hidden">Yes. We formulate the right product for your surfaces, method and goals, and train your team.</div>
+                                </div>
+                                <div class="wks-panel wks-home-faq-item">
+                                    <button type="button" class="wks-home-faq-q" data-wks-acc="" aria-expanded="false" aria-controls="wks-home-faq-5"><span>Can I buy small quantities?</span><span class="wks-home-faq-sign" aria-hidden="true"/></button>
+                                    <div id="wks-home-faq-5" class="wks-home-faq-a" hidden="hidden">Yes, through our online store.</div>
+                                </div>
+                                <div class="wks-panel wks-home-faq-item">
+                                    <button type="button" class="wks-home-faq-q" data-wks-acc="" aria-expanded="false" aria-controls="wks-home-faq-6"><span>What is the Environmental Circle certificate?</span><span class="wks-home-faq-sign" aria-hidden="true"/></button>
+                                    <div id="wks-home-faq-6" class="wks-home-faq-a" hidden="hidden">A certification for businesses that use WAYAKIT; the level depends on the liters used per year.</div>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- 09 NEXT STEP: quotation form (mail.mail + CRM lead server side, see controllers/form.py). -->
+                    <section id="contact" class="wks-section wks-section--md wks-night">
+                        <div class="wks-container wks-container--narrow wks-home-next">
+                            <div class="wks-stack wks-home-next-text">
+                                <div class="wks-eyebrow"><span class="wks-eyebrow-num">09</span><span>NEXT STEP</span><span class="wks-eyebrow-line" aria-hidden="true"/></div>
+                                <h2 class="wks-h2 wks-home-next-h2">We make tailor-made solutions</h2>
+                                <a class="wks-glass-dark wks-home-next-opt" href="/contact"><span class="wks-home-next-opt-k">I'm evaluating</span><span class="wks-home-next-opt-v">Book a DEMO →</span></a>
+                                <a class="wks-glass-dark wks-home-next-opt" href="https://wayakit.sa"><span class="wks-home-next-opt-k">I need a few units</span><span class="wks-home-next-opt-v">Buy in the online store ↗</span></a>
+                            </div>
+                            <div class="s_website_form wks-form-wrap wks-home-form-wrap">
+                                <form id="wks-home-form" class="wks-form wks-form--dark wks-glass-dark" action="/website/form/" method="post" enctype="multipart/form-data" data-model_name="mail.mail" data-success-mode="message" hide-change-model="true">
+                                    <!-- email_to stays empty: recipients are set server-side from the system parameter wayakit_website_ksa_b2b.form_email_to; the input only makes Odoo add the form signature. -->
+                                    <input type="hidden" name="email_to" value=""/>
+                                    <input type="hidden" name="subject" value="B2B KSA web — Quotation"/>
+                                    <input type="hidden" name="Page" value="Home"/>
+                                    <div class="wks-form-title wks-field--full">Request a quotation</div>
+                                    <div class="wks-form-note wks-field--full">Leave us your details and we will contact you.</div>
+                                    <label class="wks-field" for="wks-home-company">Company *<input id="wks-home-company" type="text" name="Company" required="required" autocomplete="organization"/></label>
+                                    <label class="wks-field" for="wks-home-name">Name *<input id="wks-home-name" type="text" name="Name" required="required" autocomplete="name"/></label>
+                                    <label class="wks-field" for="wks-home-email">Email *<input id="wks-home-email" type="email" name="email_from" required="required" autocomplete="email"/></label>
+                                    <label class="wks-field" for="wks-home-phone">Phone<input id="wks-home-phone" type="tel" name="Phone" autocomplete="tel"/></label>
+                                    <label class="wks-field wks-field--full" for="wks-home-industry">Industry *<select id="wks-home-industry" name="Industry" required="required"><option value="">Select your industry</option><option>Aviation</option><option>Transportation</option><option>Facilities management</option><option>Hajj &amp; Umrah</option><option>Industrial</option><option>Other industry</option></select></label>
+                                    <label class="wks-field wks-field--full" for="wks-home-message">Message (optional)<textarea id="wks-home-message" name="Message" rows="2"/></label>
+                                    <label class="wks-check wks-field--full" for="wks-home-privacy"><input id="wks-home-privacy" type="checkbox" name="Privacy policy" value="Accepted" required="required"/><span>I accept the <a href="#">privacy policy</a> *</span></label>
+                                    <!-- Pending: privacy policy URL (design #privacy). -->
+                                    <div class="wks-form-actions wks-field--full"><button type="submit" class="wks-btn wks-btn-pri wks-btn--bold">Contact me →</button><a class="wks-form-alt" href="https://wa.me/966545754908">or write to us on WhatsApp</a><span id="s_website_form_result"/></div>
+                                </form>
+                                <div class="s_website_form_end_message d-none"><div class="wks-form-success"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-check.png" alt="" aria-hidden="true" width="42" height="42"/><span>Thank you! Our team will contact you soon. Prefer WhatsApp? +966 54 575 4908</span></div></div>
+                            </div>
+                        </div>
+                    </section>
+                </div>
+            </t>
+        </template>
+
+        <record id="page_home_page" model="website.page">
+            <field name="url">/home</field>
+            <field name="view_id" ref="page_home"/>
+            <field name="is_published" eval="True"/>
+            <field name="website_meta_title">Proven by science. Honestly priced. · WAYAKIT Saudi Arabia</field>
+            <field name="website_meta_description">Your hygiene partner: certified chemistry and process optimization that raise hygiene and lower cleaning costs, with no water and no hazardous chemicals.</field>
+        </record>
+    </data>
+</odoo>

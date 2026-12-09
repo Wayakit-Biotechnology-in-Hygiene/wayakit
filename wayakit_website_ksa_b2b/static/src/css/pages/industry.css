@@ -1,0 +1,44 @@
+/* WAYAKIT B2B KSA · Industry pages (/industries/transportation, /industries/facilities-management, /industries/industrial).
+   Every rule starts with .wks-p-industry (class prefix .wks-industry-); shared classes live in
+   ../components.css and are not redefined here. The three pages share one structure (generated
+   from the design's IndustryPage template): hero, sector cards, TRUSTED IN KSA (transportation
+   only), registrations, quote CTA, certify strip. */
+
+/* Hero: the design's breadcrumb link is institutional blue on a biotech-blue line, and the
+   sub-title is 19px (shared lead is 18px) with the buttons 6px further down. */
+.wks-p-industry .wks-crumbs a{color:var(--wks-inst)}
+.wks-p-industry .wks-industry-lead{font-size:19px}
+.wks-p-industry .wks-industry-hero-btns{margin-top:6px}
+
+/* Sector cards: 16:9 photo on top, body pushed so "Learn more →" sits at the bottom of every
+   card of a row, whatever the description length. */
+.wks-p-industry .wks-industry-sub-media{flex:none;aspect-ratio:16/9;background:var(--wks-s2)}
+.wks-p-industry .wks-industry-sub-body{flex:1;display:flex;flex-direction:column;gap:8px;min-width:0;padding:24px}
+.wks-p-industry .wks-industry-sub-name{font-size:20px;font-weight:700;line-height:1.3;color:var(--wks-inst)}
+.wks-p-industry .wks-industry-sub-cta{margin-top:auto;padding-top:8px;font-size:15px;font-weight:600;color:var(--wks-biotech)}
+
+/* Facilities management has five sectors: 3 + 2 left an empty slot bottom right. On a
+   6-column grid each card spans 2 and the second row starts at column 2, so it is centred
+   with the same card width. Only where three cards fit (the 340px auto-fit minimum). */
+@media (min-width:1200px){
+.wks-p-industry-facilities .wks-industry-subs{grid-template-columns:repeat(6,minmax(0,1fr))}
+.wks-p-industry-facilities .wks-industry-subs > *{grid-column:span 2}
+.wks-p-industry-facilities .wks-industry-subs > :nth-child(4){grid-column:2 / span 2}
+}
+@media (max-width:767.98px){
+.wks-p-industry .wks-industry-lead{font-size:17px}
+/* Flatter photos: five stacked cards were ~1,900px tall. */
+.wks-p-industry .wks-industry-sub-media{aspect-ratio:16/8}
+.wks-p-industry .wks-proof{gap:24px}
+.wks-p-industry .wks-proof-title{font-size:22px}
+.wks-p-industry .wks-proof-stat .wks-num{font-size:38px}
+.wks-p-industry .wks-certify-title{font-size:22px}
+}
+@media (max-width:480px){
+/* Two buttons no longer fit side by side in the glass panel: each takes the full row. */
+.wks-p-industry .wks-industry-hero-btns .wks-btn{flex:1 1 100%}
+.wks-p-industry .wks-cta .wks-btn{flex:1 1 100%}
+.wks-p-industry .wks-certify .wks-btn{flex:1 1 100%}
+.wks-p-industry .wks-industry-sub-body{padding:20px}
+.wks-p-industry .wks-certify-main{align-items:flex-start}
+}

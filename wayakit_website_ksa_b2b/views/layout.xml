@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Header, footer and floating WhatsApp button of the B2B KSA website.
+
+         Shipped inactive and without website_id: website._wk_b2b_ksa_bind binds it to
+         "B2B KSA" and only then activates it, so it can never apply to another website
+         (B2B MX, KSA Website), not even for a moment or if the bind fails.
+
+         Odoo's own header/footer are switched off with no_header / no_footer instead of
+         being replaced by xpath: every other view that patches //header or //footer keeps
+         applying cleanly, whatever its priority. The design's header/footer are hardcoded
+         (icon dropdown, CTA): website.menu is not used on this website.
+
+         The current section (menu entry in #005a88) comes from the URL path, see
+         website._wk_b2b_ksa_active_section. -->
+    <template id="layout_b2b_ksa" name="WAYAKIT B2B KSA: header and footer" inherit_id="website.layout" active="False">
+        <xpath expr="//head" position="inside">
+            <link rel="preconnect" href="https://fonts.googleapis.com"/>
+            <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin=""/>
+            <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;600;700;900&amp;display=swap"/>
+        </xpath>
+        <xpath expr="//div[@id='wrapwrap']" position="before">
+            <t t-set="no_header" t-value="True"/>
+            <t t-set="no_footer" t-value="True"/>
+        </xpath>
+        <xpath expr="//div[@id='wrapwrap']/main" position="before">
+            <t t-set="wks_active" t-value="website._wk_b2b_ksa_active_section()"/>
+            <!-- No id="top": Odoo's header widgets (affix, auto-hide menu) look for header#top
+                 and expect its navbar markup. The wrapper keeps header and footer from being
+                 direct children of #wrapwrap, where the editor binds its Header/Footer
+                 options (they expect Odoo's navbar and would edit nothing here). -->
+            <div class="wks-header-wrap o_not_editable">
+                <div class="wks wks-header">
+                    <div class="wks-topbar">
+                        <div class="wks-container wks-topbar-in">
+                            <a href="https://wayakit.sa">Shopping for your home? <span class="wks-topbar-strong">Visit our online store →</span></a>
+                            <div class="wks-topbar-contact">
+                                <a href="https://wa.me/966545754908"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#a7d3e0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1.3-3.9A8 8 0 1112 20a8 8 0 01-3.9-1z"/><path d="M9 9.5c0 3 2.5 5.5 5.5 5.5l1-1.5-2-1-1 .8c-1-.4-1.9-1.3-2.3-2.3l.8-1-1-2z"/></svg>WhatsApp +966 54 575 4908</a>
+                                <a href="mailto:contact@wayakit.com"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-email.png" alt="" aria-hidden="true" width="28" height="28"/>contact@wayakit.com</a>
+                            </div>
+                        </div>
+                    </div>
+                    <header class="wks-navbar">
+                        <nav class="wks-container wks-nav" aria-label="Main">
+                            <a href="/" class="wks-logo"><img src="/wayakit_website_ksa_b2b/static/src/img/logo-blue.png" alt="WAYAKIT — Biotechnology in hygiene" width="178" height="44"/></a>
+                            <ul class="wks-menu" id="wks-menu">
+                                <li class="wks-dd">
+                                    <button type="button" t-attf-class="wks-dd-btn #{'is-active' if wks_active == 'industries' else ''}" aria-expanded="false" aria-controls="wks-dd-menu">Industries<svg class="wks-dd-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+                                    <div class="wks-dd-menu" id="wks-dd-menu">
+                                        <a href="/industries/aviation"><span class="wks-dd-ico"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-aviation.png" alt="" aria-hidden="true" width="38" height="38"/></span>Aviation</a>
+                                        <a href="/industries/transportation"><span class="wks-dd-ico"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-transportation.png" alt="" aria-hidden="true" width="38" height="38"/></span>Transportation</a>
+                                        <a href="/industries/facilities-management"><span class="wks-dd-ico"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-facilities.png" alt="" aria-hidden="true" width="38" height="38"/></span>Facilities management</a>
+                                        <a href="/industries/hajj-umrah"><span class="wks-dd-ico"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-hajj-umrah.png" alt="" aria-hidden="true" width="38" height="38"/></span>Hajj &amp; Umrah</a>
+                                        <a href="/industries/industrial"><span class="wks-dd-ico"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-industrial.png" alt="" aria-hidden="true" width="38" height="38"/></span>Industrial</a>
+                                        <a href="/contact"><span class="wks-dd-ico"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-flask.png" alt="" aria-hidden="true" width="38" height="38"/></span>Tailor-made solution</a>
+                                    </div>
+                                </li>
+                                <li><a href="/products" t-attf-class="wks-menu-link #{'is-active' if wks_active == 'products' else ''}">Products</a></li>
+                                <li><a href="/science" t-attf-class="wks-menu-link #{'is-active' if wks_active == 'science' else ''}">Science &amp; certifications</a></li>
+                                <li><a href="/certifications" t-attf-class="wks-menu-link #{'is-active' if wks_active == 'certifications' else ''}">Certifications</a></li>
+                                <li><a href="/about" t-attf-class="wks-menu-link #{'is-active' if wks_active == 'about' else ''}">About us</a></li>
+                                <li><a href="/contact" t-attf-class="wks-menu-link #{'is-active' if wks_active == 'contact' else ''}">Contact</a></li>
+                            </ul>
+                            <a class="wks-btn wks-btn-pri wks-nav-cta" href="/contact">Book a DEMO</a>
+                            <button type="button" class="wks-ham" aria-expanded="false" aria-controls="wks-menu" aria-label="Menu"><span/><span/><span/></button>
+                        </nav>
+                    </header>
+                </div>
+            </div>
+        </xpath>
+        <xpath expr="//div[@id='wrapwrap']/main" position="after">
+            <div class="wks-footer-wrap o_not_editable">
+                <footer class="wks wks-footer">
+                    <div class="wks-container wks-footer-in">
+                        <div class="wks-footer-cols">
+                            <div class="wks-footer-brand">
+                                <img src="/wayakit_website_ksa_b2b/static/src/img/logo-white.png" alt="WAYAKIT — Biotechnology in hygiene" width="178" height="44"/>
+                                <p>Biotechnology for hygiene. Invented and manufactured at KAUST, Saudi Arabia.</p>
+                                <div class="wks-footer-social">
+                                    <a href="https://instagram.com/wayakit_arabia" target="_blank" rel="noopener">Instagram</a>
+                                    <a href="https://facebook.com/wayakitarabia" target="_blank" rel="noopener">Facebook</a>
+                                    <a href="https://linkedin.com/company/wayakit" target="_blank" rel="noopener">LinkedIn</a>
+                                </div>
+                            </div>
+                            <div class="wks-footer-col">
+                                <div class="wks-footer-title">Industries</div>
+                                <a href="/industries/aviation">Aviation</a>
+                                <a href="/industries/transportation">Transportation</a>
+                                <a href="/industries/facilities-management">Facilities management</a>
+                                <a href="/industries/hajj-umrah">Hajj &amp; Umrah</a>
+                                <a href="/industries/industrial">Industrial</a>
+                                <a href="/contact">Tailor-made</a>
+                            </div>
+                            <div class="wks-footer-col">
+                                <div class="wks-footer-title">Company</div>
+                                <a href="/products">Products</a>
+                                <a href="/science">Science &amp; certifications</a>
+                                <a href="/certifications">Certifications</a>
+                                <a href="/press">Press</a>
+                                <a href="/about">About us</a>
+                                <!-- Pending: careers page (design anchor #careers). -->
+                                <a href="#">Work with us</a>
+                            </div>
+                            <div class="wks-footer-col wks-footer-col--contact">
+                                <div class="wks-footer-title">Contact</div>
+                                <a href="https://wa.me/966545754908">WhatsApp +966 54 575 4908</a>
+                                <a href="mailto:contact@wayakit.com">contact@wayakit.com</a>
+                                <span>4700 KAUST, 23955 Thuwal, Saudi Arabia</span>
+                                <a class="wks-footer-cta" href="/contact">Book a DEMO →</a>
+                            </div>
+                        </div>
+                        <div class="wks-footer-base">
+                            <span>© 2026 Advanced Cleaning Solutions Company, LLC. All rights reserved.</span>
+                            <!-- Pending: privacy policy and terms of service URLs (design anchors #privacy, #terms). -->
+                            <span class="wks-footer-legal"><a href="#">Privacy policy</a><a href="#">Terms of service</a></span>
+                        </div>
+                    </div>
+                </footer>
+            </div>
+            <div class="wks wks-float o_not_editable">
+                <a class="wks-wa" href="https://wa.me/966545754908" target="_blank" rel="noopener" aria-label="Chat with WAYAKIT KSA on WhatsApp" title="WhatsApp +966 54 575 4908"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1.3-3.9A8 8 0 1112 20a8 8 0 01-3.9-1z"/><path d="M9 9.5c0 3 2.5 5.5 5.5 5.5l1-1.5-2-1-1 .8c-1-.4-1.9-1.3-2.3-2.3l.8-1-1-2z"/></svg></a>
+            </div>
+        </xpath>
+    </template>
+</odoo>

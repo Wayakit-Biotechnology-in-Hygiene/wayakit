@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- /industries/facilities-management/restaurants: ported from the approved design (copy kept verbatim). Shared classes and the
+     form template: see the module's CLAUDE.md / the page builders' CONVENTIONS.md.
+     Styles: static/src/css/pages/sector.css, behaviour: static/src/js/pages/sector.js. -->
+<odoo>
+    <!-- noupdate: once installed the page belongs to the website editor; a module upgrade
+         must not overwrite what was edited in the UI. website_id is set by
+         website._wk_b2b_ksa_bind (data/website_bind.xml), never here. -->
+    <data noupdate="1">
+        <template id="page_sector_restaurants" name="WAYAKIT B2B KSA · Sector · Facilities › Restaurants">
+            <t t-call="website.layout">
+                <div id="wrap" class="oe_structure wks wks-p-sector wks-p-sector-restaurants">
+                    <section class="wks-hero wks-sector-hero">
+                      <img class="wks-hero-bg" src="/wayakit_website_ksa_b2b/static/src/img/sector-restaurants.jpg" alt="Professional kitchen" width="1600" height="900" loading="eager" fetchpriority="high"/>
+                      <div class="wks-container wks-container--narrow wks-hero-in wks-sector-hero-in">
+                        <div class="wks-glass wks-hero-panel">
+                          <div class="wks-stack">
+                            <div class="wks-crumbs"><a href="/home#industries">INDUSTRIES</a> / <a href="/industries/facilities-management">FACILITIES MANAGEMENT</a></div>
+                            <span class="wks-tag wks-tag--capsule">HIGH-STANDARD RESTAURANT CLEANING WITH ECO-FRIENDLY SOLUTIONS</span>
+                            <h1 class="wks-h1">WAYAKIT GreenTech Food Services</h1>
+                            <p class="wks-lead wks-sector-lead">Biotech hygiene solutions for restaurants.</p>
+                            <div class="wks-btns wks-sector-hero-btns">
+                              <a class="wks-btn wks-btn-pri" href="/contact">Request a quotation</a>
+                              <a class="wks-btn wks-btn-sec" href="https://wa.me/966545754908">WhatsApp us</a>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </section>
+                    <section class="wks-sector-facts">
+                      <div class="wks-container wks-container--narrow">
+                        <div class="wks-glass wks-sector-facts-panel">
+                          <div class="wks-sector-facts-grid">
+                            <div class="wks-sector-fact"><span class="wks-blob wks-blob--sm"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-shield-check.png" alt="" aria-hidden="true" width="42" height="42"/></span><div class="wks-sector-fact-text"><div class="wks-sector-fact-k">Disinfection</div><div class="wks-sector-fact-v">99.999% in 30 seconds</div></div></div>
+                            <div class="wks-sector-fact"><span class="wks-blob wks-blob--sm"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-check.png" alt="" aria-hidden="true" width="42" height="42"/></span><div class="wks-sector-fact-text"><div class="wks-sector-fact-k">Application</div><div class="wks-sector-fact-v">Kitchens, utensils, dining areas</div></div></div>
+                            <div class="wks-sector-fact"><span class="wks-blob wks-blob--sm"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-drop.png" alt="" aria-hidden="true" width="42" height="42"/></span><div class="wks-sector-fact-text"><div class="wks-sector-fact-k">Formula</div><div class="wks-sector-fact-v">Waterless, biodegradable, non‑toxic</div></div></div>
+                          </div>
+                        </div>
+                      </div>
+                    </section>
+                    <section class="wks-section wks-section--md wks-bg-white">
+                      <div class="wks-container wks-container--narrow wks-sector-challenge">
+                        <div class="wks-stack wks-gap-12 wks-sector-challenge-head">
+                          <div class="wks-eyebrow"><span class="wks-eyebrow-num">01</span><span>THE CHALLENGE</span><span class="wks-eyebrow-line" aria-hidden="true"/></div>
+                          <h2 class="wks-h2">Revolutionizing restaurant cleanliness with plant-based solutions</h2>
+                          <div class="wks-sector-challenge-sub">Safe, sustainable and compliant for food services</div>
+                        </div>
+                        <div class="wks-stack wks-sector-challenge-text">
+                          <p>Traditional cleaning products often contain harsh chemicals that can compromise food safety and harm the environment. WAYAKIT's innovative, plant-based cleaners provide powerful degreasing and disinfection, ensuring the highest hygiene standards for kitchens, utensils and dining areas.</p>
+                          <p>Say goodbye to toxic residues and hello to a cleaner, greener restaurant.</p>
+                        </div>
+                      </div>
+                    </section>
+                    <section class="wks-section wks-section--md wks-bg-s1">
+                      <div class="wks-container wks-container--narrow wks-stack wks-gap-28">
+                        <div class="wks-head wks-gap-12">
+                          <div class="wks-eyebrow"><span class="wks-eyebrow-num">02</span><span>OUR APPROACH</span><span class="wks-eyebrow-line" aria-hidden="true"/></div>
+                          <h2 class="wks-h2 wks-sector-approach-h2">GreenTech Food Services products align three factors: efficacy, sustainability and cost</h2>
+                        </div>
+                        <div class="wks-grid wks-grid--280 wks-gap-20">
+                          <div class="wks-card wks-sector-factor">
+                            <div class="wks-sector-factor-top"><span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-shield-check.png" alt="" aria-hidden="true" width="49" height="49" loading="lazy"/></span><div class="wks-sector-factor-num">01</div></div>
+                            <h3 class="wks-h3">Efficacy</h3>
+                            <p class="wks-sector-factor-text">Our advanced products tackle grease and grime effortlessly, ensuring your restaurant meets the highest hygiene standards. Elevate your kitchen's cleanliness with effective, natural cleaners designed for optimal performance in the food service sector.</p>
+                          </div>
+                          <div class="wks-card wks-sector-factor">
+                            <div class="wks-sector-factor-top"><span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-leaf.png" alt="" aria-hidden="true" width="49" height="49" loading="lazy"/></span><div class="wks-sector-factor-num wks-sector-factor-num--green">02</div></div>
+                            <h3 class="wks-h3">Sustainability</h3>
+                            <p class="wks-sector-factor-text">Our plant-based, biodegradable products ensure thorough degreasing and disinfection without harming the environment. Protect your kitchen and the planet with eco-friendly cleaning that sets the standard for sustainability in the food service industry.</p>
+                          </div>
+                          <div class="wks-card wks-sector-factor">
+                            <div class="wks-sector-factor-top"><span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-coins.png" alt="" aria-hidden="true" width="49" height="49" loading="lazy"/></span><div class="wks-sector-factor-num">03</div></div>
+                            <h3 class="wks-h3">Cost</h3>
+                            <p class="wks-sector-factor-text">Our powerful formulas save you time and money by eliminating grease and bacteria efficiently. Experience the perfect balance of cost-efficiency and high performance with our sustainable solutions tailored for the food service industry.</p>
+                          </div>
+                        </div>
+                      </div>
+                    </section>
+                    <section class="wks-section wks-section--md wks-bg-white">
+                      <div class="wks-container wks-container--narrow wks-stack wks-gap-28">
+                        <div class="wks-head wks-gap-12">
+                          <div class="wks-eyebrow"><span class="wks-eyebrow-num">03</span><span>REGISTRATIONS</span><span class="wks-eyebrow-line" aria-hidden="true"/></div>
+                          <h2 class="wks-h2">Certified antiviral disinfection for food services</h2>
+                        </div>
+                        <div class="wks-regs">
+                          <div class="wks-regs-row">
+                            <span class="wks-regs-icon"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-shield-check.png" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
+                            <div class="wks-regs-title">Saudi Standards, Metrology and Quality Organization (SASO)</div>
+                            <div class="wks-regs-lines"><div><span class="wks-regs-k">Certificate No.</span> <b class="wks-regs-v">[to confirm]</b></div></div>
+                          </div>
+                          <div class="wks-regs-row">
+                            <span class="wks-regs-icon"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-flask.png" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
+                            <div class="wks-regs-title">Virucidal and antimicrobial activity evaluation</div>
+                            <div class="wks-regs-lines"><div><span class="wks-regs-k">European standard</span> <b class="wks-regs-v">EN1276</b></div><div><span class="wks-regs-k">Gulf states regulation</span> <b class="wks-regs-v">GSO 1948</b></div></div>
+                          </div>
+                          <div class="wks-regs-row">
+                            <span class="wks-regs-icon"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-drop.png" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
+                            <div class="wks-regs-title">Negligible dermal irritation and sensitization</div>
+                            <div class="wks-regs-lines"><div><span class="wks-regs-k">Reference</span> <b class="wks-regs-v">OECD-406</b></div></div>
+                          </div>
+                        </div>
+                      </div>
+                    </section>
+                    <section class="wks-section wks-section--md wks-night">
+                      <div class="wks-container wks-container--narrow wks-cta">
+                        <div class="wks-cta-text">
+                          <div class="wks-eyebrow">REQUEST A QUOTE</div>
+                          <h2 class="wks-h2">Solutions tailored to you</h2>
+                          <div class="wks-cta-desc">Certified cleaning and disinfection to keep your business clean and safe, reducing operating costs and caring for the environment.</div>
+                        </div>
+                        <div class="wks-btns wks-sector-cta-btns">
+                          <a class="wks-btn wks-btn-pri" href="/contact">Contact me →</a>
+                          <a class="wks-btn wks-btn-ghost" href="https://wa.me/966545754908">WhatsApp</a>
+                        </div>
+                      </div>
+                    </section>
+                    <section class="wks-section wks-section--sm wks-bg-s2">
+                      <div class="wks-container wks-container--narrow wks-certify">
+                        <div class="wks-certify-main">
+                          <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-leaf.png" alt="" aria-hidden="true" width="49" height="49" loading="lazy"/></span>
+                          <div class="wks-stack wks-gap-6"><div class="wks-certify-title wks-sector-certify-title">Join the WAYAKIT Environmental Circle certification</div><div class="wks-certify-desc">Get to know the environmental certifications we grant by using our products.</div></div>
+                        </div>
+                        <a class="wks-btn wks-btn-sec" href="/certifications">Learn more →</a>
+                      </div>
+                    </section>
+                </div>
+            </t>
+        </template>
+
+        <record id="page_sector_restaurants_page" model="website.page">
+            <field name="url">/industries/facilities-management/restaurants</field>
+            <field name="view_id" ref="page_sector_restaurants"/>
+            <field name="is_published" eval="True"/>
+            <field name="website_meta_title">GreenTech Food Services · WAYAKIT Saudi Arabia</field>
+            <field name="website_meta_description">Biotech hygiene solutions for restaurants.</field>
+        </record>
+    </data>
+</odoo>

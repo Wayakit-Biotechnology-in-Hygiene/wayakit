@@ -1,0 +1,80 @@
+/* WAYAKIT B2B KSA · Press (/press).
+   Every rule starts with .wks-p-press (class prefix .wks-press-); shared classes live in
+   ../components.css and are not redefined here. */
+
+/* ---------------------------------------------------------------- hero */
+/* Design .wk-hero-light: background picture, no glass panel. */
+.wks-p-press .wks-press-hero{background:#f7fbfd url("/wayakit_website_ksa_b2b/static/src/img/hero-bg-press.jpg") center/cover no-repeat}
+.wks-p-press .wks-press-hero-in{display:flex;flex-direction:column;gap:16px;padding-block:88px 72px}
+.wks-p-press .wks-press-lead{max-width:680px;line-height:1.6}
+
+/* ---------------------------------------------------------------- featured */
+.wks-p-press .wks-press-featured{padding-block:72px 80px}
+.wks-p-press .wks-press-featured-in{gap:22px}
+.wks-p-press .wks-press-feat{padding:14px}
+.wks-p-press .wks-press-feat-in{display:flex;flex-wrap:wrap;align-items:center;gap:32px}
+.wks-p-press .wks-press-feat-img{display:block;flex:1 1 520px;min-width:0;width:100%;aspect-ratio:16/10;object-fit:cover;border-radius:var(--wks-r-card)}
+.wks-p-press .wks-press-feat-body{flex:1 1 360px;min-width:0;display:flex;flex-direction:column;gap:12px;padding:14px 22px 14px 8px}
+.wks-p-press .wks-press-feat-title{font-size:24px;line-height:1.3;font-weight:700;color:var(--wks-inst)}
+.wks-p-press .wks-press-stat{display:flex;flex-wrap:wrap;align-items:center;gap:14px;padding-block:14px;border-block:1px solid var(--wks-s3)}
+/* Solid biotech blue in the design, not the gradient of .wks-num. */
+.wks-p-press .wks-press-stat-num{font-size:52px;font-weight:900;line-height:1;color:var(--wks-biotech);font-variant-numeric:tabular-nums}
+.wks-p-press .wks-press-stat-label{flex:1 1 160px;min-width:0;font-size:15px;line-height:1.45}
+
+/* Press tags carry a border the shared .wks-tag--soft does not have. */
+.wks-p-press .wks-press-tag{border:1px solid var(--wks-s3)}
+
+/* ---------------------------------------------------------------- 01 / 02 article bands */
+.wks-p-press .wks-press-band{padding-block:88px}
+.wks-p-press .wks-press-h2{line-height:1.18}
+/* Card (selected article) + list of articles; the list is the tablist of ksa_b2b.js. */
+.wks-p-press .wks-press-split{display:flex;flex-wrap:wrap;align-items:flex-start;gap:24px}
+.wks-p-press .wks-press-card{flex:1 1 560px;min-width:0;padding:12px}
+.wks-p-press .wks-press-card-img{--refsz:26px;width:100%;aspect-ratio:16/9;border-radius:var(--wks-r-cap)}
+.wks-p-press .wks-press-card-body{display:flex;flex-direction:column;gap:10px;padding:20px 16px 14px}
+.wks-p-press .wks-press-desc{font-size:15px;line-height:1.6}
+.wks-p-press .wks-press-card-btn{margin-top:4px}
+
+.wks-p-press .wks-press-list{flex:1 1 320px;max-width:100%;min-width:0;display:flex;flex-direction:column;gap:10px}
+.wks-p-press .wks-press-tab{display:flex;flex-direction:column;gap:6px;width:100%;min-width:0;padding:14px 16px;border:1px solid var(--wks-s3);border-radius:var(--wks-r-cap);background:#fff;box-shadow:var(--wks-shadow-flat);color:var(--wks-ink);font-family:inherit;text-align:left;cursor:pointer;transition:transform .2s,border-color .2s,background .2s,box-shadow .2s}
+.wks-p-press .wks-press-tab:hover{transform:translateY(-1px);border-color:var(--wks-medium)}
+.wks-p-press .wks-press-tab[aria-selected="true"]{border-color:var(--wks-medium);background:var(--wks-s2);box-shadow:var(--wks-shadow-glass)}
+.wks-p-press .wks-press-tab[aria-selected="true"] .wks-press-tag{background:#fff}
+.wks-p-press .wks-press-tab-meta{font-size:12px;line-height:1.4;color:var(--wks-muted)}
+.wks-p-press .wks-press-tab-title{font-size:15px;font-weight:700;line-height:1.3;color:var(--wks-inst)}
+
+/* ---------------------------------------------------------------- CTA */
+.wks-p-press .wks-press-cta{padding-block:56px}
+
+/* ---------------------------------------------------------------- responsive */
+/* Below the point where card and list stop fitting side by side, a 7-item vertical list
+   under the card would push the card off screen on every tap: the list becomes a horizontal
+   scroller (the next item peeks out). It stays under the card, in the same order as the press
+   block on /home. */
+@media (max-width:991.98px){
+.wks-p-press .wks-press-split{flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:16px}
+.wks-p-press .wks-press-card{flex:none;width:100%}
+.wks-p-press .wks-press-list{flex:none;flex-direction:row;gap:10px;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity;padding:4px 2px 12px;-webkit-overflow-scrolling:touch}
+.wks-p-press .wks-press-tab{flex:0 0 min(80%,300px);scroll-snap-align:start}
+/* The scroller clips large shadows. */
+.wks-p-press .wks-press-tab[aria-selected="true"]{box-shadow:var(--wks-shadow-flat)}
+}
+@media (max-width:767.98px){
+.wks-p-press .wks-press-hero-in{padding-block:56px 48px}
+.wks-p-press .wks-press-featured{padding-block:56px}
+.wks-p-press .wks-press-feat{padding:10px;border-radius:var(--wks-r-card)}
+.wks-p-press .wks-press-feat-in{gap:20px}
+.wks-p-press .wks-press-feat-img{border-radius:18px}
+.wks-p-press .wks-press-feat-body{padding:0 8px 10px}
+.wks-p-press .wks-press-feat-title{font-size:21px}
+.wks-p-press .wks-press-stat-num{font-size:44px}
+.wks-p-press .wks-press-band{padding-block:56px}
+.wks-p-press .wks-press-cta{padding-block:48px}
+}
+@media (max-width:480px){
+.wks-p-press .wks-press-feat-title{font-size:20px}
+.wks-p-press .wks-press-card{padding:8px}
+.wks-p-press .wks-press-card-body{padding:16px 10px 10px}
+.wks-p-press .wks-press-card .wks-h3{font-size:20px}
+.wks-p-press .wks-press-tab{flex-basis:82%}
+}

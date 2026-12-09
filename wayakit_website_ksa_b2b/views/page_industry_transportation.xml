@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- /industries/transportation: ported from the approved design (copy kept verbatim). Shared classes and the
+     form template: see the module's CLAUDE.md / the page builders' CONVENTIONS.md.
+     Styles: static/src/css/pages/industry.css, behaviour: static/src/js/pages/industry.js. -->
+<odoo>
+    <!-- noupdate: once installed the page belongs to the website editor; a module upgrade
+         must not overwrite what was edited in the UI. website_id is set by
+         website._wk_b2b_ksa_bind (data/website_bind.xml), never here. -->
+    <data noupdate="1">
+        <template id="page_industry_transportation" name="WAYAKIT B2B KSA · Industry · Transportation">
+            <t t-call="website.layout">
+                <div id="wrap" class="oe_structure wks wks-p-industry wks-p-industry-transportation">
+                    <section class="wks-hero">
+                      <img class="wks-hero-bg" src="/wayakit_website_ksa_b2b/static/src/img/sector-transportation.jpg" alt="Fleet of vans and a bus in a bright depot" width="1600" height="900" loading="eager" fetchpriority="high"/>
+                      <div class="wks-container wks-hero-in">
+                        <div class="wks-glass wks-hero-panel">
+                          <div class="wks-stack">
+                            <div class="wks-crumbs"><a href="/home#industries">INDUSTRIES</a> / TRANSPORTATION</div>
+                            <h1 class="wks-h1">Transportation Industry Cleaning</h1>
+                            <p class="wks-lead wks-industry-lead">Sustainable cleaning innovations for any transport.</p>
+                            <div class="wks-btns wks-industry-hero-btns">
+                              <a class="wks-btn wks-btn-pri" href="/contact">Book a DEMO →</a>
+                              <a class="wks-btn wks-btn-sec" href="/contact">Request a quote</a>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </section>
+                    <section class="wks-section wks-bg-s1">
+                      <div class="wks-container wks-stack wks-gap-28">
+                        <div class="wks-head wks-gap-12">
+                          <div class="wks-eyebrow"><span>SECTORS</span><span class="wks-eyebrow-line" aria-hidden="true"/></div>
+                          <h2 class="wks-h2">Solutions for every transport</h2>
+                        </div>
+                        <div class="wks-grid wks-grid--340 wks-gap-24 wks-industry-subs">
+                          <a class="wks-card wks-card--media wks-industry-sub" href="/industries/transportation/airports">
+                            <div class="wks-zoom wks-industry-sub-media"><img src="/wayakit_website_ksa_b2b/static/src/img/sector-airports.jpg" alt="" aria-hidden="true" width="1600" height="900" loading="lazy"/></div>
+                            <div class="wks-industry-sub-body">
+                              <div class="wks-industry-sub-name">Airports</div>
+                              <div class="wks-text">Disinfection that meets health and safety regulations and supports passenger comfort.</div>
+                              <div class="wks-industry-sub-cta">Learn more →</div>
+                            </div>
+                          </a>
+                          <a class="wks-card wks-card--media wks-industry-sub" href="/industries/transportation/ground-transportation">
+                            <div class="wks-zoom wks-industry-sub-media"><img src="/wayakit_website_ksa_b2b/static/src/img/sector-transportation.jpg" alt="" aria-hidden="true" width="1600" height="900" loading="lazy"/></div>
+                            <div class="wks-industry-sub-body">
+                              <div class="wks-industry-sub-name">Transportation</div>
+                              <div class="wks-text">External and internal cleaning of transport and delivery units, 100% water-free.</div>
+                              <div class="wks-industry-sub-cta">Learn more →</div>
+                            </div>
+                          </a>
+                          <a class="wks-card wks-card--media wks-industry-sub" href="/industries/transportation/maritime">
+                            <div class="wks-zoom wks-industry-sub-media"><img src="/wayakit_website_ksa_b2b/static/src/img/sector-maritime.jpg" alt="" aria-hidden="true" width="1600" height="900" loading="lazy"/></div>
+                            <div class="wks-industry-sub-body">
+                              <div class="wks-industry-sub-name">Maritime</div>
+                              <div class="wks-text">Dry-cleaning and disinfection for yachts, boats and water transport units.</div>
+                              <div class="wks-industry-sub-cta">Learn more →</div>
+                            </div>
+                          </a>
+                        </div>
+                      </div>
+                    </section>
+                    <section class="wks-section wks-section--md wks-section--flush-bottom wks-bg-white wks-proof-band">
+                      <div class="wks-container">
+                        <div class="wks-proof">
+                          <div class="wks-proof-text">
+                            <div class="wks-eyebrow">TRUSTED IN KSA</div>
+                            <div class="wks-proof-title">With Swissport, WAYAKIT disinfects aircraft and buses at Jeddah, Dammam and Riyadh airports.</div>
+                          </div>
+                          <div class="wks-proof-stats">
+                            <div class="wks-proof-stat"><div class="wks-num">3</div><div class="wks-proof-stat-label">airports with Swissport</div></div>
+                            <div class="wks-proof-stat"><div class="wks-num">30 s</div><div class="wks-proof-stat-label">to disinfect 99.999%</div></div>
+                          </div>
+                        </div>
+                      </div>
+                    </section>
+                    <section class="wks-section wks-section--md wks-bg-white">
+                      <div class="wks-container wks-stack wks-gap-28">
+                        <div class="wks-head wks-gap-12">
+                          <div class="wks-eyebrow"><span>REGISTRATIONS</span><span class="wks-eyebrow-line" aria-hidden="true"/></div>
+                          <h2 class="wks-h2">Certified antiviral disinfection.</h2>
+                          <a class="wks-link wks-self-start" href="/science#registrations">See all registrations →</a>
+                        </div>
+                        <div class="wks-regs">
+                          <div class="wks-regs-row">
+                            <span class="wks-regs-icon"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-shield-check.png" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
+                            <div class="wks-regs-title">Saudi Standards, Metrology and Quality Organization (SASO)</div>
+                            <div class="wks-regs-lines"><div><span class="wks-regs-k">Certificate No.</span> <b class="wks-regs-v">[to confirm]</b></div></div>
+                          </div>
+                          <div class="wks-regs-row">
+                            <span class="wks-regs-icon"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-flask.png" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
+                            <div class="wks-regs-title">Virucidal and antimicrobial activity evaluation</div>
+                            <div class="wks-regs-lines"><div><span class="wks-regs-k">European standard</span> <b class="wks-regs-v">EN1276</b></div><div><span class="wks-regs-k">Gulf states regulation</span> <b class="wks-regs-v">GSO 1948</b></div></div>
+                          </div>
+                          <div class="wks-regs-row">
+                            <span class="wks-regs-icon"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-drop.png" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
+                            <div class="wks-regs-title">Negligible dermal irritation and sensitization</div>
+                            <div class="wks-regs-lines"><div><span class="wks-regs-k">Reference</span> <b class="wks-regs-v">OECD-406</b></div></div>
+                          </div>
+                        </div>
+                      </div>
+                    </section>
+                    <section class="wks-section wks-section--md wks-night">
+                      <div class="wks-container wks-cta">
+                        <div class="wks-cta-text">
+                          <div class="wks-eyebrow">REQUEST A QUOTE</div>
+                          <h2 class="wks-h2">Solutions tailored to you</h2>
+                          <div class="wks-cta-desc">Certified cleaning and disinfection that keep your business clean and safe, reduce operating costs and care for the environment.</div>
+                        </div>
+                        <a class="wks-btn wks-btn-pri" href="/contact">Contact me →</a>
+                      </div>
+                    </section>
+                    <section class="wks-section wks-section--sm wks-bg-s2">
+                      <div class="wks-container wks-certify">
+                        <div class="wks-certify-main">
+                          <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-leaf.png" alt="" aria-hidden="true" width="49" height="49" loading="lazy"/></span>
+                          <div class="wks-stack wks-gap-6"><div class="wks-certify-title">Certify your business as a sustainable one.</div><div class="wks-certify-desc">Join the WAYAKIT Environmental Circle certification.</div></div>
+                        </div>
+                        <a class="wks-btn wks-btn-sec" href="/certifications">Learn more →</a>
+                      </div>
+                    </section>
+                </div>
+            </t>
+        </template>
+
+        <record id="page_industry_transportation_page" model="website.page">
+            <field name="url">/industries/transportation</field>
+            <field name="view_id" ref="page_industry_transportation"/>
+            <field name="is_published" eval="True"/>
+            <field name="website_meta_title">Transportation Industry Cleaning · WAYAKIT Saudi Arabia</field>
+            <field name="website_meta_description">Sustainable cleaning innovations for any transport.</field>
+        </record>
+    </data>
+</odoo>

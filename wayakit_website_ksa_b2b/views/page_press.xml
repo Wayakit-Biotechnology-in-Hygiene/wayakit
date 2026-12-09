@@ -1,0 +1,235 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- /press: ported from the approved design (copy kept verbatim). Shared classes and the
+     form template: see the module's CLAUDE.md / the page builders' CONVENTIONS.md.
+     Styles: static/src/css/pages/press.css, behaviour: static/src/js/pages/press.js. -->
+<odoo>
+    <!-- noupdate: once installed the page belongs to the website editor; a module upgrade
+         must not overwrite what was edited in the UI. website_id is set by
+         website._wk_b2b_ksa_bind (data/website_bind.xml), never here. -->
+    <data noupdate="1">
+        <template id="page_press" name="WAYAKIT B2B KSA · Press">
+            <t t-call="website.layout">
+                <div id="wrap" class="oe_structure wks wks-p-press">
+                    <!-- HERO -->
+                    <section class="wks-press-hero">
+                        <div class="wks-container wks-container--narrow wks-press-hero-in">
+                            <div class="wks-eyebrow wks-eyebrow--sky"><span>PRESS</span><span class="wks-eyebrow-line" aria-hidden="true"/></div>
+                            <h1 class="wks-h1">WAYAKIT in the media</h1>
+                            <p class="wks-lead wks-press-lead">What media in Saudi Arabia and around the world have published about WAYAKIT.</p>
+                        </div>
+                    </section>
+
+                    <!-- FEATURED -->
+                    <section class="wks-light wks-press-featured">
+                        <div class="wks-container wks-container--narrow wks-stack wks-press-featured-in">
+                            <div class="wks-eyebrow wks-eyebrow--sky"><span>FEATURED</span><span class="wks-eyebrow-line" aria-hidden="true"/></div>
+                            <div class="wks-glass wks-r-lg wks-press-feat">
+                                <div class="wks-press-feat-in">
+                                    <img class="wks-press-feat-img" src="/wayakit_website_ksa_b2b/static/src/img/press-aircraft-cabin.jpg" alt="Passenger aircraft cabin" width="1400" height="553" loading="eager"/>
+                                    <div class="wks-press-feat-body">
+                                        <span class="wks-tag wks-tag--soft wks-press-tag">Aviation · −39% costs</span>
+                                        <h2 class="wks-press-feat-title">WAYAKIT partners with SGS to provide sustainable aircraft cleaning solutions across Saudi Arabia</h2>
+                                        <div class="wks-press-stat">
+                                            <div class="wks-press-stat-num">39%</div>
+                                            <div class="wks-press-stat-label">cost reduction in Saudi Ground Services' operation</div>
+                                        </div>
+                                        <p class="wks-small wks-muted">Saudi Gazette · 2023</p>
+                                        <a class="wks-btn wks-btn-pri wks-self-start" href="https://saudigazette.com.sa/article/635683" target="_blank" rel="noopener">Read article ↗</a>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- 01 SAUDI ARABIA: the list on the right picks the article shown in the card (tabs, ksa_b2b.js). -->
+                    <section class="wks-bg-white wks-press-band">
+                        <div class="wks-container wks-container--narrow wks-stack wks-gap-28">
+                            <div class="wks-head">
+                                <div class="wks-eyebrow"><span class="wks-eyebrow-num">01</span><span>SAUDI ARABIA</span><span class="wks-eyebrow-line" aria-hidden="true"/></div>
+                                <h2 class="wks-h2 wks-press-h2">In Saudi media</h2>
+                            </div>
+                            <div class="wks-press-split" data-wks-tabs="">
+                                <article id="wks-press-ksa-panel-0" class="wks-panel wks-press-card" role="tabpanel" data-wks-panel="k0" aria-labelledby="wks-press-ksa-tab-0">
+                                    <div class="wks-ref wks-press-card-img"><img src="/wayakit_website_ksa_b2b/static/src/img/press-placeholder-molecules.jpg" alt="Reference image: article placeholder" width="1400" height="788" loading="lazy"/><span class="wks-ref-label" aria-hidden="true">[Article image pending]</span></div>
+                                    <div class="wks-press-card-body">
+                                        <span class="wks-tag wks-tag--soft wks-press-tag">93% biodegradable</span>
+                                        <h3 class="wks-h3">WAYAKIT, a women-led biotech, among the companies redefining ESG leadership</h3>
+                                        <p class="wks-press-desc">Its flagship disinfectant eliminates 99.999% of viruses and bacteria in 30 seconds and has 93% biodegradable components.</p>
+                                        <p class="wks-small wks-muted">Arab News · 4 Apr 2025</p>
+                                        <a class="wks-btn wks-btn-sec wks-self-start wks-press-card-btn" href="https://www.arabnews.com/node/2595953/saudi-arabia" target="_blank" rel="noopener">Read article ↗</a>
+                                    </div>
+                                </article>
+                                <article id="wks-press-ksa-panel-1" class="wks-panel wks-press-card" role="tabpanel" data-wks-panel="k1" aria-labelledby="wks-press-ksa-tab-1" hidden="hidden">
+                                    <div class="wks-ref wks-press-card-img"><img src="/wayakit_website_ksa_b2b/static/src/img/press-placeholder-molecules.jpg" alt="Reference image: article placeholder" width="1400" height="788" loading="lazy"/><span class="wks-ref-label" aria-hidden="true">[Article image pending]</span></div>
+                                    <div class="wks-press-card-body">
+                                        <span class="wks-tag wks-tag--soft wks-press-tag">Aviation · −39% costs</span>
+                                        <h3 class="wks-h3">WAYAKIT partners with SGS to provide sustainable aircraft cleaning solutions across Saudi Arabia</h3>
+                                        <p class="wks-press-desc">39% cost reduction in Saudi Ground Services operation.</p>
+                                        <p class="wks-small wks-muted">Saudi Gazette · 2023</p>
+                                        <a class="wks-btn wks-btn-sec wks-self-start wks-press-card-btn" href="https://saudigazette.com.sa/article/635683" target="_blank" rel="noopener">Read article ↗</a>
+                                    </div>
+                                </article>
+                                <article id="wks-press-ksa-panel-2" class="wks-panel wks-press-card" role="tabpanel" data-wks-panel="k2" aria-labelledby="wks-press-ksa-tab-2" hidden="hidden">
+                                    <div class="wks-ref wks-press-card-img"><img src="/wayakit_website_ksa_b2b/static/src/img/press-placeholder-molecules.jpg" alt="Reference image: article placeholder" width="1400" height="788" loading="lazy"/><span class="wks-ref-label" aria-hidden="true">[Article image pending]</span></div>
+                                    <div class="wks-press-card-body">
+                                        <span class="wks-tag wks-tag--soft wks-press-tag">Air France · KLM</span>
+                                        <h3 class="wks-h3">TAQADAM Tales: Biotech startup WAYAKIT is creating organic, non-toxic products that will help make travel safer</h3>
+                                        <p class="wks-press-desc">A non-toxic disinfectant that kills the coronavirus in 30 seconds.</p>
+                                        <p class="wks-small wks-muted">Entrepreneur Middle East · 14 Sep 2021</p>
+                                        <a class="wks-btn wks-btn-sec wks-self-start wks-press-card-btn" href="https://www.entrepreneur.com/article/385221" target="_blank" rel="noopener">Read article ↗</a>
+                                    </div>
+                                </article>
+                                <article id="wks-press-ksa-panel-3" class="wks-panel wks-press-card" role="tabpanel" data-wks-panel="k3" aria-labelledby="wks-press-ksa-tab-3" hidden="hidden">
+                                    <div class="wks-ref wks-press-card-img"><img src="/wayakit_website_ksa_b2b/static/src/img/press-placeholder-molecules.jpg" alt="Reference image: article placeholder" width="1400" height="788" loading="lazy"/><span class="wks-ref-label" aria-hidden="true">[Article image pending]</span></div>
+                                    <div class="wks-press-card-body">
+                                        <span class="wks-tag wks-tag--soft wks-press-tag">20,000 L/day</span>
+                                        <h3 class="wks-h3">WAYAKIT inaugurates pilot production facility</h3>
+                                        <p class="wks-press-desc">Our first pilot production plant in Saudi Arabia, at KAUST.</p>
+                                        <p class="wks-small wks-muted">KAUST News · 29 Apr 2021</p>
+                                        <a class="wks-btn wks-btn-sec wks-self-start wks-press-card-btn" href="https://www.kaust.edu.sa/en/news/wayakit-inaugurates-pilot-production-facility" target="_blank" rel="noopener">Read article ↗</a>
+                                    </div>
+                                </article>
+                                <article id="wks-press-ksa-panel-4" class="wks-panel wks-press-card" role="tabpanel" data-wks-panel="k4" aria-labelledby="wks-press-ksa-tab-4" hidden="hidden">
+                                    <div class="wks-ref wks-press-card-img"><img src="/wayakit_website_ksa_b2b/static/src/img/press-placeholder-molecules.jpg" alt="Reference image: article placeholder" width="1400" height="788" loading="lazy"/><span class="wks-ref-label" aria-hidden="true">[Article image pending]</span></div>
+                                    <div class="wks-press-card-body">
+                                        <span class="wks-tag wks-tag--soft wks-press-tag">3 airports</span>
+                                        <h3 class="wks-h3">WAYAKIT and Swissport partner to protect travelers</h3>
+                                        <p class="wks-press-desc">Disinfection of aircraft and buses at Jeddah, Dammam and Riyadh airports.</p>
+                                        <p class="wks-small wks-muted">KAUST News · 26 Jul 2020</p>
+                                        <a class="wks-btn wks-btn-sec wks-self-start wks-press-card-btn" href="https://www.kaust.edu.sa/en/news/wayakit-and-swissport-partner-to-protect-travelers" target="_blank" rel="noopener">Read article ↗</a>
+                                    </div>
+                                </article>
+                                <article id="wks-press-ksa-panel-5" class="wks-panel wks-press-card" role="tabpanel" data-wks-panel="k5" aria-labelledby="wks-press-ksa-tab-5" hidden="hidden">
+                                    <div class="wks-ref wks-press-card-img"><img src="/wayakit_website_ksa_b2b/static/src/img/press-placeholder-molecules.jpg" alt="Reference image: article placeholder" width="1400" height="788" loading="lazy"/><span class="wks-ref-label" aria-hidden="true">[Article image pending]</span></div>
+                                    <div class="wks-press-card-body">
+                                        <span class="wks-tag wks-tag--soft wks-press-tag">Incubated at KAUST</span>
+                                        <h3 class="wks-h3">Startup of the week: WAYAKIT, the KAUST-incubated biotech</h3>
+                                        <p class="wks-press-desc">[Short summary — to confirm with the original article]</p>
+                                        <p class="wks-small wks-muted">Arab News · 9 Dec 2019</p>
+                                        <a class="wks-btn wks-btn-sec wks-self-start wks-press-card-btn" href="https://www.arabnews.com/node/1596551/saudi-arabia" target="_blank" rel="noopener">Read article ↗</a>
+                                    </div>
+                                </article>
+                                <article id="wks-press-ksa-panel-6" class="wks-panel wks-press-card" role="tabpanel" data-wks-panel="k6" aria-labelledby="wks-press-ksa-tab-6" hidden="hidden">
+                                    <div class="wks-ref wks-press-card-img"><img src="/wayakit_website_ksa_b2b/static/src/img/press-placeholder-molecules.jpg" alt="Reference image: article placeholder" width="1400" height="788" loading="lazy"/><span class="wks-ref-label" aria-hidden="true">[Article image pending]</span></div>
+                                    <div class="wks-press-card-body">
+                                        <span class="wks-tag wks-tag--soft wks-press-tag">Born at KAUST</span>
+                                        <h3 class="wks-h3">WAYAKIT: The sweet smell of success</h3>
+                                        <p class="wks-press-desc">More than 100 interviews with the KAUST community shaped our first product.</p>
+                                        <p class="wks-small wks-muted">KAUST News · 16 Jun 2019</p>
+                                        <a class="wks-btn wks-btn-sec wks-self-start wks-press-card-btn" href="https://www.kaust.edu.sa/en/news/wayakit-the-sweet-smell-of-success" target="_blank" rel="noopener">Read article ↗</a>
+                                    </div>
+                                </article>
+                                <div class="wks-press-list" role="tablist" aria-label="Saudi press">
+                                    <button type="button" role="tab" id="wks-press-ksa-tab-0" class="wks-press-tab" data-wks-tab="k0" aria-selected="true" aria-controls="wks-press-ksa-panel-0"><span class="wks-press-tab-meta">Arab News · 4 Apr 2025</span><span class="wks-press-tab-title">WAYAKIT, a women-led biotech, among the companies redefining ESG leadership</span><span class="wks-tag wks-tag--soft wks-tag--sm wks-press-tag">93% biodegradable</span></button>
+                                    <button type="button" role="tab" id="wks-press-ksa-tab-1" class="wks-press-tab" data-wks-tab="k1" aria-selected="false" aria-controls="wks-press-ksa-panel-1"><span class="wks-press-tab-meta">Saudi Gazette · 2023</span><span class="wks-press-tab-title">WAYAKIT partners with SGS to provide sustainable aircraft cleaning solutions across Saudi Arabia</span><span class="wks-tag wks-tag--soft wks-tag--sm wks-press-tag">Aviation · −39% costs</span></button>
+                                    <button type="button" role="tab" id="wks-press-ksa-tab-2" class="wks-press-tab" data-wks-tab="k2" aria-selected="false" aria-controls="wks-press-ksa-panel-2"><span class="wks-press-tab-meta">Entrepreneur Middle East · 14 Sep 2021</span><span class="wks-press-tab-title">TAQADAM Tales: Biotech startup WAYAKIT is creating organic, non-toxic products that will help make travel safer</span><span class="wks-tag wks-tag--soft wks-tag--sm wks-press-tag">Air France · KLM</span></button>
+                                    <button type="button" role="tab" id="wks-press-ksa-tab-3" class="wks-press-tab" data-wks-tab="k3" aria-selected="false" aria-controls="wks-press-ksa-panel-3"><span class="wks-press-tab-meta">KAUST News · 29 Apr 2021</span><span class="wks-press-tab-title">WAYAKIT inaugurates pilot production facility</span><span class="wks-tag wks-tag--soft wks-tag--sm wks-press-tag">20,000 L/day</span></button>
+                                    <button type="button" role="tab" id="wks-press-ksa-tab-4" class="wks-press-tab" data-wks-tab="k4" aria-selected="false" aria-controls="wks-press-ksa-panel-4"><span class="wks-press-tab-meta">KAUST News · 26 Jul 2020</span><span class="wks-press-tab-title">WAYAKIT and Swissport partner to protect travelers</span><span class="wks-tag wks-tag--soft wks-tag--sm wks-press-tag">3 airports</span></button>
+                                    <button type="button" role="tab" id="wks-press-ksa-tab-5" class="wks-press-tab" data-wks-tab="k5" aria-selected="false" aria-controls="wks-press-ksa-panel-5"><span class="wks-press-tab-meta">Arab News · 9 Dec 2019</span><span class="wks-press-tab-title">Startup of the week: WAYAKIT, the KAUST-incubated biotech</span><span class="wks-tag wks-tag--soft wks-tag--sm wks-press-tag">Incubated at KAUST</span></button>
+                                    <button type="button" role="tab" id="wks-press-ksa-tab-6" class="wks-press-tab" data-wks-tab="k6" aria-selected="false" aria-controls="wks-press-ksa-panel-6"><span class="wks-press-tab-meta">KAUST News · 16 Jun 2019</span><span class="wks-press-tab-title">WAYAKIT: The sweet smell of success</span><span class="wks-tag wks-tag--soft wks-tag--sm wks-press-tag">Born at KAUST</span></button>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- 02 INTERNATIONAL -->
+                    <section class="wks-bg-s1 wks-press-band">
+                        <div class="wks-container wks-container--narrow wks-stack wks-gap-28">
+                            <div class="wks-head">
+                                <div class="wks-eyebrow"><span class="wks-eyebrow-num">02</span><span>INTERNATIONAL</span><span class="wks-eyebrow-line" aria-hidden="true"/></div>
+                                <h2 class="wks-h2 wks-press-h2">In international media</h2>
+                                <p class="wks-intro">Mexico, Colombia and beyond.</p>
+                            </div>
+                            <div class="wks-press-split" data-wks-tabs="">
+                                <article id="wks-press-int-panel-0" class="wks-panel wks-press-card" role="tabpanel" data-wks-panel="i0" aria-labelledby="wks-press-int-tab-0">
+                                    <div class="wks-ref wks-press-card-img"><img src="/wayakit_website_ksa_b2b/static/src/img/press-placeholder-molecules.jpg" alt="Reference image: article placeholder" width="1400" height="788" loading="lazy"/><span class="wks-ref-label" aria-hidden="true">[Article image pending]</span></div>
+                                    <div class="wks-press-card-body">
+                                        <span class="wks-tag wks-tag--soft wks-press-tag">EXATEC Award 2026</span>
+                                        <h3 class="wks-h3">Luisa Javier, WAYAKIT co-founder, receives the EXATEC Merit Award 2026</h3>
+                                        <p class="wks-press-desc">More than 60% of WAYAKIT's operation is run by women.</p>
+                                        <p class="wks-small wks-muted">CONECTA · Tec de Monterrey (Mexico) · 20 Feb 2026</p>
+                                        <a class="wks-btn wks-btn-sec wks-self-start wks-press-card-btn" href="https://conecta.tec.mx/es/noticias/cuernavaca/emprendedores/premio-al-merito-es-para-egresada-de-cuernavaca-en-arabia-saudita" target="_blank" rel="noopener">Read article ↗</a>
+                                    </div>
+                                </article>
+                                <article id="wks-press-int-panel-1" class="wks-panel wks-press-card" role="tabpanel" data-wks-panel="i1" aria-labelledby="wks-press-int-tab-1" hidden="hidden">
+                                    <div class="wks-ref wks-press-card-img"><img src="/wayakit_website_ksa_b2b/static/src/img/press-placeholder-molecules.jpg" alt="Reference image: article placeholder" width="1400" height="788" loading="lazy"/><span class="wks-ref-label" aria-hidden="true">[Article image pending]</span></div>
+                                    <div class="wks-press-card-body">
+                                        <span class="wks-tag wks-tag--soft wks-press-tag">−50% production time</span>
+                                        <h3 class="wks-h3">Tec Campus Cuernavaca students do internships at the WAYAKIT plant</h3>
+                                        <p class="wks-press-desc">[Short summary — to confirm]</p>
+                                        <p class="wks-small wks-muted">CONECTA · Tec de Monterrey (Mexico) · 17 Feb 2025</p>
+                                        <a class="wks-btn wks-btn-sec wks-self-start wks-press-card-btn" href="https://conecta.tec.mx/es/noticias/cuernavaca/educacion/de-cuernavaca-arabia-saudita-estudiantes-hacen-estancias-en-wayakit" target="_blank" rel="noopener">Read article ↗</a>
+                                    </div>
+                                </article>
+                                <article id="wks-press-int-panel-2" class="wks-panel wks-press-card" role="tabpanel" data-wks-panel="i2" aria-labelledby="wks-press-int-tab-2" hidden="hidden">
+                                    <div class="wks-ref wks-press-card-img"><img src="/wayakit_website_ksa_b2b/static/src/img/press-placeholder-molecules.jpg" alt="Reference image: article placeholder" width="1400" height="788" loading="lazy"/><span class="wks-ref-label" aria-hidden="true">[Article image pending]</span></div>
+                                    <div class="wks-press-card-body">
+                                        <span class="wks-tag wks-tag--soft wks-press-tag">30 seconds</span>
+                                        <h3 class="wks-h3">How to clean and disinfect an aircraft in 30 seconds</h3>
+                                        <p class="wks-press-desc">[Short summary — to confirm]</p>
+                                        <p class="wks-small wks-muted">A21 (Mexico) · 13 Nov 2023</p>
+                                        <a class="wks-btn wks-btn-sec wks-self-start wks-press-card-btn" href="https://a21.com.mx/aerolineas/2023/11/13/como-limpiar-y-sanitizar-al-maximo-un-avion-en-30-segundos/" target="_blank" rel="noopener">Read article ↗</a>
+                                    </div>
+                                </article>
+                                <article id="wks-press-int-panel-3" class="wks-panel wks-press-card" role="tabpanel" data-wks-panel="i3" aria-labelledby="wks-press-int-tab-3" hidden="hidden">
+                                    <div class="wks-ref wks-press-card-img"><img src="/wayakit_website_ksa_b2b/static/src/img/press-placeholder-molecules.jpg" alt="Reference image: article placeholder" width="1400" height="788" loading="lazy"/><span class="wks-ref-label" aria-hidden="true">[Article image pending]</span></div>
+                                    <div class="wks-press-card-body">
+                                        <span class="wks-tag wks-tag--soft wks-press-tag">Aviation</span>
+                                        <h3 class="wks-h3">Tec alumna starts up with WAYAKIT in aero-commercial cleaning</h3>
+                                        <p class="wks-press-desc">[Short summary — to confirm]</p>
+                                        <p class="wks-small wks-muted">CONECTA · Tec de Monterrey (Mexico) · 1 Sep 2023</p>
+                                        <a class="wks-btn wks-btn-sec wks-self-start wks-press-card-btn" href="https://conecta.tec.mx/es/noticias/cuernavaca/emprendedores/exatec-emprende-en-servicios-aerocomerciales-de-limpieza" target="_blank" rel="noopener">Read article ↗</a>
+                                    </div>
+                                </article>
+                                <article id="wks-press-int-panel-4" class="wks-panel wks-press-card" role="tabpanel" data-wks-panel="i4" aria-labelledby="wks-press-int-tab-4" hidden="hidden">
+                                    <div class="wks-ref wks-press-card-img"><img src="/wayakit_website_ksa_b2b/static/src/img/press-placeholder-molecules.jpg" alt="Reference image: article placeholder" width="1400" height="788" loading="lazy"/><span class="wks-ref-label" aria-hidden="true">[Article image pending]</span></div>
+                                    <div class="wks-press-card-body">
+                                        <span class="wks-tag wks-tag--soft wks-press-tag">Edition 369</span>
+                                        <h3 class="wks-h3">WAYAKIT in Líderes Mexicanos, edition 369 (p. 90)</h3>
+                                        <p class="wks-press-desc">[Short summary — to confirm]</p>
+                                        <p class="wks-small wks-muted">Líderes Mexicanos (Mexico) · Jun 2021</p>
+                                        <a class="wks-btn wks-btn-sec wks-self-start wks-press-card-btn" href="https://issuu.com/lideres_mexicanos/docs/lm369-junio" target="_blank" rel="noopener">Read article ↗</a>
+                                    </div>
+                                </article>
+                                <article id="wks-press-int-panel-5" class="wks-panel wks-press-card" role="tabpanel" data-wks-panel="i5" aria-labelledby="wks-press-int-tab-5" hidden="hidden">
+                                    <div class="wks-ref wks-press-card-img"><img src="/wayakit_website_ksa_b2b/static/src/img/press-placeholder-molecules.jpg" alt="Reference image: article placeholder" width="1400" height="788" loading="lazy"/><span class="wks-ref-label" aria-hidden="true">[Article image pending]</span></div>
+                                    <div class="wks-press-card-body">
+                                        <span class="wks-tag wks-tag--soft wks-press-tag">TAQADAM</span>
+                                        <h3 class="wks-h3">A Los Andes alumna and a Mexican engineer create a biotech product at KAUST</h3>
+                                        <p class="wks-press-desc">[Short summary — to confirm]</p>
+                                        <p class="wks-small wks-muted">Revista Contacto · Universidad de los Andes (Colombia) · 2018–2019 · p. 41</p>
+                                        <a class="wks-btn wks-btn-sec wks-self-start wks-press-card-btn" href="https://ingenieria.uniandes.edu.co/sites/default/files/facultad-ingenieria/revista-contacto/revista-contacto-agua-investigacion.pdf" target="_blank" rel="noopener">Read article ↗</a>
+                                    </div>
+                                </article>
+                                <div class="wks-press-list" role="tablist" aria-label="International press">
+                                    <button type="button" role="tab" id="wks-press-int-tab-0" class="wks-press-tab" data-wks-tab="i0" aria-selected="true" aria-controls="wks-press-int-panel-0"><span class="wks-press-tab-meta">CONECTA · Tec de Monterrey (Mexico) · 20 Feb 2026</span><span class="wks-press-tab-title">Luisa Javier, WAYAKIT co-founder, receives the EXATEC Merit Award 2026</span><span class="wks-tag wks-tag--soft wks-tag--sm wks-press-tag">EXATEC Award 2026</span></button>
+                                    <button type="button" role="tab" id="wks-press-int-tab-1" class="wks-press-tab" data-wks-tab="i1" aria-selected="false" aria-controls="wks-press-int-panel-1"><span class="wks-press-tab-meta">CONECTA · Tec de Monterrey (Mexico) · 17 Feb 2025</span><span class="wks-press-tab-title">Tec Campus Cuernavaca students do internships at the WAYAKIT plant</span><span class="wks-tag wks-tag--soft wks-tag--sm wks-press-tag">−50% production time</span></button>
+                                    <button type="button" role="tab" id="wks-press-int-tab-2" class="wks-press-tab" data-wks-tab="i2" aria-selected="false" aria-controls="wks-press-int-panel-2"><span class="wks-press-tab-meta">A21 (Mexico) · 13 Nov 2023</span><span class="wks-press-tab-title">How to clean and disinfect an aircraft in 30 seconds</span><span class="wks-tag wks-tag--soft wks-tag--sm wks-press-tag">30 seconds</span></button>
+                                    <button type="button" role="tab" id="wks-press-int-tab-3" class="wks-press-tab" data-wks-tab="i3" aria-selected="false" aria-controls="wks-press-int-panel-3"><span class="wks-press-tab-meta">CONECTA · Tec de Monterrey (Mexico) · 1 Sep 2023</span><span class="wks-press-tab-title">Tec alumna starts up with WAYAKIT in aero-commercial cleaning</span><span class="wks-tag wks-tag--soft wks-tag--sm wks-press-tag">Aviation</span></button>
+                                    <button type="button" role="tab" id="wks-press-int-tab-4" class="wks-press-tab" data-wks-tab="i4" aria-selected="false" aria-controls="wks-press-int-panel-4"><span class="wks-press-tab-meta">Líderes Mexicanos (Mexico) · Jun 2021</span><span class="wks-press-tab-title">WAYAKIT in Líderes Mexicanos, edition 369 (p. 90)</span><span class="wks-tag wks-tag--soft wks-tag--sm wks-press-tag">Edition 369</span></button>
+                                    <button type="button" role="tab" id="wks-press-int-tab-5" class="wks-press-tab" data-wks-tab="i5" aria-selected="false" aria-controls="wks-press-int-panel-5"><span class="wks-press-tab-meta">Revista Contacto · Universidad de los Andes (Colombia) · 2018–2019 · p. 41</span><span class="wks-press-tab-title">A Los Andes alumna and a Mexican engineer create a biotech product at KAUST</span><span class="wks-tag wks-tag--soft wks-tag--sm wks-press-tag">TAQADAM</span></button>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- CTA -->
+                    <section class="wks-night wks-press-cta">
+                        <div class="wks-container wks-container--narrow wks-cta">
+                            <h2 class="wks-cta-title">Ready to try it in your operation?</h2>
+                            <a class="wks-btn wks-btn-pri" href="/contact">Book a DEMO →</a>
+                        </div>
+                    </section>
+                </div>
+            </t>
+        </template>
+
+        <record id="page_press_page" model="website.page">
+            <field name="url">/press</field>
+            <field name="view_id" ref="page_press"/>
+            <field name="is_published" eval="True"/>
+            <field name="website_meta_title">Press · WAYAKIT Saudi Arabia</field>
+            <field name="website_meta_description">What media in Saudi Arabia and around the world have published about WAYAKIT.</field>
+        </record>
+    </data>
+</odoo>

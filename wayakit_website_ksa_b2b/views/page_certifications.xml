@@ -1,0 +1,276 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- /certifications: ported from the approved design (copy kept verbatim). Shared classes and the
+     form template: see the module's CLAUDE.md / the page builders' CONVENTIONS.md.
+     Styles: static/src/css/pages/certifications.css, behaviour: static/src/js/pages/certifications.js. -->
+<odoo>
+    <!-- noupdate: once installed the page belongs to the website editor; a module upgrade
+         must not overwrite what was edited in the UI. website_id is set by
+         website._wk_b2b_ksa_bind (data/website_bind.xml), never here. -->
+    <data noupdate="1">
+        <template id="page_certifications" name="WAYAKIT B2B KSA · Certifications">
+            <t t-call="website.layout">
+                <div id="wrap" class="oe_structure wks wks-p-certifications">
+
+                    <!-- Hero + seals share one light gradient in the design (one wrapper around both):
+                         a single band keeps it continuous instead of restarting it per section. -->
+                    <section class="wks-light wks-certifications-top">
+                        <div class="wks-container wks-container--narrow wks-certifications-hero">
+                            <div class="wks-certifications-hero-text">
+                                <div class="wks-eyebrow wks-certifications-kicker">
+                                    <span class="wks-blob wks-certifications-kicker-ico"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-leaf.png" alt="" aria-hidden="true" width="38" height="38" loading="eager"/></span>
+                                    <span>GET AN ENVIRONMENTAL CERTIFICATE FOR YOUR BUSINESS</span>
+                                </div>
+                                <h1 class="wks-h1">WAYAKIT Environmental Circle Certification</h1>
+                                <p class="wks-lead wks-certifications-lead">By using and promoting WAYAKIT products you contribute to caring for the environment and conserving water on the planet.</p>
+                                <p class="wks-certifications-sublead">By having an environmental certification in your business you positively impact your clients and you can reach new markets.</p>
+                            </div>
+                            <div class="wks-glass wks-r-lg wks-certifications-rings" aria-hidden="true">
+                                <div class="wks-certifications-rings-grid">
+                                    <div class="wks-certifications-ring wks-certifications-tier--1"/>
+                                    <div class="wks-certifications-ring wks-certifications-tier--2"/>
+                                    <div class="wks-certifications-ring wks-certifications-tier--3"/>
+                                    <div class="wks-certifications-ring wks-certifications-tier--4"/>
+                                    <div class="wks-certifications-ring wks-certifications-tier--5"/>
+                                    <div class="wks-certifications-ring wks-certifications-tier--6"/>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="wks-container wks-container--narrow wks-certifications-seals">
+                            <div class="wks-head wks-gap-12">
+                                <div class="wks-eyebrow"><span class="wks-eyebrow-num">01</span><span>HOW DO I GET A CERTIFICATE?</span><span class="wks-eyebrow-line" aria-hidden="true"/></div>
+                                <h2 class="wks-h2">Get to know the different seals</h2>
+                            </div>
+                            <div class="wks-grid wks-grid--160 wks-certifications-stairs">
+                                <div class="wks-certifications-step wks-certifications-tier--1">
+                                    <img class="wks-certifications-seal" src="/wayakit_website_ksa_b2b/static/src/img/seal-green-circle.png" alt="Green circle seal" width="116" height="116" loading="lazy"/>
+                                    <div class="wks-glass wks-certifications-bar">
+                                        <div class="wks-certifications-bar-in">
+                                            <div class="wks-certifications-level">LEVEL 1 OF 6</div>
+                                            <div class="wks-certifications-tier-name">Green circle</div>
+                                            <div class="wks-certifications-range">20 to 239 L / year</div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="wks-certifications-step wks-certifications-tier--2">
+                                    <img class="wks-certifications-seal" src="/wayakit_website_ksa_b2b/static/src/img/seal-blue-circle.png" alt="Blue circle seal" width="116" height="116" loading="lazy"/>
+                                    <div class="wks-glass wks-certifications-bar">
+                                        <div class="wks-certifications-bar-in">
+                                            <div class="wks-certifications-level">LEVEL 2 OF 6</div>
+                                            <div class="wks-certifications-tier-name">Blue circle</div>
+                                            <div class="wks-certifications-range">240 to 999 L / year</div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="wks-certifications-step wks-certifications-tier--3">
+                                    <img class="wks-certifications-seal" src="/wayakit_website_ksa_b2b/static/src/img/seal-bronze-circle.png" alt="Bronze circle seal" width="116" height="116" loading="lazy"/>
+                                    <div class="wks-glass wks-certifications-bar">
+                                        <div class="wks-certifications-bar-in">
+                                            <div class="wks-certifications-level">LEVEL 3 OF 6</div>
+                                            <div class="wks-certifications-tier-name">Bronze circle</div>
+                                            <div class="wks-certifications-range">1,000 to 9,999 L / year</div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="wks-certifications-step wks-certifications-tier--4">
+                                    <img class="wks-certifications-seal" src="/wayakit_website_ksa_b2b/static/src/img/seal-silver-circle.png" alt="Silver circle seal" width="116" height="116" loading="lazy"/>
+                                    <div class="wks-glass wks-certifications-bar">
+                                        <div class="wks-certifications-bar-in">
+                                            <div class="wks-certifications-level">LEVEL 4 OF 6</div>
+                                            <div class="wks-certifications-tier-name">Silver circle</div>
+                                            <div class="wks-certifications-range">10,000 to 49,999 L / year</div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="wks-certifications-step wks-certifications-tier--5">
+                                    <img class="wks-certifications-seal" src="/wayakit_website_ksa_b2b/static/src/img/seal-gold-circle.png" alt="Gold circle seal" width="116" height="116" loading="lazy"/>
+                                    <div class="wks-glass wks-certifications-bar">
+                                        <div class="wks-certifications-bar-in">
+                                            <div class="wks-certifications-level">LEVEL 5 OF 6</div>
+                                            <div class="wks-certifications-tier-name">Gold circle</div>
+                                            <div class="wks-certifications-range">50,000 to 199,999 L / year</div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="wks-certifications-step wks-certifications-tier--6">
+                                    <img class="wks-certifications-seal" src="/wayakit_website_ksa_b2b/static/src/img/seal-platinum-circle.png" alt="Platinum circle seal" width="116" height="116" loading="lazy"/>
+                                    <div class="wks-glass wks-certifications-bar">
+                                        <div class="wks-certifications-bar-in">
+                                            <div class="wks-certifications-level">LEVEL 6 OF 6</div>
+                                            <div class="wks-certifications-tier-name">Platinum circle</div>
+                                            <div class="wks-certifications-range">More than 200,000 L / year</div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <p class="wks-certifications-note">Level based on the liters of WAYAKIT formulas the business uses per year. Bar height shows the level, not the scale.</p>
+                        </div>
+                    </section>
+
+                    <section class="wks-section wks-bg-white">
+                        <div class="wks-container wks-container--narrow wks-stack wks-gap-28">
+                            <div class="wks-head wks-gap-12">
+                                <div class="wks-eyebrow"><span class="wks-eyebrow-num">02</span><span>SUSTAINABILITY IMPACT CATEGORIES</span><span class="wks-eyebrow-line" aria-hidden="true"/></div>
+                                <h2 class="wks-h2">How do we contribute to the well-being of the planet?</h2>
+                            </div>
+                            <div class="wks-stack wks-gap-28" data-wks-tabs="">
+                                <div class="wks-certifications-tabbar">
+                                    <div class="wks-chips wks-certifications-tabs" role="tablist" aria-label="Impact categories">
+                                        <button type="button" role="tab" class="wks-chip wks-certifications-tab" id="wks-certifications-tab-water" data-wks-tab="water" aria-selected="true" aria-controls="wks-certifications-panel-water">Water</button>
+                                        <button type="button" role="tab" class="wks-chip wks-certifications-tab" id="wks-certifications-tab-pollution" data-wks-tab="pollution" aria-selected="false" aria-controls="wks-certifications-panel-pollution">Pollution</button>
+                                        <button type="button" role="tab" class="wks-chip wks-certifications-tab" id="wks-certifications-tab-energy" data-wks-tab="energy" aria-selected="false" aria-controls="wks-certifications-panel-energy">Energy</button>
+                                        <button type="button" role="tab" class="wks-chip wks-certifications-tab" id="wks-certifications-tab-health" data-wks-tab="health" aria-selected="false" aria-controls="wks-certifications-panel-health">Health</button>
+                                        <button type="button" role="tab" class="wks-chip wks-certifications-tab" id="wks-certifications-tab-society" data-wks-tab="society" aria-selected="false" aria-controls="wks-certifications-panel-society">Society</button>
+                                    </div>
+                                    <p class="wks-certifications-sdg-count"><b class="wks-tabular">13 of 17</b> UN Sustainable Development Goals</p>
+                                </div>
+
+                                <div id="wks-certifications-panel-water" class="wks-light wks-certifications-panel" role="tabpanel" aria-labelledby="wks-certifications-tab-water" data-wks-panel="water">
+                                    <div class="wks-certifications-cat">
+                                        <span class="wks-certifications-cat-ico"><img src="/wayakit_website_ksa_b2b/static/src/img/impact-water.png" alt="Water icon" width="160" height="160" loading="lazy"/></span>
+                                        <div class="wks-certifications-cat-name">WATER</div>
+                                    </div>
+                                    <div class="wks-glass wks-certifications-facts">
+                                        <div class="wks-certifications-facts-in">
+                                            <p class="wks-certifications-fact"><b class="wks-tabular">6,938,768 liters</b> of water saved per product sold.</p>
+                                            <p class="wks-certifications-fact"><b class="wks-tabular">6,886 cubic meters</b> of sewage reduced.</p>
+                                            <div class="wks-certifications-sdgs">
+                                                <span class="wks-certifications-sdg">SDG [#]</span>
+                                                <span class="wks-certifications-sdg">SDG [#]</span>
+                                                <span class="wks-certifications-sdg">SDG [#]</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div id="wks-certifications-panel-pollution" class="wks-light wks-certifications-panel" role="tabpanel" aria-labelledby="wks-certifications-tab-pollution" data-wks-panel="pollution" hidden="hidden">
+                                    <div class="wks-certifications-cat">
+                                        <span class="wks-certifications-cat-ico"><img src="/wayakit_website_ksa_b2b/static/src/img/impact-pollution.png" alt="Pollution icon" width="160" height="160" loading="lazy"/></span>
+                                        <div class="wks-certifications-cat-name">POLLUTION</div>
+                                    </div>
+                                    <div class="wks-glass wks-certifications-facts">
+                                        <div class="wks-certifications-facts-in">
+                                            <p class="wks-certifications-fact"><b class="wks-tabular">22,208 kilos of toxic materials</b> reduced in the environment.</p>
+                                            <p class="wks-certifications-fact"><b class="wks-tabular">294 kilos of microplastics</b> avoided in the ocean.</p>
+                                            <p class="wks-certifications-fact"><b class="wks-tabular">117 kilos of trash</b> reduced by products sold.</p>
+                                            <div class="wks-certifications-sdgs">
+                                                <span class="wks-certifications-sdg">SDG [#]</span>
+                                                <span class="wks-certifications-sdg">SDG [#]</span>
+                                                <span class="wks-certifications-sdg">SDG [#]</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div id="wks-certifications-panel-energy" class="wks-light wks-certifications-panel" role="tabpanel" aria-labelledby="wks-certifications-tab-energy" data-wks-panel="energy" hidden="hidden">
+                                    <div class="wks-certifications-cat">
+                                        <span class="wks-certifications-cat-ico"><img src="/wayakit_website_ksa_b2b/static/src/img/impact-energy.png" alt="Energy icon" width="160" height="160" loading="lazy"/></span>
+                                        <div class="wks-certifications-cat-name">ENERGY</div>
+                                    </div>
+                                    <div class="wks-glass wks-certifications-facts">
+                                        <div class="wks-certifications-facts-in">
+                                            <p class="wks-certifications-fact"><b class="wks-tabular">47,309 kilos of CO2</b> reduced.</p>
+                                            <div class="wks-certifications-sdgs">
+                                                <span class="wks-certifications-sdg">SDG [#]</span>
+                                                <span class="wks-certifications-sdg">SDG [#]</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div id="wks-certifications-panel-health" class="wks-light wks-certifications-panel" role="tabpanel" aria-labelledby="wks-certifications-tab-health" data-wks-panel="health" hidden="hidden">
+                                    <div class="wks-certifications-cat">
+                                        <span class="wks-certifications-cat-ico"><img src="/wayakit_website_ksa_b2b/static/src/img/impact-health.png" alt="Health icon" width="160" height="160" loading="lazy"/></span>
+                                        <div class="wks-certifications-cat-name">HEALTH</div>
+                                    </div>
+                                    <div class="wks-glass wks-certifications-facts">
+                                        <div class="wks-certifications-facts-in">
+                                            <p class="wks-certifications-fact"><b class="wks-tabular">22,245 kilos of biodegradable materials</b> used within the organization.</p>
+                                            <p class="wks-certifications-fact"><b class="wks-tabular">5,574,296 square meters</b> cleaned without harmful agents.</p>
+                                            <div class="wks-certifications-sdgs">
+                                                <span class="wks-certifications-sdg">SDG 2</span>
+                                                <span class="wks-certifications-sdg">SDG 6</span>
+                                                <span class="wks-certifications-sdg">SDG 8</span>
+                                                <span class="wks-certifications-sdg">SDG 9</span>
+                                                <span class="wks-certifications-sdg">SDG 11</span>
+                                                <span class="wks-certifications-sdg">SDG 12</span>
+                                                <span class="wks-certifications-sdg">SDG 14</span>
+                                                <span class="wks-certifications-sdg">SDG 15</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div id="wks-certifications-panel-society" class="wks-light wks-certifications-panel" role="tabpanel" aria-labelledby="wks-certifications-tab-society" data-wks-panel="society" hidden="hidden">
+                                    <div class="wks-certifications-cat">
+                                        <span class="wks-certifications-cat-ico"><img src="/wayakit_website_ksa_b2b/static/src/img/impact-society.png" alt="Society icon" width="160" height="160" loading="lazy"/></span>
+                                        <div class="wks-certifications-cat-name">SOCIETY</div>
+                                    </div>
+                                    <div class="wks-glass wks-certifications-facts">
+                                        <div class="wks-certifications-facts-in">
+                                            <p class="wks-certifications-fact"><b class="wks-tabular">68% of employees</b> in the organization are women.</p>
+                                            <p class="wks-certifications-fact"><b class="wks-tabular">7 products</b> focused on women's well-being.</p>
+                                            <div class="wks-certifications-sdgs">
+                                                <span class="wks-certifications-sdg">SDG [#]</span>
+                                                <span class="wks-certifications-sdg">SDG [#]</span>
+                                                <span class="wks-certifications-sdg">SDG [#]</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <section class="wks-section wks-bg-s1">
+                        <div class="wks-container wks-container--narrow wks-certifications-value">
+                            <div class="wks-stack wks-gap-12 wks-certifications-value-text">
+                                <div class="wks-eyebrow"><span class="wks-eyebrow-num">03</span><span>SUSTAINABILITY WITH VALUE</span><span class="wks-eyebrow-line" aria-hidden="true"/></div>
+                                <h2 class="wks-h2">With every purchase, sustainability becomes measurable value.</h2>
+                                <p class="wks-certifications-value-desc">Evidence for your ESG reports, measured with IRIS+ and disclosed in accordance with IFRS S1/S2, GRI and the UN SDGs.</p>
+                            </div>
+                            <div class="wks-grid wks-gap-14 wks-certifications-value-grid">
+                                <div class="wks-panel wks-certifications-value-item"><span class="wks-blob wks-certifications-value-ico"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-drop.png" alt="" aria-hidden="true" width="38" height="38" loading="lazy"/></span><span>Volume of sustainable products used</span></div>
+                                <div class="wks-panel wks-certifications-value-item"><span class="wks-blob wks-certifications-value-ico"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-leaf.png" alt="" aria-hidden="true" width="38" height="38" loading="lazy"/></span><span>Environmental savings generated</span></div>
+                                <div class="wks-panel wks-certifications-value-item"><span class="wks-blob wks-certifications-value-ico"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-check.png" alt="" aria-hidden="true" width="38" height="38" loading="lazy"/></span><span>Evidence for ESG reports</span></div>
+                                <div class="wks-panel wks-certifications-value-item"><span class="wks-blob wks-certifications-value-ico"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-shield-check.png" alt="" aria-hidden="true" width="38" height="38" loading="lazy"/></span><span>Sustainability recognition</span></div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <section class="wks-bg-white wks-certifications-companies">
+                        <div class="wks-container wks-container--narrow wks-certifications-companies-in">
+                            <div class="wks-eyebrow wks-eyebrow--muted">CERTIFIED COMPANIES</div>
+                            <!-- Pending: logos of the certified companies (design "[Logo]" picture slots). -->
+                            <div class="wks-certifications-logos">
+                                <div class="wks-certifications-logo">[Logo]</div>
+                                <div class="wks-certifications-logo">[Logo]</div>
+                                <div class="wks-certifications-logo">[Logo]</div>
+                                <div class="wks-certifications-logo">[Logo]</div>
+                                <div class="wks-certifications-logo">[Logo]</div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <section class="wks-section wks-night wks-certifications-cta-band">
+                        <div class="wks-container wks-container--narrow wks-cta">
+                            <div class="wks-cta-text wks-certifications-cta-text">
+                                <h2 class="wks-cta-title">Would you like to certify your business?</h2>
+                                <div class="wks-cta-desc">Tell us how many liters your operation uses and we will tell you which circle it belongs to.</div>
+                            </div>
+                            <a class="wks-btn wks-btn-pri" href="/contact">Certify my business →</a>
+                        </div>
+                    </section>
+                </div>
+            </t>
+        </template>
+
+        <record id="page_certifications_page" model="website.page">
+            <field name="url">/certifications</field>
+            <field name="view_id" ref="page_certifications"/>
+            <field name="is_published" eval="True"/>
+            <field name="website_meta_title">Certifications · WAYAKIT Saudi Arabia</field>
+            <field name="website_meta_description">By using and promoting WAYAKIT products you contribute to caring for the environment and conserving water on the planet.</field>
+        </record>
+    </data>
+</odoo>
