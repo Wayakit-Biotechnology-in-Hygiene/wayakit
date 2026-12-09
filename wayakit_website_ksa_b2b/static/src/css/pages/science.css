@@ -1,0 +1,91 @@
+/* WAYAKIT B2B KSA · Science & certifications (/science).
+   Every rule starts with .wks-p-science (class prefix .wks-science-); shared classes live in
+   ../components.css and are not redefined here. */
+
+/* ---------------------------------------------------------------- hero */
+.wks-p-science .wks-science-hero{display:flex;flex-wrap:wrap;align-items:center;gap:48px}
+.wks-p-science .wks-science-hero-text{flex:1 1 480px}
+.wks-p-science .wks-science-hero-lead{max-width:620px}
+.wks-p-science .wks-science-hero-media{position:relative;flex:1 1 400px;min-width:0}
+.wks-p-science .wks-science-hero-pic{aspect-ratio:4/3;border-radius:var(--wks-r-lg);border:1px solid rgba(255,255,255,.8);box-shadow:0 18px 44px rgba(0,90,136,.18);background:var(--wks-s2)}
+.wks-p-science .wks-science-hero-badge{position:absolute;left:18px;bottom:18px;width:64px;height:64px;display:flex;align-items:center;justify-content:center}
+.wks-p-science .wks-science-hero-badge img{display:block;flex:none;width:53px;height:53px;object-fit:contain}
+
+/* ---------------------------------------------------------------- shared card labels */
+/* Small uppercase kicker inside the cards; green on the sustainability ones, as in the design. */
+.wks-p-science .wks-science-label{font-size:13px;font-weight:700;letter-spacing:.12em;line-height:1.4;color:var(--wks-biotech)}
+.wks-p-science .wks-science-label--green{color:var(--wks-green-ink)}
+
+/* ---------------------------------------------------------------- benefits (three forces) */
+.wks-p-science .wks-science-force{padding:28px}
+.wks-p-science .wks-science-force-head{display:flex;align-items:center;gap:14px;min-width:0}
+/* Solid ink, not the gradient .wks-num: the design paints these figures flat. */
+.wks-p-science .wks-science-figure{font-size:clamp(38px,3.6vw,46px);font-weight:900;line-height:1.05;font-variant-numeric:tabular-nums;color:var(--wks-inst)}
+.wks-p-science .wks-science-force-text{font-size:15px;line-height:1.5}
+
+/* ---------------------------------------------------------------- what makes it different */
+.wks-p-science .wks-science-fact{display:flex;flex-direction:column;gap:14px;min-width:0;padding:24px}
+.wks-p-science .wks-science-fact-k{font-size:13px;font-weight:700;letter-spacing:.1em;line-height:1.4;color:var(--wks-muted)}
+.wks-p-science .wks-science-fact-v{margin-top:6px;font-size:18px;font-weight:700;line-height:1.3;color:var(--wks-inst)}
+
+/* ---------------------------------------------------------------- sustainable, productive, safe */
+.wks-p-science .wks-science-why{gap:12px;padding:28px}
+.wks-p-science .wks-science-why-text{font-size:15px;line-height:1.6}
+
+/* ---------------------------------------------------------------- how we formulate */
+.wks-p-science .wks-science-step{display:flex;flex-direction:column;gap:12px;min-width:0;padding:24px}
+.wks-p-science .wks-science-step-sub{margin:4px 0 6px;font-size:13px;font-weight:600;line-height:1.4;color:var(--wks-biotech)}
+.wks-p-science .wks-science-step-text{font-size:15px;line-height:1.5}
+
+/* ---------------------------------------------------------------- registrations (#registrations) */
+/* The design draws this list with a 52px round icon and title + description, unlike the
+   key/value .wks-regs table of the other pages, so it has its own classes. */
+.wks-p-science .wks-science-regs-wrap{display:flex;flex-wrap:wrap;gap:40px}
+.wks-p-science .wks-science-regs-head{flex:1 1 340px}
+.wks-p-science .wks-science-regs-intro{font-size:16px;line-height:1.6}
+.wks-p-science .wks-science-regs{flex:2 1 560px;min-width:0;display:flex;flex-direction:column;padding:4px clamp(18px,2.4vw,28px)}
+.wks-p-science .wks-science-reg{display:flex;align-items:flex-start;gap:18px;padding:20px 0;border-bottom:1px solid var(--wks-s2)}
+.wks-p-science .wks-science-reg:last-child{border-bottom-color:transparent}
+.wks-p-science .wks-science-reg-icon{flex:none;width:52px;height:52px;display:flex;align-items:center;justify-content:center;border-radius:50%;background:var(--wks-s2);border:1px solid var(--wks-s3);box-shadow:inset 0 2px 6px rgba(255,255,255,.6)}
+.wks-p-science .wks-science-reg-icon img{display:block;flex:none;width:49px;height:49px;object-fit:contain}
+.wks-p-science .wks-science-reg-body{min-width:0;display:flex;flex-direction:column;gap:4px}
+.wks-p-science .wks-science-reg-title{font-size:19px;line-height:1.3;font-weight:700;color:var(--wks-inst)}
+.wks-p-science .wks-science-reg-text{font-size:15px;line-height:1.55;overflow-wrap:anywhere}
+
+/* ---------------------------------------------------------------- KAUST research */
+.wks-p-science .wks-science-kaust-title{max-width:860px}
+.wks-p-science .wks-science-kaust{padding:26px}
+.wks-p-science .wks-science-kaust-name{font-size:19px;line-height:1.3;font-weight:700;color:var(--wks-inst)}
+.wks-p-science .wks-science-kaust-text{margin-top:6px;font-size:15px;line-height:1.55}
+
+/* ---------------------------------------------------------------- CTA */
+/* 64px band (between the shared --md 72 and --sm 48). */
+.wks-p-science .wks-science-cta{padding-block:64px}
+.wks-p-science .wks-science-cta-title{max-width:680px;min-width:0}
+
+/* ---------------------------------------------------------------- responsive */
+@media (max-width:767.98px){
+.wks-p-science .wks-science-hero{gap:32px}
+.wks-p-science .wks-science-hero-pic{border-radius:var(--wks-r-card)}
+.wks-p-science .wks-science-hero-badge{left:12px;bottom:12px;width:56px;height:56px;border-radius:var(--wks-r-cap)}
+.wks-p-science .wks-science-hero-badge img{width:46px;height:46px}
+.wks-p-science .wks-science-force,
+.wks-p-science .wks-science-why{padding:22px}
+.wks-p-science .wks-science-fact,
+.wks-p-science .wks-science-step,
+.wks-p-science .wks-science-kaust{padding:20px}
+.wks-p-science .wks-science-regs-wrap{gap:28px}
+.wks-p-science .wks-science-reg{gap:14px;padding:18px 0}
+.wks-p-science .wks-science-reg-icon{width:44px;height:44px}
+.wks-p-science .wks-science-reg-icon img{width:40px;height:40px}
+.wks-p-science .wks-science-reg-title{font-size:17px}
+.wks-p-science .wks-science-cta{padding-block:48px}
+/* Four one-line facts: two columns instead of four ~170px full-width cards. */
+.wks-p-science .wks-science-facts{--wks-min:140px;gap:12px}
+.wks-p-science .wks-science-facts .wks-science-fact{gap:10px;padding:16px}
+.wks-p-science .wks-science-fact-v{font-size:16px}
+}
+@media (max-width:480px){
+/* Full-width CTA button: easier tap target once the title wraps over several lines. */
+.wks-p-science .wks-science-cta .wks-btn{width:100%}
+}

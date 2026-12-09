@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- /products: ported from the approved design (copy kept verbatim). Shared classes and the
+     form template: see the module's CLAUDE.md / the page builders' CONVENTIONS.md.
+     Styles: static/src/css/pages/products.css, behaviour: static/src/js/pages/products.js. -->
+<odoo>
+    <!-- noupdate: once installed the page belongs to the website editor; a module upgrade
+         must not overwrite what was edited in the UI. website_id is set by
+         website._wk_b2b_ksa_bind (data/website_bind.xml), never here. -->
+    <data noupdate="1">
+        <template id="page_products" name="WAYAKIT B2B KSA · Products">
+            <t t-call="website.layout">
+                <div id="wrap" class="oe_structure wks wks-p-products">
+                    <!-- Hero: text left, lab photo right (water/molecules background in products.css) -->
+                    <section class="wks-section wks-section--md wks-products-hero">
+                        <div class="wks-container wks-container--narrow wks-products-hero-in">
+                            <div class="wks-stack wks-gap-18 wks-products-hero-text">
+                                <div class="wks-eyebrow">PRODUCTS</div>
+                                <h1 class="wks-h1">Waterless cleaning products for every need</h1>
+                                <p class="wks-lead wks-muted wks-products-lead">A professional portfolio for your business, and lines for home, pets and cars in the online store.</p>
+                            </div>
+                            <div class="wks-products-hero-media">
+                                <div class="wks-zoom wks-products-hero-photo">
+                                    <img src="/wayakit_website_ksa_b2b/static/src/img/lab-bench-flasks.jpg" alt="Laboratory bench with glass flasks and light blue solutions" width="1400" height="788" loading="eager"/>
+                                </div>
+                                <span class="wks-glass wks-products-hero-badge" aria-hidden="true"><span class="wks-products-hero-badge-ico"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-flask.png" alt="" aria-hidden="true" width="53" height="53"/></span></span>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- For your business: split card, photo left, industries right -->
+                    <section class="wks-section wks-bg-white">
+                        <div class="wks-container wks-container--narrow">
+                            <div class="wks-products-split">
+                                <div class="wks-zoom wks-products-split-photo">
+                                    <img src="/wayakit_website_ksa_b2b/static/src/img/sector-industrial.jpg" alt="Bright industrial plant with stainless steel tanks" width="1600" height="900" loading="lazy"/>
+                                </div>
+                                <div class="wks-stack wks-gap-16 wks-products-split-body">
+                                    <div class="wks-eyebrow"><span>FOR YOUR BUSINESS</span><span class="wks-eyebrow-line" aria-hidden="true"/></div>
+                                    <h2 class="wks-h2">We make tailor-made solutions</h2>
+                                    <p class="wks-products-p">We have products for every industry. We share the professional portfolio on request.</p>
+                                    <p class="wks-products-p">Leave us your details and we will contact you. At WAYAKIT we create the right product for your business and its needs.</p>
+                                    <div class="wks-eyebrow wks-eyebrow--muted wks-products-mt8">GET TO KNOW EACH INDUSTRY</div>
+                                    <div class="wks-grid wks-grid--220 wks-gap-12">
+                                        <a class="wks-hover wks-products-ind" href="/industries/aviation"><span class="wks-blob wks-blob--xs"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-aviation.png" alt="" aria-hidden="true" width="42" height="42" loading="lazy"/></span><span>Aviation</span></a>
+                                        <a class="wks-hover wks-products-ind" href="/industries/transportation"><span class="wks-blob wks-blob--xs"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-transportation.png" alt="" aria-hidden="true" width="42" height="42" loading="lazy"/></span><span>Transportation</span></a>
+                                        <a class="wks-hover wks-products-ind" href="/industries/facilities-management"><span class="wks-blob wks-blob--xs"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-facilities.png" alt="" aria-hidden="true" width="42" height="42" loading="lazy"/></span><span>Facilities management</span></a>
+                                        <a class="wks-hover wks-products-ind" href="/industries/hajj-umrah"><span class="wks-blob wks-blob--xs"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-hajj-umrah.png" alt="" aria-hidden="true" width="42" height="42" loading="lazy"/></span><span>Hajj &amp; Umrah</span></a>
+                                        <a class="wks-hover wks-products-ind" href="/industries/industrial"><span class="wks-blob wks-blob--xs"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-industrial.png" alt="" aria-hidden="true" width="42" height="42" loading="lazy"/></span><span>Industrial</span></a>
+                                        <a class="wks-hover wks-products-ind" href="/contact"><span class="wks-blob wks-blob--xs"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-flask.png" alt="" aria-hidden="true" width="42" height="42" loading="lazy"/></span><span>Tailor-made</span></a>
+                                    </div>
+                                    <a class="wks-btn wks-btn-pri wks-self-start wks-products-mt8" href="/contact">Request a quotation</a>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- For your home: the three consumer lines live in the online store (no catalog here) -->
+                    <section class="wks-section wks-bg-s1">
+                        <div class="wks-container wks-container--narrow wks-stack wks-gap-28">
+                            <div class="wks-stack wks-gap-12">
+                                <div class="wks-eyebrow"><span>FOR YOUR HOME</span><span class="wks-eyebrow-line" aria-hidden="true"/></div>
+                                <div class="wks-head-row wks-products-store-row">
+                                    <h2 class="wks-h2">Buy in small quantities in our online store</h2>
+                                    <a class="wks-btn wks-btn-sec" href="https://wayakit.sa">Go to the online store ↗</a>
+                                </div>
+                            </div>
+                            <div class="wks-grid wks-grid--260 wks-gap-20">
+                                <a class="wks-card wks-card--media" href="https://wayakit.sa">
+                                    <div class="wks-zoom wks-products-line-photo"><img src="/wayakit_website_ksa_b2b/static/src/img/market-household.jpg" alt="Bright modern living room with a clean sofa and plants" width="1400" height="788" loading="lazy"/></div>
+                                    <div class="wks-stack wks-gap-6 wks-products-line-body"><span class="wks-card-title">Household ↗</span><span class="wks-products-line-desc">Biodegradable, water-saving products for complete home cleaning.</span></div>
+                                </a>
+                                <a class="wks-card wks-card--media" href="https://wayakit.sa">
+                                    <div class="wks-zoom wks-products-line-photo"><img src="/wayakit_website_ksa_b2b/static/src/img/market-pets.jpg" alt="Tabby cat resting on a pet bed in a bright clean home" width="1400" height="788" loading="lazy"/></div>
+                                    <div class="wks-stack wks-gap-6 wks-products-line-body"><span class="wks-card-title">Pets ↗</span><span class="wks-products-line-desc">Waterless, hypoallergenic pet cleaning.</span></div>
+                                </a>
+                                <a class="wks-card wks-card--media" href="https://wayakit.sa">
+                                    <div class="wks-zoom wks-products-line-photo"><img src="/wayakit_website_ksa_b2b/static/src/img/market-automotive.jpg" alt="Clean white SUV with glossy spotless paint" width="1400" height="788" loading="lazy"/></div>
+                                    <div class="wks-stack wks-gap-6 wks-products-line-body"><span class="wks-card-title">Automotive ↗</span><span class="wks-products-line-desc">Non-corrosive products for dry eco-washing of every vehicle.</span></div>
+                                </a>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- Your industry isn't here: night card inside a white band -->
+                    <section class="wks-section wks-bg-white wks-products-cta-band">
+                        <div class="wks-container wks-container--narrow">
+                            <div class="wks-night wks-cta wks-products-cta">
+                                <div class="wks-cta-text wks-products-cta-text">
+                                    <div class="wks-cta-title">Your industry isn't here?</div>
+                                    <div class="wks-cta-desc wks-products-cta-desc">We help you develop the right cleaning process for your facilities and train all the staff involved.</div>
+                                </div>
+                                <a class="wks-btn wks-btn-pri" href="/contact">We make tailor-made solutions</a>
+                            </div>
+                        </div>
+                    </section>
+                </div>
+            </t>
+        </template>
+
+        <record id="page_products_page" model="website.page">
+            <field name="url">/products</field>
+            <field name="view_id" ref="page_products"/>
+            <field name="is_published" eval="True"/>
+            <field name="website_meta_title">Products · WAYAKIT Saudi Arabia</field>
+            <field name="website_meta_description">A professional portfolio for your business, and lines for home, pets and cars in the online store.</field>
+        </record>
+    </data>
+</odoo>

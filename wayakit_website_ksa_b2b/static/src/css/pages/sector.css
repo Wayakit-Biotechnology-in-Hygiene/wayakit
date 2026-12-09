@@ -1,0 +1,78 @@
+/* WAYAKIT B2B KSA · Sector pages (/industries/aviation, /industries/hajj-umrah and the 10 pages under /industries/<industry>/).
+   Every rule starts with .wks-p-sector (class prefix .wks-sector-); shared classes live in
+   ../components.css and are not redefined here. The twelve pages share one structure (generated
+   from the design's SubIndustry template): hero, key-facts strip overlapping the hero, 01 challenge,
+   02 approach (3 factors), TRUSTED IN KSA + benefits (aviation only), 03 registrations, quote CTA,
+   Environmental Circle strip. */
+
+/* The design's page root is white: the key-facts strip half overlaps the hero and its lower
+   half must sit on white whatever the website theme paints behind #wrap. */
+.wks-p-sector{background:#fff}
+
+/* ---------------------------------------------------------------- hero */
+/* Bottom padding 128px (shared hero 96px): room for the facts strip pulled up by 60px. */
+.wks-p-sector .wks-sector-hero-in{padding-bottom:128px}
+.wks-p-sector .wks-sector-lead{font-size:19px;line-height:1.5}
+.wks-p-sector .wks-sector-hero-btns{margin-top:6px}
+
+/* ---------------------------------------------------------------- key facts */
+.wks-p-sector .wks-sector-facts{position:relative;z-index:2;margin-top:-60px}
+.wks-p-sector .wks-sector-facts-panel{padding:22px 28px}
+.wks-p-sector .wks-sector-facts-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:18px 28px}
+.wks-p-sector .wks-sector-fact{display:flex;align-items:center;gap:14px;min-width:0}
+.wks-p-sector .wks-sector-fact-text{min-width:0}
+.wks-p-sector .wks-sector-fact-k{font-size:12px;font-weight:600;line-height:1.5;color:var(--wks-muted)}
+.wks-p-sector .wks-sector-fact-v{font-size:18px;font-weight:700;line-height:1.3;color:var(--wks-inst)}
+
+/* ---------------------------------------------------------------- 01 the challenge */
+/* Heading column left, text column right; they wrap into one column below ~960px. */
+.wks-p-sector .wks-sector-challenge{display:flex;flex-wrap:wrap;gap:28px 48px}
+.wks-p-sector .wks-sector-challenge-head{flex:1 1 380px}
+.wks-p-sector .wks-sector-challenge-sub{font-size:18px;font-weight:600;line-height:1.4;color:var(--wks-biotech)}
+.wks-p-sector .wks-sector-challenge-text{flex:1 1 520px;font-size:17px;line-height:1.7}
+
+/* ---------------------------------------------------------------- 02 our approach */
+.wks-p-sector .wks-sector-approach-h2{max-width:900px}
+.wks-p-sector .wks-sector-factor{gap:12px;padding:28px}
+.wks-p-sector .wks-sector-factor-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+/* Design icons are 49px in these cards and in the Environmental Circle strip (shared blob: 46px). */
+.wks-p-sector :is(.wks-sector-factor,.wks-certify-main) .wks-blob img{width:49px;height:49px}
+.wks-p-sector .wks-sector-factor-num{font-size:32px;font-weight:900;line-height:1;color:var(--wks-biotech);font-variant-numeric:tabular-nums}
+.wks-p-sector .wks-sector-factor-num--green{color:var(--wks-icon-green)}
+.wks-p-sector .wks-sector-factor-text{font-size:15px;line-height:1.6}
+
+/* ---------------------------------------------------------------- benefits (aviation) */
+.wks-p-sector .wks-sector-benefit{flex-direction:row;align-items:flex-start;gap:16px}
+.wks-p-sector .wks-sector-benefit-num{flex:none;font-size:28px;font-weight:900;line-height:1;color:var(--wks-biotech);font-variant-numeric:tabular-nums}
+.wks-p-sector .wks-sector-benefit-text{min-width:0;padding-top:3px;font-size:15px;line-height:1.5}
+
+/* ---------------------------------------------------------------- Environmental Circle */
+.wks-p-sector .wks-sector-certify-title{font-size:24px}
+
+/* ---------------------------------------------------------------- responsive */
+@media (max-width:767.98px){
+/* Shared mobile hero padding is 40/48: keep the overlap, smaller (40px). */
+.wks-p-sector .wks-sector-hero-in{padding-bottom:88px}
+.wks-p-sector .wks-sector-lead{font-size:17px}
+.wks-p-sector .wks-sector-facts{margin-top:-40px}
+.wks-p-sector .wks-sector-facts-panel{padding:18px 20px}
+.wks-p-sector .wks-sector-facts-grid{gap:14px}
+.wks-p-sector .wks-sector-fact-v{font-size:16px}
+.wks-p-sector .wks-sector-challenge-sub{font-size:17px}
+.wks-p-sector .wks-sector-challenge-text{font-size:16px;line-height:1.65}
+.wks-p-sector .wks-sector-factor{padding:22px}
+.wks-p-sector .wks-sector-factor-num{font-size:28px}
+.wks-p-sector .wks-sector-benefit{padding:20px}
+.wks-p-sector .wks-proof{gap:24px}
+.wks-p-sector .wks-proof-title{font-size:22px}
+.wks-p-sector .wks-proof-stat .wks-num{font-size:38px}
+.wks-p-sector .wks-sector-certify-title{font-size:20px}
+.wks-p-sector .wks-certify-main{align-items:flex-start}
+}
+@media (max-width:480px){
+/* Two buttons no longer fit side by side: each takes the full row. */
+.wks-p-sector .wks-sector-hero-btns .wks-btn,
+.wks-p-sector .wks-sector-cta-btns .wks-btn,
+.wks-p-sector .wks-certify>.wks-btn{flex:1 1 100%}
+.wks-p-sector .wks-sector-cta-btns{width:100%}
+}

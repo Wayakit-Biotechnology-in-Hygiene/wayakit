@@ -1,0 +1,51 @@
+/* WAYAKIT B2B KSA · Contact (/contact).
+   Every rule starts with .wks-p-contact (class prefix .wks-contact-); shared classes live in
+   ../components.css and are not redefined here. */
+
+/* ---------------------------------------------------------------- intro + form band */
+/* The design closes this band with 88px instead of the usual 80. */
+.wks-p-contact .wks-contact-top{padding-bottom:88px}
+.wks-p-contact .wks-contact-split{display:flex;flex-wrap:wrap;align-items:flex-start;gap:48px}
+.wks-p-contact .wks-contact-intro{flex:1 1 420px;min-width:0}
+.wks-p-contact .wks-contact-lead{line-height:1.6}
+.wks-p-contact .wks-contact-channels{margin-top:10px}
+
+/* Channel cards: light glass, icon + small caps label + big value. */
+.wks-p-contact .wks-contact-channel{display:block;padding:18px 22px;color:var(--wks-ink)}
+.wks-p-contact a.wks-contact-channel:hover{color:var(--wks-ink)}
+.wks-p-contact .wks-contact-channel-in{display:flex;align-items:center;gap:16px}
+.wks-p-contact .wks-contact-channel-text{display:flex;flex-direction:column;gap:2px;min-width:0}
+.wks-p-contact .wks-contact-channel-k{font-size:12.5px;font-weight:700;letter-spacing:.1em;line-height:1.4;color:var(--wks-muted)}
+.wks-p-contact .wks-contact-channel-v{font-size:18px;font-weight:700;line-height:1.4;color:var(--wks-inst)}
+.wks-p-contact .wks-contact-channel-v--wrap{overflow-wrap:anywhere}
+.wks-p-contact .wks-contact-channel-v--addr{line-height:1.35}
+
+/* Form column (the form itself is the shared .wks-form--light). */
+.wks-p-contact .wks-contact-form-wrap{flex:1 1 520px;max-width:720px}
+/* Thank-you panel that replaces the form after sending: same glass and padding as the form. */
+.wks-p-contact .wks-contact-done{padding:32px}
+
+/* ---------------------------------------------------------------- map */
+.wks-p-contact .wks-contact-map-title{line-height:1.18}
+/* Frame of the design's map placeholder (surface 2, 32px radius, flat shadow) around the embed. */
+.wks-p-contact .wks-contact-map{position:relative;min-height:320px;overflow:hidden;border-radius:var(--wks-r-lg);background:var(--wks-s2);border:1px solid var(--wks-s3);box-shadow:var(--wks-shadow-flat)}
+.wks-p-contact .wks-contact-map-frame{position:absolute;inset:0;display:block;width:100%;height:100%;border:0}
+
+/* ---------------------------------------------------------------- responsive */
+@media (max-width:767.98px){
+.wks-p-contact .wks-contact-top{padding-bottom:56px}
+.wks-p-contact .wks-contact-split{gap:32px}
+/* Bases of 420/520px would overflow a 350px column: let both columns take the full width. */
+.wks-p-contact :is(.wks-contact-intro,.wks-contact-form-wrap){flex-basis:100%}
+.wks-p-contact .wks-contact-lead{font-size:17px}
+.wks-p-contact .wks-contact-channel{padding:16px 18px}
+.wks-p-contact .wks-contact-channel-in{gap:12px}
+.wks-p-contact .wks-contact-channel-v{font-size:17px}
+.wks-p-contact .wks-contact-done{padding:22px 18px;border-radius:var(--wks-r-card)}
+.wks-p-contact .wks-contact-map{border-radius:var(--wks-r-card)}
+}
+@media (max-width:480px){
+/* Chips keep their natural width (design): growing them made the wrapped one look like a different control. */
+.wks-p-contact .wks-contact-form-wrap .wks-chip{flex:0 0 auto}
+.wks-p-contact .wks-contact-form-wrap .wks-btn--lg{padding-inline:18px}
+}

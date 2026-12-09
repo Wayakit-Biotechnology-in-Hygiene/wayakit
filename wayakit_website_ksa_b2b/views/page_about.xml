@@ -1,0 +1,213 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- /about: ported from the approved design (copy kept verbatim). Shared classes and the
+     form template: see the module's CLAUDE.md / the page builders' CONVENTIONS.md.
+     Styles: static/src/css/pages/about.css, behaviour: static/src/js/pages/about.js. -->
+<odoo>
+    <!-- noupdate: once installed the page belongs to the website editor; a module upgrade
+         must not overwrite what was edited in the UI. website_id is set by
+         website._wk_b2b_ksa_bind (data/website_bind.xml), never here. -->
+    <data noupdate="1">
+        <template id="page_about" name="WAYAKIT B2B KSA · About us">
+            <t t-call="website.layout">
+                <div id="wrap" class="oe_structure wks wks-p-about">
+
+                  <!-- HERO (light molecules background: about.css) -->
+                  <section class="wks-section wks-about-hero">
+                    <div class="wks-container wks-about-hero-in">
+                      <div class="wks-stack wks-gap-18 wks-about-hero-text">
+                        <div class="wks-eyebrow wks-eyebrow--sky"><span>ABOUT US</span><span class="wks-eyebrow-line" aria-hidden="true"/></div>
+                        <h1 class="wks-h1">The bridge between science and the real world.</h1>
+                        <p class="wks-lead wks-about-hero-lead">WAYAKIT was founded and is led by Latin American women scientists. Our mission is the preservation of the environment through solutions based on biotechnology.</p>
+                      </div>
+                      <div class="wks-about-hero-frame">
+                        <img src="/wayakit_website_ksa_b2b/static/src/img/about-founders-kaust-lab.jpg" alt="WAYAKIT founders at the KAUST laboratory" width="780" height="585" loading="eager"/>
+                      </div>
+                    </div>
+                  </section>
+
+                  <!-- STATS (corporate profile) -->
+                  <section class="wks-section wks-night wks-about-stats">
+                    <div class="wks-container wks-about-stats-grid">
+                      <div class="wks-about-stat"><div class="wks-num wks-about-stat-num">Made in KSA</div><div class="wks-about-stat-label">Factory at KAUST, Thuwal</div></div>
+                      <div class="wks-about-stat"><div class="wks-num wks-about-stat-num">+5 years</div><div class="wks-about-stat-label">operating</div></div>
+                      <div class="wks-about-stat"><div class="wks-num wks-about-stat-num">20+</div><div class="wks-about-stat-label">products on one biotech platform</div></div>
+                      <div class="wks-about-stat"><div class="wks-num wks-about-stat-num">Global aviation</div><div class="wks-about-stat-label">as a client</div></div>
+                    </div>
+                  </section>
+
+                  <!-- WHO WE ARE -->
+                  <section class="wks-section wks-bg-white wks-about-band">
+                    <div class="wks-container wks-about-split">
+                      <div class="wks-head wks-about-who-head">
+                        <div class="wks-eyebrow"><span>WHO WE ARE</span><span class="wks-eyebrow-line" aria-hidden="true"/></div>
+                        <h2 class="wks-h2">Biotechnology at the service of hygiene</h2>
+                      </div>
+                      <div class="wks-about-who-body">
+                        <p>WAYAKIT puts biotechnology at the service of hygiene: effective, non-toxic formulas for demanding operations. Our science was born at KAUST (King Abdullah University of Science and Technology, Saudi Arabia), led by Latin American founding scientists.</p>
+                        <p>Our mission is the preservation of the environment through solutions based on biotechnology. We turn biotechnology into cleaner, safer and more sustainable operations.</p>
+                      </div>
+                    </div>
+                  </section>
+
+                  <!-- THE CONTEXT -->
+                  <section class="wks-section wks-bg-s1 wks-about-band">
+                    <div class="wks-container wks-stack wks-gap-32">
+                      <div class="wks-head">
+                        <div class="wks-eyebrow"><span>THE CONTEXT</span><span class="wks-eyebrow-line" aria-hidden="true"/></div>
+                        <h2 class="wks-h2 wks-about-h2-wide">The market is moving from 'clean' to 'clean, efficient and verifiably ESG'</h2>
+                      </div>
+                      <div class="wks-grid wks-gap-20">
+                        <div class="wks-card wks-about-card">
+                          <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-drop.png" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
+                          <div><h3 class="wks-about-card-title">Hygiene</h3><p class="wks-about-card-text">High-traffic spaces with high health and safety expectations.</p></div>
+                        </div>
+                        <div class="wks-card wks-about-card">
+                          <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-coins.png" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
+                          <div><h3 class="wks-about-card-title">Cost</h3><p class="wks-about-card-text">Pressure to optimize labor and chemical consumption.</p></div>
+                        </div>
+                        <div class="wks-card wks-about-card">
+                          <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-leaf.png" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
+                          <div><h3 class="wks-about-card-title">ESG</h3><p class="wks-about-card-text">Sustainability verifiable by customers and regulators.</p></div>
+                        </div>
+                      </div>
+                    </div>
+                  </section>
+
+                  <!-- FOUNDERS -->
+                  <section class="wks-section wks-bg-white wks-about-band">
+                    <div class="wks-container wks-stack wks-gap-32">
+                      <h2 class="wks-h2">Meet our founders</h2>
+                      <div class="wks-grid wks-gap-24 wks-about-founders">
+                        <div class="wks-card wks-about-founder">
+                          <div class="wks-about-founder-photo"><img src="/wayakit_website_ksa_b2b/static/src/img/team-luisa-javier.jpg" alt="Luisa Javier" width="140" height="140" loading="lazy"/></div>
+                          <div class="wks-stack wks-gap-6 wks-about-founder-text">
+                            <h3 class="wks-h3">Luisa Javier</h3>
+                            <div class="wks-tag wks-tag--soft wks-about-role">Executive Director</div>
+                            <p class="wks-about-founder-bio">Environmental scientist with a PhD in Biotechnology from KAUST. Expert in sustainable cleaning formulations and water desalination.</p>
+                          </div>
+                        </div>
+                        <div class="wks-card wks-about-founder">
+                          <div class="wks-about-founder-photo"><img src="/wayakit_website_ksa_b2b/static/src/img/team-sandra-medina.jpg" alt="Sandra Medina" width="140" height="140" loading="lazy"/></div>
+                          <div class="wks-stack wks-gap-6 wks-about-founder-text">
+                            <h3 class="wks-h3">Sandra Medina</h3>
+                            <div class="wks-tag wks-tag--soft wks-about-role">Operations Director</div>
+                            <p class="wks-about-founder-bio">PhD in Environmental Sciences and Engineering from KAUST. Expert in chemical and environmental engineering.</p>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </section>
+
+                  <!-- WOMEN-LED -->
+                  <section class="wks-section wks-light">
+                    <div class="wks-container">
+                      <div class="wks-glass wks-r-lg wks-about-women">
+                        <div class="wks-about-women-in">
+                          <img class="wks-about-women-logo" src="/wayakit_website_ksa_b2b/static/src/img/logo-women-owned.png" alt="Women Owned certified" width="140" height="140" loading="lazy"/>
+                          <div class="wks-head wks-about-women-text">
+                            <div class="wks-eyebrow wks-eyebrow--sky"><span>WOMEN-LED COMPANY</span><span class="wks-eyebrow-line" aria-hidden="true"/></div>
+                            <h2 class="wks-h2">More than 60% owned and operated by women</h2>
+                            <p class="wks-about-women-desc">All our labels carry the WOMEN OWNED INTERNATIONAL seal, awarded by the Women's Business Enterprise National Council (WBENC) in Washington and WeConnect. Operations in Saudi Arabia, Mexico and Colombia.</p>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </section>
+
+                  <!-- KAUST -->
+                  <section class="wks-section wks-bg-white wks-about-band">
+                    <div class="wks-container wks-stack wks-gap-32">
+                      <h2 class="wks-h2 wks-about-h2-wide">Formulated by biotechnology scientists at KAUST University</h2>
+                      <div class="wks-grid wks-gap-20">
+                        <div class="wks-card wks-about-card">
+                          <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-flask.png" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
+                          <div><h3 class="wks-about-card-title wks-about-card-title--sm">Research at KAUST</h3><p class="wks-about-card-text">Research conducted at a high-tech institution.</p></div>
+                        </div>
+                        <div class="wks-card wks-about-card">
+                          <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-molecule.png" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
+                          <div><h3 class="wks-about-card-title wks-about-card-title--sm">Natural compounds</h3><p class="wks-about-card-text">Selected and enhanced with current science and technology.</p></div>
+                        </div>
+                        <div class="wks-card wks-about-card">
+                          <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-shield-check.png" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
+                          <div><h3 class="wks-about-card-title wks-about-card-title--sm">Care</h3><p class="wks-about-card-text">For people, their surroundings and the environment.</p></div>
+                        </div>
+                      </div>
+                    </div>
+                  </section>
+
+                  <!-- SECTORS + HOW TO START -->
+                  <section class="wks-section wks-bg-s1 wks-about-band">
+                    <div class="wks-container wks-about-split">
+                      <div class="wks-head wks-about-col">
+                        <div class="wks-eyebrow"><span>OUR COVERAGE</span><span class="wks-eyebrow-line" aria-hidden="true"/></div>
+                        <h2 class="wks-h2 wks-h2--sm">Sectors we operate in</h2>
+                        <div class="wks-about-pills-label">INDUSTRIES</div>
+                        <div class="wks-about-pills">
+                          <a class="wks-about-pill wks-about-pill--ind" href="/industries/aviation">Aviation</a>
+                          <a class="wks-about-pill wks-about-pill--ind" href="/industries/transportation">Transportation</a>
+                          <a class="wks-about-pill wks-about-pill--ind" href="/industries/facilities-management">Facilities management</a>
+                          <a class="wks-about-pill wks-about-pill--ind" href="/industries/hajj-umrah">Hajj &amp; Umrah</a>
+                          <a class="wks-about-pill wks-about-pill--ind" href="/industries/industrial">Industrial</a>
+                          <a class="wks-about-pill wks-about-pill--ind" href="/contact">Tailor-made</a>
+                        </div>
+                        <div class="wks-about-pills-label">SECTORS</div>
+                        <div class="wks-about-pills">
+                          <a class="wks-about-pill wks-about-pill--sec" href="/industries/transportation/airports">Airports</a>
+                          <a class="wks-about-pill wks-about-pill--sec" href="/industries/transportation/ground-transportation">Fleets &amp; transportation</a>
+                          <a class="wks-about-pill wks-about-pill--sec" href="/industries/transportation/maritime">Maritime</a>
+                          <a class="wks-about-pill wks-about-pill--sec" href="/industries/facilities-management/facilities-management">Facilities</a>
+                          <a class="wks-about-pill wks-about-pill--sec" href="/industries/facilities-management/restaurants">Restaurants</a>
+                          <a class="wks-about-pill wks-about-pill--sec" href="/industries/facilities-management/hotels">Hotels</a>
+                          <a class="wks-about-pill wks-about-pill--sec" href="/industries/facilities-management/spas-and-salons">Spas and salons</a>
+                          <a class="wks-about-pill wks-about-pill--sec" href="/industries/facilities-management/sports">Sports facilities</a>
+                          <a class="wks-about-pill wks-about-pill--sec" href="/industries/industrial/defense">GreenTech Defense</a>
+                          <a class="wks-about-pill wks-about-pill--sec" href="/industries/industrial/industrial-facilities">Industrial facilities</a>
+                        </div>
+                        <div class="wks-about-pills-label">FOR YOUR HOME · ONLINE STORE</div>
+                        <div class="wks-about-pills">
+                          <a class="wks-about-pill wks-about-pill--store" href="https://wayakit.sa">Home ↗</a>
+                          <a class="wks-about-pill wks-about-pill--store" href="https://wayakit.sa">Babies ↗</a>
+                          <a class="wks-about-pill wks-about-pill--store" href="https://wayakit.sa">Pets ↗</a>
+                          <a class="wks-about-pill wks-about-pill--store" href="https://wayakit.sa">Automotive ↗</a>
+                          <a class="wks-about-pill wks-about-pill--store" href="https://wayakit.sa">Sports ↗</a>
+                        </div>
+                      </div>
+                      <div class="wks-head wks-about-col">
+                        <div class="wks-eyebrow"><span>THE NEXT STEP</span><span class="wks-eyebrow-line" aria-hidden="true"/></div>
+                        <h2 class="wks-h2 wks-h2--sm">How to get started</h2>
+                        <div class="wks-grid wks-grid--160 wks-gap-14 wks-about-steps">
+                          <div class="wks-card wks-about-step"><div class="wks-blob wks-about-step-num">1</div><h3 class="wks-about-step-title">Trial</h3><p class="wks-about-step-text">One product in a specific application. No commitment.</p></div>
+                          <div class="wks-card wks-about-step"><div class="wks-blob wks-about-step-num">2</div><h3 class="wks-about-step-title">Pilot</h3><p class="wks-about-step-text">One full area or process. This is where the Wow Moment appears.</p></div>
+                          <div class="wks-card wks-about-step"><div class="wks-blob wks-about-step-num">3</div><h3 class="wks-about-step-title">Transition</h3><p class="wks-about-step-text">You stay for your own results, not loyalty.</p></div>
+                        </div>
+                      </div>
+                    </div>
+                  </section>
+
+                  <!-- PRESS -->
+                  <section class="wks-section wks-bg-s2 wks-about-press">
+                    <div class="wks-container wks-about-press-in">
+                      <div class="wks-about-press-main">
+                        <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-email.png" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
+                        <div class="wks-stack wks-gap-4">
+                          <h2 class="wks-about-press-title">WAYAKIT in the press</h2>
+                          <p class="wks-about-press-text">Saudi Gazette, Arab News, KAUST News, Entrepreneur.</p>
+                        </div>
+                      </div>
+                      <a class="wks-btn wks-btn-sec" href="/press">Read the articles →</a>
+                    </div>
+                  </section>
+
+                </div>
+            </t>
+        </template>
+
+        <record id="page_about_page" model="website.page">
+            <field name="url">/about</field>
+            <field name="view_id" ref="page_about"/>
+            <field name="is_published" eval="True"/>
+            <field name="website_meta_title">About us · WAYAKIT Saudi Arabia</field>
+            <field name="website_meta_description">WAYAKIT was founded and is led by Latin American women scientists. Our mission is the preservation of the environment through solutions based on biotechnology.</field>
+        </record>
+    </data>
+</odoo>

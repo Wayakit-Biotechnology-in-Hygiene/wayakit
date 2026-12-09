@@ -1,0 +1,46 @@
+/* WAYAKIT B2B KSA: the Odoo side of the port (components.css holds the design system,
+   pages/*.css each page). web.assets_frontend is ONE bundle shared by every website of the
+   DB (B2B MX, KSA Website...): every rule is scoped to .wks, never to .wk (the MX root). */
+
+/* Root: font, ink and box model of the design. Applied to each .wks root (header, page
+   #wrap, footer, floating button), each one carries the tokens of components.css. */
+.wks{font-family:var(--wks-font);font-size:16px;line-height:1.5;color:var(--wks-ink);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+.wks *,.wks *::before,.wks *::after{box-sizing:border-box}
+
+/* Bootstrap's reboot and the website theme style bare elements (heading font/size/colour/
+   margins, paragraph and list margins, label display, link colour + underline on hover).
+   The design sets all of that itself: neutralise it inside .wks only. :where() keeps these
+   at element specificity, so any .wks-* rule wins over them. */
+:where(.wks) :is(h1,h2,h3,h4,h5,h6){margin:0;font-family:inherit;font-size:inherit;font-weight:700;line-height:1.15;color:inherit;text-wrap:balance}
+:where(.wks) :is(p,ol,ul,dl,dd,figure,blockquote){margin:0}
+:where(.wks) :is(ol,ul){padding-left:0;list-style:none}
+:where(.wks) label{display:block;margin:0}
+:where(.wks) :is(img,svg){vertical-align:middle}
+:where(.wks) img{max-width:100%;height:auto}
+:where(.wks) :is(button,input,select,textarea){font-family:inherit;margin:0}
+:where(.wks) b,:where(.wks) strong{font-weight:700}
+/* Tabs, accordions and form modes hide content with the hidden attribute. */
+:where(.wks) [hidden]{display:none!important}
+
+/* Links: design colours, no underline. Odoo's a:hover (underline, theme colour) has the same
+   weight as a bare "a" rule, so these carry .wks to win; .wks-* classes win over them. */
+.wks a{color:var(--wks-biotech);text-decoration:none}
+.wks a:hover{color:var(--wks-inst);text-decoration:none}
+.wks a:focus-visible,.wks button:focus-visible,.wks [tabindex]:focus-visible{outline:3px solid var(--wks-focus);outline-offset:2px}
+
+/* Odoo's #wrapwrap is a flex column: main and the footer are snapped to pixels separately
+   and, with a fractional page height, a 1px white seam showed above the footer (seen on MX). */
+.wks.wks-footer{box-shadow:0 -1px 0 var(--wks-night)}
+
+/* Below 768px Odoo sets img:not(.o_animate){transform:none!important} (web_editor). The
+   design never transforms an <img> except the hover zoom (.wks-zoom), harmless on touch.
+   Pages must not rely on transform on an <img> (mirror, rotate): transform its wrapper. */
+
+/* Website form status line (Odoo fills #s_website_form_result, with .text-danger on errors,
+   unreadable on the night bands). */
+.wks .wks-form #s_website_form_result{font-size:14px;font-weight:600}
+.wks .wks-form #s_website_form_result:empty{display:none}
+.wks .wks-form--dark #s_website_form_result.text-danger{color:#ffc9c9!important}
+.wks .wks-form--light #s_website_form_result.text-danger{color:var(--wks-coral-ink)!important}
+
+@media (prefers-reduced-motion:reduce){.wks *{animation:none!important;transition:none!important}}

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- noupdate: renaming or recolouring the tag in the CRM survives upgrades.
+         controllers/form.py puts it on every lead of the B2B KSA forms (looked up by xmlid;
+         if it is deleted the leads simply come without tag). crm.tag names are unique:
+         a tag already called "B2B KSA web" in the DB makes the install fail. -->
+    <data noupdate="1">
+        <record id="crm_tag_b2b_ksa_web" model="crm.tag">
+            <field name="name">B2B KSA web</field>
+        </record>
+    </data>
+</odoo>
