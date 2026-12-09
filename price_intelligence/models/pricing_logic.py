@@ -17,6 +17,10 @@ Tiers, top to bottom: Spark (Tier 1), Flow, Cycle, Stream, Source (Tier 5).
 
 # A PI price whose margin on the price, 1 - cost / price, is under this is not used.
 MIN_AI_MARGIN = 0.30
+# Price Intelligence's expected cost increase (COST_INCREASE in the PI repo's
+# ml_model/3_predicted_prices.py, 5 % since 2026-12-08): PI's margin floor is the smallest price, to the
+# cent, with a MIN_AI_MARGIN margin on cost x (1 + PI_COST_INCREASE). Keep both values equal.
+PI_COST_INCREASE = 0.05
 # Base margin when the product has no Type of Product (cost-plus mode).
 DEFAULT_BASE_MARGIN = 0.30
 # Highest margin a price is computed from. cost / (1 - margin) explodes as the margin nears 1: the
@@ -77,13 +81,28 @@ def price_at_margin(cost, margin):
     return cost / (1.0 - min(margin, MAX_MARGIN))
 
 
+def pi_margin_floor(cost):
+    """PI's margin floor for this cost (`apply_margin_floor(price, floor_cost(cost))` in the PI repo):
+    cost x (1 + PI_COST_INCREASE) / (1 - MIN_AI_MARGIN) rounded to the cent, a cent more at a time
+    until that cost has a MIN_AI_MARGIN margin. 0.0 for a cost of 0 or less."""
+    if not cost or cost <= 0:
+        return 0.0
+    floor_cost = round(cost * (1.0 + PI_COST_INCREASE), 6)
+    price = round(floor_cost / (1.0 - MIN_AI_MARGIN), 2)
+    while 1.0 - floor_cost / price < MIN_AI_MARGIN:
+        price = round(price + 0.01, 2)
+    return price
+
+
 def validate_ai_price(price, cost, market_min=0.0, market_max=0.0):
     """`(price, True)` when a PI suggestion may set the product-form price, else `(0.0, False)`.
 
     Rejected: a price of 0 or less; a product without a cost (its margin cannot be checked, and a
     size derived from its margin would get a margin of 100 %); a price under a non-zero
-    `market_min` or over a non-zero `market_max`; a margin under MIN_AI_MARGIN. The margin test is
-    the same float arithmetic PI's margin floor is built to pass (`1 - cost / price`).
+    `market_min`; a price over a non-zero `market_max`, unless it is not above PI's margin floor
+    (`pi_margin_floor`: every competitor is cheaper than our cost allows; Mafer, 2026-12-08); a
+    margin under MIN_AI_MARGIN. The margin test is the same float arithmetic PI's margin floor is
+    built to pass (`1 - cost / price`).
     """
     if not price or price <= 0:
         return 0.0, False
@@ -91,7 +110,7 @@ def validate_ai_price(price, cost, market_min=0.0, market_max=0.0):
         return 0.0, False
     if market_min and market_min > 0 and price < market_min:
         return 0.0, False
-    if market_max and market_max > 0 and price > market_max:
+    if market_max and market_max > 0 and price > market_max and round(price, 2) > pi_margin_floor(cost):
         return 0.0, False
     if 1.0 - (cost / price) < MIN_AI_MARGIN:
         return 0.0, False

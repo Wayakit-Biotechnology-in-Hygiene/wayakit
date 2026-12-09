@@ -56,6 +56,26 @@ def test_pi_margin_floor_price_passes():
     assert pl.validate_ai_price(15.0, 10.0) == (15.0, True)
 
 
+def test_pi_margin_floor_matches_pi():
+    # cost 10.02 x 1.05 / 0.7 = 15.03 rounds to 15.03, a margin of 0.29999 on cost x 1.05 -> 15.04
+    assert pl.pi_margin_floor(10.02) == 15.04
+    assert pl.pi_margin_floor(10.0) == 15.0
+    assert pl.pi_margin_floor(0.0) == 0.0 and pl.pi_margin_floor(None) == 0.0
+
+
+def test_above_market_max_is_accepted_only_at_pi_margin_floor():
+    # Every competitor (max 9.00) is cheaper than our floor: the floor price is accepted
+    assert pl.validate_ai_price(15.04, 10.02, market_max=9.0) == (15.04, True)
+    # Under the floor (cost rose after the PI run) but still a 30 % margin: accepted
+    assert pl.validate_ai_price(14.9, 10.02, market_max=9.0) == (14.9, True)
+    # A cent above the floor, or a model-only price far above the market: rejected
+    assert pl.validate_ai_price(15.05, 10.02, market_max=9.0) == (0.0, False)
+    assert pl.validate_ai_price(25.0, 10.02, market_max=12.0) == (0.0, False)
+    # The floor never overrides the market minimum or the 30 % margin test
+    assert pl.validate_ai_price(15.04, 10.02, market_min=16.0) == (0.0, False)
+    assert pl.validate_ai_price(14.0, 10.02, market_max=9.0) == (0.0, False)
+
+
 def test_a_product_without_cost_is_rejected():
     # Its margin cannot be checked, and a 4 L derived from it would get a 100 % margin.
     assert pl.validate_ai_price(15.0, 0.0) == (0.0, False)
