@@ -7,9 +7,12 @@ models/ on sys.path and imports mapping.py alone, so it runs without Odoo instal
 Every name, company, e-mail and phone below is an obviously fake test value.
 
 Since 1.0.1 it also checks the static side of the pages (views/*.xml, CSS, static/src/img and the
-1.0.1 migration file) with the standard library only: every referenced image exists, no design
+migration files) with the standard library only: every referenced image exists, no design
 placeholder is left, logos / press photos / founders / seals are the agreed files (press photos and
 founders byte-identical to the B2B MX ones of the same article / person).
+1.0.2: the seals are seal-circle-<tier>.png (renamed, same bytes, so browsers drop the cached design
+seals), "CERTIFIED COMPANIES" is gone from /certifications, and the 1.0.2 migration resets only
+page_home and page_certifications.
 """
 import ast
 import hashlib
@@ -475,6 +478,12 @@ MX_IMG_URL = '/wayakit_website_mx_b2b/static/src/img/'
 IMG_REF_RE = re.compile(r'wayakit_website_ksa_b2b/static/src/img/([A-Za-z0-9_.\-]+)')
 CLIENTS = ('sgs', 'swissport', 'saudia', 'petco', 'kaust')
 TIERS = ('green', 'blue', 'bronze', 'silver', 'gold', 'platinum')
+# 1.0.2: the seals got new names (1.0.1 overwrote the design seals under the old names and browsers kept
+# their cached copy for a day). The old names must never come back for any content.
+SEAL_FILE = 'seal-circle-%s.png'
+OLD_SEAL_FILE = 'seal-%s-circle.png'
+SEAL_RENAME_BASE = '79b2fb2'  # mainTest commit of 1.0.1: the seals under their old names
+CHANGED_PAGES_102 = ('page_home', 'page_certifications')
 INDUSTRY_PAGES = ('page_industry_transportation', 'page_industry_facilities', 'page_industry_industrial')
 SECTOR_PAGES = (
     'page_sector_aviation', 'page_sector_hajj_umrah', 'page_sector_airports',
@@ -621,7 +630,8 @@ class TestPageAssets(unittest.TestCase):
 
     def test_manifest_version_and_migration_file(self):
         manifest = ast.literal_eval(_read(os.path.join(MODULE_DIR, '__manifest__.py')))
-        self.assertEqual(manifest['version'], '17.0.1.0.1')
+        self.assertEqual(manifest['version'], '17.0.1.0.2')
+        # The 1.0.1 migration stays (DBs still on 1.0.0 run both, in order).
         script = os.path.join(MODULE_DIR, 'migrations', '17.0.1.0.1', 'post-migrate.py')
         self.assertTrue(os.path.isfile(script), script)
         tree = ast.parse(_read(script))
@@ -735,7 +745,7 @@ class TestPageAssets(unittest.TestCase):
     def test_seal_files(self):
         hashes = set()
         for tier in TIERS:
-            path = os.path.join(IMG_DIR, 'seal-%s-circle.png' % tier)
+            path = os.path.join(IMG_DIR, SEAL_FILE % tier)
             width, height, ctype, trns = _png_info(path)
             self.assertEqual(width, height, path)
             self.assertTrue(300 <= width <= 800, (path, width))
@@ -759,7 +769,7 @@ class TestPageAssets(unittest.TestCase):
             self.assertIn('wks-certifications-tier--%s' % n, _classes(ring))
             imgs = ring.findall('img')
             self.assertEqual(len(imgs), 1, tier)
-            self.assertEqual(_src_name(imgs[0]), 'seal-%s-circle.png' % tier)
+            self.assertEqual(_src_name(imgs[0]), SEAL_FILE % tier)
             self.assertEqual(imgs[0].get('alt'), '', 'decorative ring inside aria-hidden: alt=""')
             self.assertEqual(imgs[0].get('width'), imgs[0].get('height'))
 
@@ -767,7 +777,7 @@ class TestPageAssets(unittest.TestCase):
         for view in ('page_certifications', 'page_home'):
             seals = [img for img in _view(view).iter('img')
                      if (_src_name(img) or '').startswith('seal-') and img.get('alt')]
-            self.assertEqual([_src_name(img) for img in seals], ['seal-%s-circle.png' % t for t in TIERS], view)
+            self.assertEqual([_src_name(img) for img in seals], [SEAL_FILE % t for t in TIERS], view)
             for img, tier in zip(seals, TIERS):
                 self.assertEqual(img.get('alt'), 'WAYAKIT Environmental Circle seal, %s level' % tier.capitalize())
 
@@ -892,6 +902,140 @@ class TestSasoNumber(unittest.TestCase):
                 self.assertIn(os.path.basename(path)[:-4], CHANGED_PAGES, path)
 
 
+def _migration(version):
+    path = os.path.join(MODULE_DIR, 'migrations', version, 'post-migrate.py')
+    return path, _read(path)
+
+
+def _git_blob(rev, relpath):
+    """Bytes of <rev>:<module>/<relpath> from git, or None when git / the commit is not available."""
+    import subprocess
+    try:
+        return subprocess.run(['git', '-C', MODULE_DIR, 'show', '%s:./%s' % (rev, relpath)],
+                              capture_output=True, check=True, timeout=30).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+class TestRelease102(unittest.TestCase):
+    """1.0.2: seals renamed (cache bust), "CERTIFIED COMPANIES" removed, migration on 2 pages only."""
+
+    def test_migration_102_declares_only_home_and_certifications(self):
+        path, text = _migration('17.0.1.0.2')
+        tree = ast.parse(text)
+        pages = [node.value for node in ast.walk(tree) if isinstance(node, ast.Assign)
+                 and any(getattr(t, 'id', '') == 'CHANGED_PAGES' for t in node.targets)]
+        self.assertEqual(len(pages), 1, path)
+        self.assertEqual(ast.literal_eval(pages[0]), CHANGED_PAGES_102)
+        self.assertIn('migrate', [n.name for n in tree.body if isinstance(n, ast.FunctionDef)])
+        self.assertIn("reset_arch('hard')", text)
+        self.assertIn('page views reset to the 1.0.2 arch', text)
+        self.assertNotIn('1.0.1 arch', text, 'log line copied from 1.0.1 without the new version')
+        for page in CHANGED_PAGES_102:
+            self.assertEqual(_view(page).find('.//template').get('id'), page)
+
+    def test_migrations_flush_before_the_raw_update(self):
+        # reset_arch only writes the ORM cache: without the flush BEFORE the UPDATE, the later
+        # invalidate flushes reset_arch over the UPDATE and the translated copies come back.
+        for version in ('17.0.1.0.1', '17.0.1.0.2'):
+            _path, text = _migration(version)
+            reset = text.index("views.reset_arch('hard')")  # the call, not the comment
+            flush = text.index('views.flush_recordset()')
+            update = text.index('UPDATE ir_ui_view SET arch_db')
+            invalidate = text.index("invalidate_recordset(['arch_db'])")
+            self.assertLess(reset, flush, version)
+            self.assertLess(flush, update, version)
+            self.assertLess(update, invalidate, version)
+            self.assertIn("jsonb_build_object('en_US', arch_db->'en_US')", text, version)
+            # Views without arch_fs are skipped (and logged) before reset_arch.
+            self.assertIn('not v.arch_fs', text, version)
+            self.assertLess(text.index('not v.arch_fs'), reset, version)
+            self.assertIn('not found, not reset', text, version)
+            self.assertIn('has no arch_fs, not reset', text, version)
+
+    def test_every_page_with_a_seal_is_reset_by_102(self):
+        # A noupdate page that shows a seal keeps the old path on upgraded DBs unless 1.0.2 resets it.
+        with_seals = sorted(os.path.basename(p)[:-4] for p in _files('views', ('.xml',))
+                            if 'seal-circle-' in _read(p))
+        self.assertEqual(with_seals, sorted(CHANGED_PAGES_102))
+        counts = {page: _read(os.path.join(MODULE_DIR, 'views', page + '.xml')).count('/static/src/img/seal-circle-')
+                  for page in CHANGED_PAGES_102}
+        self.assertEqual(counts, {'page_home': 6, 'page_certifications': 12}, '6 home cards, 6 rings + 6 tier cards')
+
+    def test_old_seal_names_gone_everywhere(self):
+        on_disk = set(os.listdir(IMG_DIR))
+        for tier in TIERS:
+            self.assertNotIn(OLD_SEAL_FILE % tier, on_disk)
+            self.assertIn(SEAL_FILE % tier, on_disk)
+        self.assertEqual(sorted(f for f in on_disk if f.startswith('seal-')), sorted(SEAL_FILE % t for t in TIERS))
+        sources = (_files('views', ('.xml',)) + _files('data', ('.xml',)) + _files('models', ('.py',))
+                   + _files('controllers', ('.py',)) + _files('static/src', ('.css', '.scss', '.js', '.xml'))
+                   + [os.path.join(MODULE_DIR, '__manifest__.py')])
+        assets = os.path.join(MODULE_DIR, 'claude-docs', 'assets.json')
+        if os.path.isfile(assets):  # out of git: only checked where it exists
+            sources.append(assets)
+        old = re.compile(r'seal-(?:%s)-circle' % '|'.join(TIERS))
+        for path in sources:
+            self.assertFalse(old.findall(_read(path)), os.path.relpath(path, MODULE_DIR))
+
+    def test_renamed_seals_keep_the_101_bytes(self):
+        # Rename only: same content as 1.0.1 (the real English seals), new name.
+        for tier in TIERS:
+            blob = _git_blob(SEAL_RENAME_BASE, 'static/src/img/' + OLD_SEAL_FILE % tier)
+            if blob is None:
+                self.skipTest('git or commit %s not available' % SEAL_RENAME_BASE)
+            self.assertEqual(hashlib.md5(blob).hexdigest(), _md5(os.path.join(IMG_DIR, SEAL_FILE % tier)), tier)
+
+    def test_certified_companies_section_removed(self):
+        for path in _files('views', ('.xml',)):
+            text = _read(path)
+            name = os.path.basename(path)
+            self.assertNotIn('CERTIFIED COMPANIES', text.upper(), name)
+            self.assertNotIn('[Logo]', text, name)
+            for el in ET.parse(path).getroot().iter():
+                for cls in _classes(el):
+                    self.assertFalse(cls.startswith(('wks-certifications-compan', 'wks-certifications-logo')),
+                                     '%s: class %s left' % (name, cls))
+        for path in _files('static/src', ('.css', '.scss', '.js')):
+            text = _read(path)
+            for gone in ('wks-certifications-compan', 'wks-certifications-logo'):
+                self.assertNotIn(gone, text, '%s: dead rule %s' % (os.path.relpath(path, MODULE_DIR), gone))
+
+    def test_certifications_value_section_then_cta(self):
+        root = _view('page_certifications')
+        wrap = [el for el in root.iter('div') if 'wks-p-certifications' in _classes(el)]
+        self.assertEqual(len(wrap), 1)
+        sections = [el for el in wrap[0] if el.tag == 'section']
+        self.assertEqual(len(sections), 4, [s.get('class') for s in sections])
+        self.assertIn('wks-certifications-top', _classes(sections[0]))
+        value = [el for el in sections[2].iter() if 'wks-certifications-value-grid' in _classes(el)]
+        self.assertEqual(len(value), 1, 'value section must be right before the CTA band')
+        self.assertIn('wks-certifications-cta-band', _classes(sections[3]))
+        self.assertEqual(len([d for d in value[0] if 'wks-certifications-value-item' in _classes(d)]), 4)
+
+    def test_other_certifications_sections_untouched(self):
+        # Only the companies section and the seal paths changed in page_certifications.xml.
+        before = _git_blob(SEAL_RENAME_BASE, 'views/page_certifications.xml')
+        if before is None:
+            self.skipTest('git or commit %s not available' % SEAL_RENAME_BASE)
+        before = before.decode('utf-8')
+        start = before.index('<section class="wks-bg-white wks-certifications-companies">')
+        end = before.index('</section>', start) + len('</section>')
+        expected = before[:start].rstrip() + before[end:]
+        for tier in TIERS:
+            expected = expected.replace(OLD_SEAL_FILE % tier, SEAL_FILE % tier)
+        self.assertEqual(expected, _read(os.path.join(MODULE_DIR, 'views', 'page_certifications.xml')))
+
+    def test_home_only_seal_paths_changed(self):
+        before = _git_blob(SEAL_RENAME_BASE, 'views/page_home.xml')
+        if before is None:
+            self.skipTest('git or commit %s not available' % SEAL_RENAME_BASE)
+        expected = before.decode('utf-8')
+        for tier in TIERS:
+            expected = expected.replace(OLD_SEAL_FILE % tier, SEAL_FILE % tier)
+        self.assertEqual(expected, _read(os.path.join(MODULE_DIR, 'views', 'page_home.xml')))
+
+
 class TestCrossChecks(unittest.TestCase):
     """The helpers above decide what "same article" means: pin their behaviour."""
 
@@ -946,6 +1090,11 @@ TESTS = {
                      'test_science_line', 'test_no_to_confirm_outside_press',
                      'test_sector_and_industry_files_stay_alike',
                      'test_migration_resets_every_page_but_products_and_contact'],
+    TestRelease102: ['test_migration_102_declares_only_home_and_certifications',
+                     'test_migrations_flush_before_the_raw_update', 'test_every_page_with_a_seal_is_reset_by_102',
+                     'test_old_seal_names_gone_everywhere', 'test_renamed_seals_keep_the_101_bytes',
+                     'test_certified_companies_section_removed', 'test_certifications_value_section_then_cta',
+                     'test_other_certifications_sections_untouched', 'test_home_only_seal_paths_changed'],
     TestCrossChecks: ['test_same_article'],
 }
 

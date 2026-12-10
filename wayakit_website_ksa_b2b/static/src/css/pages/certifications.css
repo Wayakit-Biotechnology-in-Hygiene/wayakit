@@ -64,14 +64,6 @@
 .wks-p-certifications .wks-certifications-value-ico{width:44px;height:44px}
 .wks-p-certifications .wks-certifications-value-ico img{width:38px;height:38px}
 
-/* ---------------------------------------------------------------- certified companies */
-.wks-p-certifications .wks-certifications-companies{padding-block:64px}
-.wks-p-certifications .wks-certifications-companies-in{display:flex;flex-direction:column;align-items:center;gap:22px}
-.wks-p-certifications .wks-certifications-logos{display:flex;flex-wrap:wrap;justify-content:center;gap:16px 24px}
-/* Logo slot: swap the "[Logo]" text for an <img> (object-fit:contain keeps any logo shape). */
-.wks-p-certifications .wks-certifications-logo{width:150px;aspect-ratio:5/2;display:flex;align-items:center;justify-content:center;overflow:hidden;border-radius:var(--wks-r-cap);background:var(--wks-s2);font-size:14px;font-weight:700;color:var(--wks-muted)}
-.wks-p-certifications .wks-certifications-logo img{display:block;width:100%;height:100%;object-fit:contain}
-
 /* ---------------------------------------------------------------- CTA (night band) */
 .wks-p-certifications .wks-certifications-cta-band{padding-block:64px}
 .wks-p-certifications .wks-certifications-cta-text{flex:1 1 420px;max-width:none;gap:6px}
@@ -93,14 +85,11 @@
 .wks-p-certifications .wks-certifications-cat-ico img{width:120px;height:120px}
 .wks-p-certifications .wks-certifications-fact{font-size:18px}
 .wks-p-certifications .wks-certifications-value{gap:28px}
-.wks-p-certifications .wks-certifications-companies{padding-block:48px}
 .wks-p-certifications .wks-certifications-cta-band{padding-block:52px}
 .wks-p-certifications .wks-certifications-cta-text{flex-basis:100%}
 }
 @media (max-width:480px){
 .wks-p-certifications .wks-certifications-tabs{gap:8px}
 .wks-p-certifications .wks-certifications-tab{padding:0 16px;font-size:14px}
-.wks-p-certifications .wks-certifications-logos{gap:12px}
-.wks-p-certifications .wks-certifications-logo{width:calc(50% - 6px);max-width:150px}
 .wks-p-certifications .wks-certifications-cta-band .wks-btn{width:100%}
 }

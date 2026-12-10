@@ -26,12 +26,12 @@
                             </div>
                             <div class="wks-glass wks-r-lg wks-certifications-rings" aria-hidden="true">
                                 <div class="wks-certifications-rings-grid">
-                                    <div class="wks-certifications-ring wks-certifications-tier--1"><img src="/wayakit_website_ksa_b2b/static/src/img/seal-green-circle.png" alt="" width="76" height="76" loading="eager"/></div>
-                                    <div class="wks-certifications-ring wks-certifications-tier--2"><img src="/wayakit_website_ksa_b2b/static/src/img/seal-blue-circle.png" alt="" width="76" height="76" loading="eager"/></div>
-                                    <div class="wks-certifications-ring wks-certifications-tier--3"><img src="/wayakit_website_ksa_b2b/static/src/img/seal-bronze-circle.png" alt="" width="76" height="76" loading="eager"/></div>
-                                    <div class="wks-certifications-ring wks-certifications-tier--4"><img src="/wayakit_website_ksa_b2b/static/src/img/seal-silver-circle.png" alt="" width="76" height="76" loading="eager"/></div>
-                                    <div class="wks-certifications-ring wks-certifications-tier--5"><img src="/wayakit_website_ksa_b2b/static/src/img/seal-gold-circle.png" alt="" width="76" height="76" loading="eager"/></div>
-                                    <div class="wks-certifications-ring wks-certifications-tier--6"><img src="/wayakit_website_ksa_b2b/static/src/img/seal-platinum-circle.png" alt="" width="76" height="76" loading="eager"/></div>
+                                    <div class="wks-certifications-ring wks-certifications-tier--1"><img src="/wayakit_website_ksa_b2b/static/src/img/seal-circle-green.png" alt="" width="76" height="76" loading="eager"/></div>
+                                    <div class="wks-certifications-ring wks-certifications-tier--2"><img src="/wayakit_website_ksa_b2b/static/src/img/seal-circle-blue.png" alt="" width="76" height="76" loading="eager"/></div>
+                                    <div class="wks-certifications-ring wks-certifications-tier--3"><img src="/wayakit_website_ksa_b2b/static/src/img/seal-circle-bronze.png" alt="" width="76" height="76" loading="eager"/></div>
+                                    <div class="wks-certifications-ring wks-certifications-tier--4"><img src="/wayakit_website_ksa_b2b/static/src/img/seal-circle-silver.png" alt="" width="76" height="76" loading="eager"/></div>
+                                    <div class="wks-certifications-ring wks-certifications-tier--5"><img src="/wayakit_website_ksa_b2b/static/src/img/seal-circle-gold.png" alt="" width="76" height="76" loading="eager"/></div>
+                                    <div class="wks-certifications-ring wks-certifications-tier--6"><img src="/wayakit_website_ksa_b2b/static/src/img/seal-circle-platinum.png" alt="" width="76" height="76" loading="eager"/></div>
                                 </div>
                             </div>
                         </div>
@@ -43,7 +43,7 @@
                             </div>
                             <div class="wks-grid wks-grid--160 wks-certifications-stairs">
                                 <div class="wks-certifications-step wks-certifications-tier--1">
-                                    <img class="wks-certifications-seal" src="/wayakit_website_ksa_b2b/static/src/img/seal-green-circle.png" alt="WAYAKIT Environmental Circle seal, Green level" width="116" height="116" loading="lazy"/>
+                                    <img class="wks-certifications-seal" src="/wayakit_website_ksa_b2b/static/src/img/seal-circle-green.png" alt="WAYAKIT Environmental Circle seal, Green level" width="116" height="116" loading="lazy"/>
                                     <div class="wks-glass wks-certifications-bar">
                                         <div class="wks-certifications-bar-in">
                                             <div class="wks-certifications-level">LEVEL 1 OF 6</div>
@@ -53,7 +53,7 @@
                                     </div>
                                 </div>
                                 <div class="wks-certifications-step wks-certifications-tier--2">
-                                    <img class="wks-certifications-seal" src="/wayakit_website_ksa_b2b/static/src/img/seal-blue-circle.png" alt="WAYAKIT Environmental Circle seal, Blue level" width="116" height="116" loading="lazy"/>
+                                    <img class="wks-certifications-seal" src="/wayakit_website_ksa_b2b/static/src/img/seal-circle-blue.png" alt="WAYAKIT Environmental Circle seal, Blue level" width="116" height="116" loading="lazy"/>
                                     <div class="wks-glass wks-certifications-bar">
                                         <div class="wks-certifications-bar-in">
                                             <div class="wks-certifications-level">LEVEL 2 OF 6</div>
@@ -63,7 +63,7 @@
                                     </div>
                                 </div>
                                 <div class="wks-certifications-step wks-certifications-tier--3">
-                                    <img class="wks-certifications-seal" src="/wayakit_website_ksa_b2b/static/src/img/seal-bronze-circle.png" alt="WAYAKIT Environmental Circle seal, Bronze level" width="116" height="116" loading="lazy"/>
+                                    <img class="wks-certifications-seal" src="/wayakit_website_ksa_b2b/static/src/img/seal-circle-bronze.png" alt="WAYAKIT Environmental Circle seal, Bronze level" width="116" height="116" loading="lazy"/>
                                     <div class="wks-glass wks-certifications-bar">
                                         <div class="wks-certifications-bar-in">
                                             <div class="wks-certifications-level">LEVEL 3 OF 6</div>
@@ -73,7 +73,7 @@
                                     </div>
                                 </div>
                                 <div class="wks-certifications-step wks-certifications-tier--4">
-                                    <img class="wks-certifications-seal" src="/wayakit_website_ksa_b2b/static/src/img/seal-silver-circle.png" alt="WAYAKIT Environmental Circle seal, Silver level" width="116" height="116" loading="lazy"/>
+                                    <img class="wks-certifications-seal" src="/wayakit_website_ksa_b2b/static/src/img/seal-circle-silver.png" alt="WAYAKIT Environmental Circle seal, Silver level" width="116" height="116" loading="lazy"/>
                                     <div class="wks-glass wks-certifications-bar">
                                         <div class="wks-certifications-bar-in">
                                             <div class="wks-certifications-level">LEVEL 4 OF 6</div>
@@ -83,7 +83,7 @@
                                     </div>
                                 </div>
                                 <div class="wks-certifications-step wks-certifications-tier--5">
-                                    <img class="wks-certifications-seal" src="/wayakit_website_ksa_b2b/static/src/img/seal-gold-circle.png" alt="WAYAKIT Environmental Circle seal, Gold level" width="116" height="116" loading="lazy"/>
+                                    <img class="wks-certifications-seal" src="/wayakit_website_ksa_b2b/static/src/img/seal-circle-gold.png" alt="WAYAKIT Environmental Circle seal, Gold level" width="116" height="116" loading="lazy"/>
                                     <div class="wks-glass wks-certifications-bar">
                                         <div class="wks-certifications-bar-in">
                                             <div class="wks-certifications-level">LEVEL 5 OF 6</div>
@@ -93,7 +93,7 @@
                                     </div>
                                 </div>
                                 <div class="wks-certifications-step wks-certifications-tier--6">
-                                    <img class="wks-certifications-seal" src="/wayakit_website_ksa_b2b/static/src/img/seal-platinum-circle.png" alt="WAYAKIT Environmental Circle seal, Platinum level" width="116" height="116" loading="lazy"/>
+                                    <img class="wks-certifications-seal" src="/wayakit_website_ksa_b2b/static/src/img/seal-circle-platinum.png" alt="WAYAKIT Environmental Circle seal, Platinum level" width="116" height="116" loading="lazy"/>
                                     <div class="wks-glass wks-certifications-bar">
                                         <div class="wks-certifications-bar-in">
                                             <div class="wks-certifications-level">LEVEL 6 OF 6</div>
@@ -234,20 +234,6 @@
                                 <div class="wks-panel wks-certifications-value-item"><span class="wks-blob wks-certifications-value-ico"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-leaf.png" alt="" aria-hidden="true" width="38" height="38" loading="lazy"/></span><span>Environmental savings generated</span></div>
                                 <div class="wks-panel wks-certifications-value-item"><span class="wks-blob wks-certifications-value-ico"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-check.png" alt="" aria-hidden="true" width="38" height="38" loading="lazy"/></span><span>Evidence for ESG reports</span></div>
                                 <div class="wks-panel wks-certifications-value-item"><span class="wks-blob wks-certifications-value-ico"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-shield-check.png" alt="" aria-hidden="true" width="38" height="38" loading="lazy"/></span><span>Sustainability recognition</span></div>
-                            </div>
-                        </div>
-                    </section>
-
-                    <section class="wks-bg-white wks-certifications-companies">
-                        <div class="wks-container wks-container--narrow wks-certifications-companies-in">
-                            <div class="wks-eyebrow wks-eyebrow--muted">CERTIFIED COMPANIES</div>
-                            <!-- Pending: logos of the certified companies (design "[Logo]" picture slots). -->
-                            <div class="wks-certifications-logos">
-                                <div class="wks-certifications-logo">[Logo]</div>
-                                <div class="wks-certifications-logo">[Logo]</div>
-                                <div class="wks-certifications-logo">[Logo]</div>
-                                <div class="wks-certifications-logo">[Logo]</div>
-                                <div class="wks-certifications-logo">[Logo]</div>
                             </div>
                         </div>
                     </section>
