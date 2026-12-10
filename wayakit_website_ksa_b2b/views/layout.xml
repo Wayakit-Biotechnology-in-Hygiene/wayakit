@@ -36,23 +36,23 @@
                             <a href="https://wayakit.sa">Shopping for your home? <span class="wks-topbar-strong">Visit our online store →</span></a>
                             <div class="wks-topbar-contact">
                                 <a href="https://wa.me/966545754908"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#a7d3e0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1.3-3.9A8 8 0 1112 20a8 8 0 01-3.9-1z"/><path d="M9 9.5c0 3 2.5 5.5 5.5 5.5l1-1.5-2-1-1 .8c-1-.4-1.9-1.3-2.3-2.3l.8-1-1-2z"/></svg>WhatsApp +966 54 575 4908</a>
-                                <a href="mailto:contact@wayakit.com"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-email.png" alt="" aria-hidden="true" width="28" height="28"/>contact@wayakit.com</a>
+                                <a href="mailto:contact@wayakit.com"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-email.webp" alt="" aria-hidden="true" width="28" height="28"/>contact@wayakit.com</a>
                             </div>
                         </div>
                     </div>
                     <header class="wks-navbar">
                         <nav class="wks-container wks-nav" aria-label="Main">
-                            <a href="/" class="wks-logo"><img src="/wayakit_website_ksa_b2b/static/src/img/logo-blue.png" alt="WAYAKIT — Biotechnology in hygiene" width="178" height="44"/></a>
+                            <a href="/" class="wks-logo"><img src="/wayakit_website_ksa_b2b/static/src/img/logo-blue.webp" alt="WAYAKIT — Biotechnology in hygiene" width="178" height="44"/></a>
                             <ul class="wks-menu" id="wks-menu">
                                 <li class="wks-dd">
                                     <button type="button" t-attf-class="wks-dd-btn #{'is-active' if wks_active == 'industries' else ''}" aria-expanded="false" aria-controls="wks-dd-menu">Industries<svg class="wks-dd-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
                                     <div class="wks-dd-menu" id="wks-dd-menu">
-                                        <a href="/industries/aviation"><span class="wks-dd-ico"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-aviation.png" alt="" aria-hidden="true" width="38" height="38"/></span>Aviation</a>
-                                        <a href="/industries/transportation"><span class="wks-dd-ico"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-transportation.png" alt="" aria-hidden="true" width="38" height="38"/></span>Transportation</a>
-                                        <a href="/industries/facilities-management"><span class="wks-dd-ico"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-facilities.png" alt="" aria-hidden="true" width="38" height="38"/></span>Facilities management</a>
-                                        <a href="/industries/hajj-umrah"><span class="wks-dd-ico"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-hajj-umrah.png" alt="" aria-hidden="true" width="38" height="38"/></span>Hajj &amp; Umrah</a>
-                                        <a href="/industries/industrial"><span class="wks-dd-ico"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-industrial.png" alt="" aria-hidden="true" width="38" height="38"/></span>Industrial</a>
-                                        <a href="/contact"><span class="wks-dd-ico"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-flask.png" alt="" aria-hidden="true" width="38" height="38"/></span>Tailor-made solution</a>
+                                        <a href="/industries/aviation"><span class="wks-dd-ico"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-aviation.webp" alt="" aria-hidden="true" width="38" height="38"/></span>Aviation</a>
+                                        <a href="/industries/transportation"><span class="wks-dd-ico"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-transportation.webp" alt="" aria-hidden="true" width="38" height="38"/></span>Transportation</a>
+                                        <a href="/industries/facilities-management"><span class="wks-dd-ico"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-facilities.webp" alt="" aria-hidden="true" width="38" height="38"/></span>Facilities management</a>
+                                        <a href="/industries/hajj-umrah"><span class="wks-dd-ico"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-hajj-umrah.webp" alt="" aria-hidden="true" width="38" height="38"/></span>Hajj &amp; Umrah</a>
+                                        <a href="/industries/industrial"><span class="wks-dd-ico"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-industrial.webp" alt="" aria-hidden="true" width="38" height="38"/></span>Industrial</a>
+                                        <a href="/contact"><span class="wks-dd-ico"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-flask.webp" alt="" aria-hidden="true" width="38" height="38"/></span>Tailor-made solution</a>
                                     </div>
                                 </li>
                                 <li><a href="/products" t-attf-class="wks-menu-link #{'is-active' if wks_active == 'products' else ''}">Products</a></li>
@@ -74,7 +74,7 @@
                     <div class="wks-container wks-footer-in">
                         <div class="wks-footer-cols">
                             <div class="wks-footer-brand">
-                                <img src="/wayakit_website_ksa_b2b/static/src/img/logo-white.png" alt="WAYAKIT — Biotechnology in hygiene" width="178" height="44"/>
+                                <img src="/wayakit_website_ksa_b2b/static/src/img/logo-white.webp" alt="WAYAKIT — Biotechnology in hygiene" width="178" height="44"/>
                                 <p>Biotechnology for hygiene. Invented and manufactured at KAUST, Saudi Arabia.</p>
                                 <div class="wks-footer-social">
                                     <a href="https://instagram.com/wayakit_arabia" target="_blank" rel="noopener">Instagram</a>

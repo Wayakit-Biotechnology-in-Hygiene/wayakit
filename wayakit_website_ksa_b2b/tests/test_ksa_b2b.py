@@ -4,7 +4,9 @@
 users of lead_notify_users), the 1.0.1 migration (20 page views reset to the arch with the
 real images and the SASO certificate number), the 1.0.2 migration (/home and /certifications reset:
 seals renamed seal-circle-<tier>.png, "CERTIFIED COMPANIES" removed), the 1.0.3 migration (/science
-renamed "Science & proof": view name, meta title and eyebrow) and the rendered pages they produce.
+renamed "Science & proof": view name, meta title and eyebrow), the 1.0.4 migration (the 22 page views
+reset: every picture a .webp) and the rendered pages they produce (1.0.4: every picture URL answers
+image/webp, the old .jpg/.png URLs 404, the favicon PNG is kept).
 
 Run (local TEST DB only, never prod):
   cd odoo-17.0 && ~/miniconda3/envs/odoo17/bin/python odoo-bin -c ../odoo.conf \
@@ -57,7 +59,9 @@ COMPANY_FAKE_EMAIL = 'fake.ksa.company@example.com'
 SASO_CERT_NO = '39186-098-26-2643785'
 # 1.0.2: seals renamed (cache bust); the 1.0.1 names must be gone from pages and from disk.
 SEAL_TIERS = ('green', 'blue', 'bronze', 'silver', 'gold', 'platinum')
-SEAL_FILES = tuple('seal-circle-%s.png' % t for t in SEAL_TIERS)
+# 1.0.4: the seals are WebP (seal-circle-<tier>.png in 1.0.2-1.0.3).
+SEAL_FILES = tuple('seal-circle-%s.webp' % t for t in SEAL_TIERS)
+SEAL_FILES_103 = tuple('seal-circle-%s.png' % t for t in SEAL_TIERS)
 OLD_SEAL_FILES = tuple('seal-%s-circle.png' % t for t in SEAL_TIERS)
 COMPANIES_GONE = ('CERTIFIED COMPANIES', '[Logo]', 'wks-certifications-companies', 'wks-certifications-logo')
 # 1.0.3: the /science section label (the old one sat next to "Certifications" in the menu).
@@ -1129,10 +1133,10 @@ SASO_PAGES = (
     'page_sector_defense', 'page_sector_industrial_facilities', 'page_science',
 )
 MIGRATED_MARKERS = {
-    'page_home': ('client-sgs.png', 'client-kaust.png', 'founder-luisa-javier.png', SASO_CERT_NO),
-    'page_press': ('press-arab-news-esg-leadership.jpg', 'press-lideres-mexicanos-369.jpg'),
-    'page_about': ('founder-luisa-javier.png', 'founder-sandra-medina.png'),
-    'page_certifications': ('seal-circle-green.png" alt="" width="76"',),
+    'page_home': ('client-sgs.webp', 'client-kaust.webp', 'founder-luisa-javier.webp', SASO_CERT_NO),
+    'page_press': ('press-arab-news-esg-leadership.webp', 'press-lideres-mexicanos-369.webp'),
+    'page_about': ('founder-luisa-javier.webp', 'founder-sandra-medina.webp'),
+    'page_certifications': ('seal-circle-green.webp" alt="" width="76"',),
 }
 # The SASO certificate number (1.0.1) is the marker of /science and the 15 industry/sector pages.
 MIGRATED_MARKERS.update({name: (SASO_CERT_NO,) for name in SASO_PAGES})
@@ -1281,7 +1285,7 @@ class TestKsaB2bMigration101(TransactionCase):
         output = '\n'.join(logs.output)
         self.assertIn('view page_about not found, not reset', output)
         self.assertIn('19 page views reset to the 1.0.1 arch', output)
-        self.assertIn('client-sgs.png', self.page_views['page_home'].arch)
+        self.assertIn('client-sgs.webp', self.page_views['page_home'].arch)
         self.assertIn('press-placeholder-molecules.jpg', self.page_views['page_about'].arch,
                       'a view whose xmlid is gone must not be touched')
 
@@ -1330,10 +1334,10 @@ class TestKsaB2bPagesHttp(HttpCase):
 
     def test_pages_show_real_images_and_no_placeholder(self):
         expected = {
-            '/home': ['client-%s.png' % c for c in ('sgs', 'swissport', 'saudia', 'petco', 'kaust')]
-                     + ['founder-luisa-javier.png', 'founder-sandra-medina.png'] + list(SEAL_FILES),
-            '/press': ['press-arab-news-esg-leadership.jpg', 'press-revista-contacto-uniandes.jpg'],
-            '/about': ['founder-luisa-javier.png', 'founder-sandra-medina.png'],
+            '/home': ['client-%s.webp' % c for c in ('sgs', 'swissport', 'saudia', 'petco', 'kaust')]
+                     + ['founder-luisa-javier.webp', 'founder-sandra-medina.webp'] + list(SEAL_FILES),
+            '/press': ['press-arab-news-esg-leadership.webp', 'press-revista-contacto-uniandes.webp'],
+            '/about': ['founder-luisa-javier.webp', 'founder-sandra-medina.webp'],
             '/certifications': list(SEAL_FILES),
         }
         checked = set()
@@ -1341,7 +1345,7 @@ class TestKsaB2bPagesHttp(HttpCase):
             html = self._get(path)
             for file in files:
                 self.assertIn('/wayakit_website_ksa_b2b/static/src/img/' + file, html, path)
-            for old in OLD_PLACEHOLDERS + OLD_SEAL_FILES + COMPANIES_GONE + ('[SGS]', '[KAUST]'):
+            for old in OLD_PLACEHOLDERS + OLD_SEAL_FILES + SEAL_FILES_103 + COMPANIES_GONE + ('[SGS]', '[KAUST]'):
                 self.assertNotIn(old, html, '%s still shows %s' % (path, old))
             checked |= set(IMG_PATH_RE.findall(html))
         self.assertGreater(len(checked), 30)
@@ -1356,7 +1360,7 @@ class TestKsaB2bPagesHttp(HttpCase):
         html = self._get('/certifications')
         for file in SEAL_FILES:
             self.assertEqual(html.count('/wayakit_website_ksa_b2b/static/src/img/' + file), 2, file)
-        for gone in OLD_SEAL_FILES + COMPANIES_GONE:
+        for gone in OLD_SEAL_FILES + SEAL_FILES_103 + COMPANIES_GONE:
             self.assertNotIn(gone, html)
         self.assertRegex(html, re.compile(r'wks-certifications-value-grid">(?:(?!<section).)*</section>\s*'
                                           r'<section class="wks-section wks-night wks-certifications-cta-band">', re.S),
@@ -1364,18 +1368,19 @@ class TestKsaB2bPagesHttp(HttpCase):
         home = self._get('/home')
         for file in SEAL_FILES:
             self.assertEqual(home.count('/wayakit_website_ksa_b2b/static/src/img/' + file), 1, file)
-        for gone in OLD_SEAL_FILES:
+        for gone in OLD_SEAL_FILES + SEAL_FILES_103:
             self.assertNotIn(gone, home)
 
     def test_old_seal_urls_are_gone(self):
-        # The old names must not be served any more (a stale cached copy is the only way to see them).
-        for file in OLD_SEAL_FILES:
+        # The old names must not be served any more (a stale cached copy is the only way to see them):
+        # neither the 1.0.1 names nor (1.0.4) the 1.0.2-1.0.3 PNGs. The WebP seals are served.
+        for file in OLD_SEAL_FILES + SEAL_FILES_103:
             response = self.url_open('/wayakit_website_ksa_b2b/static/src/img/' + file, headers={'Host': self.B2B_HOST})
             self.assertEqual(response.status_code, 404, file)
         for file in SEAL_FILES:
             response = self.url_open('/wayakit_website_ksa_b2b/static/src/img/' + file, headers={'Host': self.B2B_HOST})
             self.assertEqual(response.status_code, 200, file)
-            self.assertEqual(response.headers.get('Content-Type'), 'image/png', file)
+            self.assertEqual(response.headers.get('Content-Type'), 'image/webp', file)
 
     @staticmethod
     def _links(html, start, end):
@@ -1751,3 +1756,259 @@ class TestKsaB2bMigration103(TransactionCase):
         layout = self.env.ref(LAYOUT_XMLID)
         self.assertEqual(layout.arch.count('Science &amp; proof</a>'), 2, 'header + footer')
         self.assertFalse(OLD_SCIENCE_LABEL_RE.findall(layout.arch))
+
+
+# ------------------------------------------------------------------------------ 1.0.4 migration (WebP)
+
+MIGRATION_104 = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                             'migrations', '17.0.1.0.4', 'post-migrate.py')
+MIGRATION_104_LOGGER = 'wks_ksa_b2b_post_migrate_104'
+# Every page view of the module: each one shows at least one picture, all of them became .webp.
+PAGES_104 = (
+    'page_home', 'page_products', 'page_science', 'page_certifications', 'page_about', 'page_contact',
+    'page_press', 'page_industry_transportation', 'page_industry_facilities', 'page_industry_industrial',
+    'page_sector_aviation', 'page_sector_hajj_umrah', 'page_sector_airports', 'page_sector_ground_transportation',
+    'page_sector_maritime', 'page_sector_facilities_management', 'page_sector_restaurants', 'page_sector_hotels',
+    'page_sector_spas', 'page_sector_sports', 'page_sector_defense', 'page_sector_industrial_facilities',
+)
+# Kept as PNG: stored as the website favicon (Odoo turns it into an .ico), WebP not guaranteed there.
+KEPT_RASTER = ('favicon-wayakit.png',)
+IMG_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'static', 'src', 'img')
+MODULE_IMG_RE = re.compile(r'(/wayakit_website_ksa_b2b/static/src/img/)([A-Za-z0-9_\-]+)\.(webp|jpe?g|png)')
+# 1.0.3 extensions: photos were JPEG, icons/seals/logos/portraits/client logos PNG.
+PHOTO_PREFIXES = ('hero-', 'sector-', 'lab-', 'market-', 'press-', 'about-')
+
+
+def _load_migration_104():
+    spec = importlib.util.spec_from_file_location(MIGRATION_104_LOGGER, MIGRATION_104)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _arch_103(arch):
+    """The 1.0.3 arch of a page: every module .webp path back to its .jpg / .png."""
+    def back(match):
+        if match.group(3) != 'webp':
+            return match.group(0)
+        ext = '.jpg' if match.group(2).startswith(PHOTO_PREFIXES) else '.png'
+        return match.group(1) + match.group(2) + ext
+    return MODULE_IMG_RE.sub(back, arch)
+
+
+def _old_raster_paths(text):
+    """Module picture paths in `text` that are not .webp (the kept favicon excepted)."""
+    return sorted({m.group(0) for m in MODULE_IMG_RE.finditer(text)
+                   if m.group(3) != 'webp' and '%s.%s' % (m.group(2), m.group(3)) not in KEPT_RASTER})
+
+
+@tagged('post_install', '-at_install')
+class TestKsaB2bMigration104(TransactionCase):
+    """migrations/17.0.1.0.4/post-migrate.py: reset_arch('hard') on the 22 page views (every picture
+    path became .webp), translated copies dropped, views without xmlid / arch_fs skipped and logged."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.migration = _load_migration_104()
+        cls.page_views = {name: cls.env.ref('%s.%s' % (MODULE, name)) for name in PAGES_104}
+
+    def _arch_db(self, view):
+        self.env.flush_all()
+        self.env.cr.execute("SELECT arch_db FROM ir_ui_view WHERE id = %s", [view.id])
+        return self.env.cr.fetchone()[0]
+
+    def _put_back_103(self, name):
+        """The 1.0.3 content of the page (.jpg/.png paths), as a noupdate page keeps it on -u."""
+        view = self.page_views[name]
+        view.write({'arch': _arch_103(view.arch)})
+        self.assertTrue(_old_raster_paths(view.arch), name)
+        self.assertTrue(view.arch_updated)
+        return view
+
+    def _assert_104(self, name, arch):
+        self.assertFalse(_old_raster_paths(arch), '%s still has %s' % (name, _old_raster_paths(arch)[:3]))
+        self.assertIn('.webp', arch, name)
+
+    def _add_translated_copy(self, view, lang='fr_BE'):
+        self.env.flush_all()
+        self.env.cr.execute(
+            "UPDATE ir_ui_view SET arch_db = arch_db || jsonb_build_object(%s, arch_db->'en_US') WHERE id = %s",
+            [lang, view.id])
+        self.assertIn(lang, self._arch_db(view))
+
+    def _migrate(self):
+        self.env.flush_all()
+        self.migration.migrate(self.env.cr, '17.0.1.0.3')
+        self.env.invalidate_all()
+
+    def test_migration_declares_every_page_view(self):
+        self.assertEqual(len(self.migration.CHANGED_PAGES), 22)
+        self.assertEqual(len(set(self.migration.CHANGED_PAGES)), 22, 'duplicate in CHANGED_PAGES')
+        self.assertEqual(set(self.migration.CHANGED_PAGES), set(PAGES_104))
+        pages = _module_records(self.env, 'website.page')
+        names = {view.get_external_id()[view.id].split('.', 1)[1] for view in pages.view_id}
+        self.assertEqual(names, set(PAGES_104), 'every page view of the module, nothing else')
+        for name, view in self.page_views.items():
+            self.assertEqual(view.arch_fs, '%s/views/%s.xml' % (MODULE, name),
+                             'reset_arch("hard") re-reads arch_fs: it must be this page\'s file')
+
+    def test_upgraded_pages_have_the_104_arch(self):
+        # On this DB (upgraded from 1.0.3) only the migration can have brought these in (noupdate pages).
+        for name, view in self.page_views.items():
+            self._assert_104(name, view.arch)
+            self.assertFalse(view.arch_updated, name)
+            self.assertEqual(list(self._arch_db(view)), ['en_US'], name)
+        # layout.xml (not noupdate) got the WebP logos and menu icons from -u alone.
+        layout = self.env.ref(LAYOUT_XMLID)
+        self._assert_104('layout', layout.arch)
+        self.assertIn('logo-blue.webp', layout.arch)
+        self.assertIn('logo-white.webp', layout.arch)
+
+    def test_migration_restores_every_page_and_nothing_else(self):
+        for name in PAGES_104:
+            self._put_back_103(name)
+        for name in ('page_home', 'page_products', 'page_contact'):
+            self._add_translated_copy(self.page_views[name])
+        # An editor edit on a page of another website must survive.
+        other = self.env['website.page'].search([('view_id.key', 'not like', MODULE + '.%')]).filtered(
+            lambda page: page.view_id.arch.count('id="wrap"') == 1)[:1]
+        if other:
+            other.view_id.write({'arch': other.view_id.arch.replace('id="wrap"', 'id="wrap" data-qa-editor-edit="1"')})
+            self.assertIn('qa-editor-edit', other.view_id.arch)
+
+        with self.assertLogs(MIGRATION_104_LOGGER, 'INFO') as logs:
+            self._migrate()
+        output = '\n'.join(logs.output)
+        self.assertIn('22 page views reset to the 1.0.4 arch', output)
+        self.assertFalse([line for line in logs.output if line.startswith(('WARNING', 'ERROR'))], output)
+
+        b2b = self.env['website']._wk_b2b_ksa_get_website()
+        for name, view in self.page_views.items():
+            arch_db = self._arch_db(view)
+            self.assertEqual(list(arch_db), ['en_US'], '%s: translated copy survived' % name)
+            self._assert_104(name, arch_db['en_US'])
+            self._assert_104(name, view.arch)
+            self.assertFalse(view.arch_updated, name)
+            self.assertEqual(view.website_id, b2b, name)
+        if other:
+            self.assertIn('qa-editor-edit', other.view_id.arch, 'a page of another website was reset')
+
+    def test_migration_is_idempotent(self):
+        self._migrate()
+        first = {name: view.arch for name, view in self.page_views.items()}
+        self._migrate()
+        self.assertEqual({name: view.arch for name, view in self.page_views.items()}, first)
+
+    def test_missing_view_is_skipped_with_a_warning(self):
+        self._put_back_103('page_home')
+        self._put_back_103('page_contact')
+        self.env['ir.model.data'].search([('module', '=', MODULE), ('name', '=', 'page_contact')]).unlink()
+        with self.assertLogs(MIGRATION_104_LOGGER, 'INFO') as logs:
+            self._migrate()
+        output = '\n'.join(logs.output)
+        self.assertIn('view page_contact not found, not reset', output)
+        self.assertIn('21 page views reset to the 1.0.4 arch', output)
+        self._assert_104('page_home', self.page_views['page_home'].arch)
+        self.assertTrue(_old_raster_paths(self.page_views['page_contact'].arch),
+                        'a view whose xmlid is gone must not be touched')
+
+    def test_view_without_arch_fs_is_skipped_with_a_warning(self):
+        home = self._put_back_103('page_home')
+        self._add_translated_copy(home)
+        self._put_back_103('page_press')
+        home.arch_fs = False
+        with self.assertLogs(MIGRATION_104_LOGGER, 'INFO') as logs:
+            self._migrate()
+        output = '\n'.join(logs.output)
+        self.assertIn('has no arch_fs, not reset', output)
+        self.assertIn('21 page views reset to the 1.0.4 arch', output)
+        self.assertTrue(_old_raster_paths(home.arch), 'view without arch_fs must not be touched')
+        self.assertIn('fr_BE', self._arch_db(home), 'its translations must not be stripped')
+        self._assert_104('page_press', self.page_views['page_press'].arch)
+
+    def test_no_view_at_all_does_nothing(self):
+        self.env['ir.model.data'].search([('module', '=', MODULE), ('name', 'in', list(PAGES_104))]).unlink()
+        with self.assertLogs(MIGRATION_104_LOGGER, 'WARNING') as logs:
+            self._migrate()
+        self.assertEqual(len(logs.output), 22)
+        self.assertNotIn('reset to the 1.0.4 arch', '\n'.join(logs.output))
+
+
+@tagged('post_install', '-at_install')
+class TestKsaB2bWebpHttp(HttpCase):
+    """1.0.4 as served on B2B KSA: every picture of the 22 pages (and of the page CSS) is a .webp
+    answered 200 image/webp, the 1.0.3 .jpg/.png URLs are 404, the favicon is still not WebP."""
+    B2B_HOST = 'b2b-ksa-webp-qa.example.com'
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.b2b = cls.env['website']._wk_b2b_ksa_get_website()
+        cls.b2b.domain = 'https://' + cls.B2B_HOST
+        cls.env.registry.clear_cache()
+
+    def _open(self, path):
+        return self.url_open(path, headers={'Host': self.B2B_HOST})
+
+    def _css_images(self):
+        urls = set()
+        css_dir = os.path.join(os.path.dirname(IMG_DIR), 'css')
+        for root, _dirs, names in os.walk(css_dir):
+            for name in names:
+                if name.endswith('.css'):
+                    with open(os.path.join(root, name)) as handle:
+                        urls |= set(IMG_PATH_RE.findall(handle.read()))
+        return urls
+
+    def test_every_page_picture_is_served_as_webp(self):
+        seen = set()
+        for path in sorted(EXPECTED_URLS):
+            response = self._open(path)
+            self.assertEqual(response.status_code, 200, path)
+            self.assertIn('wks-p-', response.text, '%s not served by B2B KSA' % path)
+            self.assertFalse(_old_raster_paths(response.text), '%s: %s' % (path, _old_raster_paths(response.text)))
+            urls = set(IMG_PATH_RE.findall(response.text))
+            self.assertTrue(urls, path)
+            seen |= urls
+        css = self._css_images()
+        self.assertEqual(len(css), 3, 'about / press / products hero backgrounds')
+        seen |= css
+        on_disk = {name for name in os.listdir(IMG_DIR) if name.endswith('.webp')}
+        self.assertEqual({url.rsplit('/', 1)[1] for url in seen if url.endswith('.webp')}, on_disk,
+                         'every .webp of the module is shown on a page and nothing else is referenced')
+        for url in sorted(seen):
+            response = self._open(url)
+            self.assertEqual(response.status_code, 200, url)
+            self.assertEqual(response.headers.get('Content-Type'), 'image/webp', url)
+            self.assertEqual(response.content[:4] + response.content[8:12], b'RIFFWEBP', url)
+
+    def test_old_jpg_png_urls_are_gone(self):
+        # Every 1.0.3 name (each .webp under its old .jpg / .png name) is 404 now.
+        checked = 0
+        for name in sorted(os.listdir(IMG_DIR)):
+            if not name.endswith('.webp'):
+                continue
+            stem = name[:-len('.webp')]
+            old = stem + ('.jpg' if stem.startswith(PHOTO_PREFIXES) else '.png')
+            response = self._open('/wayakit_website_ksa_b2b/static/src/img/' + old)
+            self.assertEqual(response.status_code, 404, old)
+            checked += 1
+        self.assertEqual(checked, 75)
+
+    def test_favicon_is_not_webp(self):
+        response = self._open('/wayakit_website_ksa_b2b/static/src/img/favicon-wayakit.png')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers.get('Content-Type'), 'image/png')
+        html = self._open('/home').text
+        icons = re.findall(r'<link[^>]*rel="shortcut icon"[^>]*href="([^"]+)"|<link[^>]*href="([^"]+)"[^>]*rel="shortcut icon"', html)
+        hrefs = [a or b for a, b in icons]
+        self.assertTrue(hrefs, 'no favicon <link> on /home')
+        for href in hrefs:
+            self.assertNotIn('.webp', href)
+            icon = self._open(href)
+            self.assertEqual(icon.status_code, 200, href)
+            self.assertNotEqual(icon.headers.get('Content-Type'), 'image/webp', href)
+            self.assertNotEqual(icon.content[8:12], b'WEBP', href)
+        # No social-share image points to a WebP either (none is declared today).
+        self.assertNotRegex(html, r'og:image"[^>]*content="[^"]*/wayakit_website_ksa_b2b/[^"]*\.webp')

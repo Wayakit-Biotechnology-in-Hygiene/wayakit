@@ -21,7 +21,7 @@
                                 <div class="wks-stack wks-gap-14 wks-contact-channels">
                                     <a class="wks-glass wks-hover wks-contact-channel" href="https://wa.me/966545754908">
                                         <span class="wks-contact-channel-in">
-                                            <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-phone.png" alt="" aria-hidden="true" width="46" height="46"/></span>
+                                            <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-phone.webp" alt="" aria-hidden="true" width="46" height="46"/></span>
                                             <span class="wks-contact-channel-text">
                                                 <span class="wks-contact-channel-k">WHATSAPP · PHONE</span>
                                                 <span class="wks-contact-channel-v wks-tabular">+966 54 575 4908</span>
@@ -30,7 +30,7 @@
                                     </a>
                                     <a class="wks-glass wks-hover wks-contact-channel" href="mailto:contact@wayakit.com">
                                         <span class="wks-contact-channel-in">
-                                            <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-email.png" alt="" aria-hidden="true" width="46" height="46"/></span>
+                                            <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-email.webp" alt="" aria-hidden="true" width="46" height="46"/></span>
                                             <span class="wks-contact-channel-text">
                                                 <span class="wks-contact-channel-k">EMAIL</span>
                                                 <span class="wks-contact-channel-v wks-contact-channel-v--wrap">contact@wayakit.com</span>
@@ -39,7 +39,7 @@
                                     </a>
                                     <div class="wks-glass wks-contact-channel">
                                         <div class="wks-contact-channel-in">
-                                            <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-location.png" alt="" aria-hidden="true" width="46" height="46"/></span>
+                                            <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-location.webp" alt="" aria-hidden="true" width="46" height="46"/></span>
                                             <div class="wks-contact-channel-text">
                                                 <span class="wks-contact-channel-k">ADDRESS</span>
                                                 <span class="wks-contact-channel-v wks-contact-channel-v--addr">4700 KAUST, 23955 Thuwal, Saudi Arabia</span>
@@ -74,7 +74,7 @@
                                     <button type="submit" class="wks-btn wks-btn-pri wks-btn--lg wks-field--full"><span data-wks-solo="demo">Send — Book a DEMO</span><span data-wks-solo="quote" hidden="hidden">Send — Request a quotation</span><span data-wks-solo="question" hidden="hidden">Send — Other question</span></button>
                                     <span id="s_website_form_result" class="wks-field--full"/>
                                 </form>
-                                <div class="s_website_form_end_message d-none"><div class="wks-glass wks-r-lg wks-contact-done"><div class="wks-form-success"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-check.png" alt="" aria-hidden="true" width="42" height="42"/><span>Thank you! Our team will contact you soon. Prefer WhatsApp? +966 54 575 4908</span></div></div></div>
+                                <div class="s_website_form_end_message d-none"><div class="wks-glass wks-r-lg wks-contact-done"><div class="wks-form-success"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-check.webp" alt="" aria-hidden="true" width="42" height="42"/><span>Thank you! Our team will contact you soon. Prefer WhatsApp? +966 54 575 4908</span></div></div></div>
                             </div>
                         </div>
                     </section>

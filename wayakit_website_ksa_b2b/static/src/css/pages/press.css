@@ -4,7 +4,7 @@
 
 /* ---------------------------------------------------------------- hero */
 /* Design .wk-hero-light: background picture, no glass panel. */
-.wks-p-press .wks-press-hero{background:#f7fbfd url("/wayakit_website_ksa_b2b/static/src/img/hero-bg-press.jpg") center/cover no-repeat}
+.wks-p-press .wks-press-hero{background:#f7fbfd url("/wayakit_website_ksa_b2b/static/src/img/hero-bg-press.webp") center/cover no-repeat}
 .wks-p-press .wks-press-hero-in{display:flex;flex-direction:column;gap:16px;padding-block:88px 72px}
 .wks-p-press .wks-press-lead{max-width:680px;line-height:1.6}
 

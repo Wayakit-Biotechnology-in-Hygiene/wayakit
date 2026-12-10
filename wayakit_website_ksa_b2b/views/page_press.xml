@@ -25,7 +25,7 @@
                             <div class="wks-eyebrow wks-eyebrow--sky"><span>FEATURED</span><span class="wks-eyebrow-line" aria-hidden="true"/></div>
                             <div class="wks-glass wks-r-lg wks-press-feat">
                                 <div class="wks-press-feat-in">
-                                    <img class="wks-press-feat-img" src="/wayakit_website_ksa_b2b/static/src/img/press-aircraft-cabin.jpg" alt="Passenger aircraft cabin" width="1400" height="553" loading="eager"/>
+                                    <img class="wks-press-feat-img" src="/wayakit_website_ksa_b2b/static/src/img/press-aircraft-cabin.webp" alt="Passenger aircraft cabin" width="1400" height="553" loading="eager"/>
                                     <div class="wks-press-feat-body">
                                         <span class="wks-tag wks-tag--soft wks-press-tag">Aviation · −39% costs</span>
                                         <h2 class="wks-press-feat-title">WAYAKIT partners with SGS to provide sustainable aircraft cleaning solutions across Saudi Arabia</h2>
@@ -50,7 +50,7 @@
                             </div>
                             <div class="wks-press-split" data-wks-tabs="">
                                 <article id="wks-press-ksa-panel-0" class="wks-panel wks-press-card" role="tabpanel" data-wks-panel="k0" aria-labelledby="wks-press-ksa-tab-0">
-                                    <div class="wks-press-card-img"><img src="/wayakit_website_ksa_b2b/static/src/img/press-arab-news-esg-leadership.jpg" alt="Building with a planted green roof beside a road, from the Arab News article" width="960" height="501" loading="lazy"/></div>
+                                    <div class="wks-press-card-img"><img src="/wayakit_website_ksa_b2b/static/src/img/press-arab-news-esg-leadership.webp" alt="Building with a planted green roof beside a road, from the Arab News article" width="960" height="501" loading="lazy"/></div>
                                     <div class="wks-press-card-body">
                                         <span class="wks-tag wks-tag--soft wks-press-tag">93% biodegradable</span>
                                         <h3 class="wks-h3">WAYAKIT, a women-led biotech, among the companies redefining ESG leadership</h3>
@@ -60,7 +60,7 @@
                                     </div>
                                 </article>
                                 <article id="wks-press-ksa-panel-1" class="wks-panel wks-press-card" role="tabpanel" data-wks-panel="k1" aria-labelledby="wks-press-ksa-tab-1" hidden="hidden">
-                                    <div class="wks-press-card-img"><img src="/wayakit_website_ksa_b2b/static/src/img/press-sgs-aircraft-cleaning.jpg" alt="Cleaning crew at work in an aircraft cabin" width="600" height="399" loading="lazy"/></div>
+                                    <div class="wks-press-card-img"><img src="/wayakit_website_ksa_b2b/static/src/img/press-sgs-aircraft-cleaning.webp" alt="Cleaning crew at work in an aircraft cabin" width="600" height="399" loading="lazy"/></div>
                                     <div class="wks-press-card-body">
                                         <span class="wks-tag wks-tag--soft wks-press-tag">Aviation · −39% costs</span>
                                         <h3 class="wks-h3">WAYAKIT partners with SGS to provide sustainable aircraft cleaning solutions across Saudi Arabia</h3>
@@ -70,7 +70,7 @@
                                     </div>
                                 </article>
                                 <article id="wks-press-ksa-panel-2" class="wks-panel wks-press-card" role="tabpanel" data-wks-panel="k2" aria-labelledby="wks-press-ksa-tab-2" hidden="hidden">
-                                    <div class="wks-press-card-img"><img src="/wayakit_website_ksa_b2b/static/src/img/press-entrepreneur-taqadam-tales.jpg" alt="WAYAKIT founders holding WAYAKIT products" width="1600" height="1066" loading="lazy"/></div>
+                                    <div class="wks-press-card-img"><img src="/wayakit_website_ksa_b2b/static/src/img/press-entrepreneur-taqadam-tales.webp" alt="WAYAKIT founders holding WAYAKIT products" width="1500" height="999" loading="lazy"/></div>
                                     <div class="wks-press-card-body">
                                         <span class="wks-tag wks-tag--soft wks-press-tag">Air France · KLM</span>
                                         <h3 class="wks-h3">TAQADAM Tales: Biotech startup WAYAKIT is creating organic, non-toxic products that will help make travel safer</h3>
@@ -80,7 +80,7 @@
                                     </div>
                                 </article>
                                 <article id="wks-press-ksa-panel-3" class="wks-panel wks-press-card" role="tabpanel" data-wks-panel="k3" aria-labelledby="wks-press-ksa-tab-3" hidden="hidden">
-                                    <div class="wks-press-card-img"><img src="/wayakit_website_ksa_b2b/static/src/img/press-kaust-pilot-plant.jpg" alt="Inauguration of the WAYAKIT pilot production plant" width="1600" height="888" loading="lazy"/></div>
+                                    <div class="wks-press-card-img"><img src="/wayakit_website_ksa_b2b/static/src/img/press-kaust-pilot-plant.webp" alt="Inauguration of the WAYAKIT pilot production plant" width="1500" height="832" loading="lazy"/></div>
                                     <div class="wks-press-card-body">
                                         <span class="wks-tag wks-tag--soft wks-press-tag">20,000 L/day</span>
                                         <h3 class="wks-h3">WAYAKIT inaugurates pilot production facility</h3>
@@ -90,7 +90,7 @@
                                     </div>
                                 </article>
                                 <article id="wks-press-ksa-panel-4" class="wks-panel wks-press-card" role="tabpanel" data-wks-panel="k4" aria-labelledby="wks-press-ksa-tab-4" hidden="hidden">
-                                    <div class="wks-press-card-img"><img src="/wayakit_website_ksa_b2b/static/src/img/press-kaust-swissport-airports.jpg" alt="Swissport staff in protective suits disinfecting an airport bus" width="1280" height="960" loading="lazy"/></div>
+                                    <div class="wks-press-card-img"><img src="/wayakit_website_ksa_b2b/static/src/img/press-kaust-swissport-airports.webp" alt="Swissport staff in protective suits disinfecting an airport bus" width="1280" height="960" loading="lazy"/></div>
                                     <div class="wks-press-card-body">
                                         <span class="wks-tag wks-tag--soft wks-press-tag">3 airports</span>
                                         <h3 class="wks-h3">WAYAKIT and Swissport partner to protect travelers</h3>
@@ -100,7 +100,7 @@
                                     </div>
                                 </article>
                                 <article id="wks-press-ksa-panel-5" class="wks-panel wks-press-card" role="tabpanel" data-wks-panel="k5" aria-labelledby="wks-press-ksa-tab-5" hidden="hidden">
-                                    <div class="wks-press-card-img"><img src="/wayakit_website_ksa_b2b/static/src/img/press-arab-news-startup-of-the-week.jpg" alt="WAYAKIT founders with a WAYAKIT product" width="1300" height="766" loading="lazy"/></div>
+                                    <div class="wks-press-card-img"><img src="/wayakit_website_ksa_b2b/static/src/img/press-arab-news-startup-of-the-week.webp" alt="WAYAKIT founders with a WAYAKIT product" width="1300" height="766" loading="lazy"/></div>
                                     <div class="wks-press-card-body">
                                         <span class="wks-tag wks-tag--soft wks-press-tag">Incubated at KAUST</span>
                                         <h3 class="wks-h3">Startup of the week: WAYAKIT, the KAUST-incubated biotech</h3>
@@ -110,7 +110,7 @@
                                     </div>
                                 </article>
                                 <article id="wks-press-ksa-panel-6" class="wks-panel wks-press-card" role="tabpanel" data-wks-panel="k6" aria-labelledby="wks-press-ksa-tab-6" hidden="hidden">
-                                    <div class="wks-press-card-img"><img src="/wayakit_website_ksa_b2b/static/src/img/press-kaust-sweet-smell-of-success.jpg" alt="WAYAKIT laundry spray products on a display stand" width="1200" height="800" loading="lazy"/></div>
+                                    <div class="wks-press-card-img"><img src="/wayakit_website_ksa_b2b/static/src/img/press-kaust-sweet-smell-of-success.webp" alt="WAYAKIT laundry spray products on a display stand" width="1200" height="800" loading="lazy"/></div>
                                     <div class="wks-press-card-body">
                                         <span class="wks-tag wks-tag--soft wks-press-tag">Born at KAUST</span>
                                         <h3 class="wks-h3">WAYAKIT: The sweet smell of success</h3>
@@ -142,7 +142,7 @@
                             </div>
                             <div class="wks-press-split" data-wks-tabs="">
                                 <article id="wks-press-int-panel-0" class="wks-panel wks-press-card" role="tabpanel" data-wks-panel="i0" aria-labelledby="wks-press-int-tab-0">
-                                    <div class="wks-press-card-img"><img src="/wayakit_website_ksa_b2b/static/src/img/press-conecta-exatec-award-2026.jpg" alt="Luisa Javier in the WAYAKIT laboratory" width="600" height="316" loading="lazy"/></div>
+                                    <div class="wks-press-card-img"><img src="/wayakit_website_ksa_b2b/static/src/img/press-conecta-exatec-award-2026.webp" alt="Luisa Javier in the WAYAKIT laboratory" width="600" height="316" loading="lazy"/></div>
                                     <div class="wks-press-card-body">
                                         <span class="wks-tag wks-tag--soft wks-press-tag">EXATEC Award 2026</span>
                                         <h3 class="wks-h3">Luisa Javier, WAYAKIT co-founder, receives the EXATEC Merit Award 2026</h3>
@@ -152,7 +152,7 @@
                                     </div>
                                 </article>
                                 <article id="wks-press-int-panel-1" class="wks-panel wks-press-card" role="tabpanel" data-wks-panel="i1" aria-labelledby="wks-press-int-tab-1" hidden="hidden">
-                                    <div class="wks-press-card-img"><img src="/wayakit_website_ksa_b2b/static/src/img/press-conecta-tec-internships.jpg" alt="Tec de Monterrey students during their internship at WAYAKIT" width="600" height="316" loading="lazy"/></div>
+                                    <div class="wks-press-card-img"><img src="/wayakit_website_ksa_b2b/static/src/img/press-conecta-tec-internships.webp" alt="Tec de Monterrey students during their internship at WAYAKIT" width="600" height="316" loading="lazy"/></div>
                                     <div class="wks-press-card-body">
                                         <span class="wks-tag wks-tag--soft wks-press-tag">−50% production time</span>
                                         <h3 class="wks-h3">Tec Campus Cuernavaca students do internships at the WAYAKIT plant</h3>
@@ -162,7 +162,7 @@
                                     </div>
                                 </article>
                                 <article id="wks-press-int-panel-2" class="wks-panel wks-press-card" role="tabpanel" data-wks-panel="i2" aria-labelledby="wks-press-int-tab-2" hidden="hidden">
-                                    <div class="wks-press-card-img"><img src="/wayakit_website_ksa_b2b/static/src/img/press-a21-aircraft-30-seconds.jpg" alt="Cleaning an aircraft surface with a WAYAKIT product" width="1280" height="708" loading="lazy"/></div>
+                                    <div class="wks-press-card-img"><img src="/wayakit_website_ksa_b2b/static/src/img/press-a21-aircraft-30-seconds.webp" alt="Cleaning an aircraft surface with a WAYAKIT product" width="1280" height="708" loading="lazy"/></div>
                                     <div class="wks-press-card-body">
                                         <span class="wks-tag wks-tag--soft wks-press-tag">30 seconds</span>
                                         <h3 class="wks-h3">How to clean and disinfect an aircraft in 30 seconds</h3>
@@ -172,7 +172,7 @@
                                     </div>
                                 </article>
                                 <article id="wks-press-int-panel-3" class="wks-panel wks-press-card" role="tabpanel" data-wks-panel="i3" aria-labelledby="wks-press-int-tab-3" hidden="hidden">
-                                    <div class="wks-press-card-img"><img src="/wayakit_website_ksa_b2b/static/src/img/press-conecta-alumna-aviation-cleaning.jpg" alt="WAYAKIT founders working in the laboratory" width="600" height="316" loading="lazy"/></div>
+                                    <div class="wks-press-card-img"><img src="/wayakit_website_ksa_b2b/static/src/img/press-conecta-alumna-aviation-cleaning.webp" alt="WAYAKIT founders working in the laboratory" width="600" height="316" loading="lazy"/></div>
                                     <div class="wks-press-card-body">
                                         <span class="wks-tag wks-tag--soft wks-press-tag">Aviation</span>
                                         <h3 class="wks-h3">Tec alumna starts up with WAYAKIT in aero-commercial cleaning</h3>
@@ -182,7 +182,7 @@
                                     </div>
                                 </article>
                                 <article id="wks-press-int-panel-4" class="wks-panel wks-press-card" role="tabpanel" data-wks-panel="i4" aria-labelledby="wks-press-int-tab-4" hidden="hidden">
-                                    <div class="wks-press-card-img"><img src="/wayakit_website_ksa_b2b/static/src/img/press-lideres-mexicanos-369.jpg" alt="Cover of Líderes Mexicanos, edition 369" width="1174" height="1495" loading="lazy"/></div>
+                                    <div class="wks-press-card-img"><img src="/wayakit_website_ksa_b2b/static/src/img/press-lideres-mexicanos-369.webp" alt="Cover of Líderes Mexicanos, edition 369" width="1174" height="1495" loading="lazy"/></div>
                                     <div class="wks-press-card-body">
                                         <span class="wks-tag wks-tag--soft wks-press-tag">Edition 369</span>
                                         <h3 class="wks-h3">WAYAKIT in Líderes Mexicanos, edition 369 (p. 90)</h3>
@@ -192,7 +192,7 @@
                                     </div>
                                 </article>
                                 <article id="wks-press-int-panel-5" class="wks-panel wks-press-card" role="tabpanel" data-wks-panel="i5" aria-labelledby="wks-press-int-tab-5" hidden="hidden">
-                                    <div class="wks-press-card-img"><img src="/wayakit_website_ksa_b2b/static/src/img/press-revista-contacto-uniandes.jpg" alt="Sandra Medina and Luisa Javier in the laboratory" width="903" height="604" loading="lazy"/></div>
+                                    <div class="wks-press-card-img"><img src="/wayakit_website_ksa_b2b/static/src/img/press-revista-contacto-uniandes.webp" alt="Sandra Medina and Luisa Javier in the laboratory" width="903" height="604" loading="lazy"/></div>
                                     <div class="wks-press-card-body">
                                         <span class="wks-tag wks-tag--soft wks-press-tag">TAQADAM</span>
                                         <h3 class="wks-h3">A Los Andes alumna and a Mexican engineer create a biotech product at KAUST</h3>
