@@ -16,9 +16,16 @@ page_home and page_certifications.
 1.0.3: the /science section is called "Science & proof" (was "Science & certifications", next to
 "Certifications" in the menu): header/footer labels, eyebrow, view name and meta title; the 1.0.3
 migration resets only page_science; the /science URL and the /certifications page are unchanged.
+1.0.4: every page picture is a .webp (same stem; favicon-wayakit.png is the only PNG left), sized ~2x
+its largest rendered width; only the image paths and 7 width/height attributes changed in the views
+and CSS (checked against git a1fc7ea, the last 1.0.3 commit); the 1.0.4 migration resets the 22
+page views. WebP headers (VP8 / VP8L / VP8X) are read with the standard library; the optional
+quality check (PSNR against the 1.0.3 original) needs Pillow and is skipped without it.
 """
 import ast
 import hashlib
+import io
+import math
 import os
 import re
 import struct
@@ -483,7 +490,8 @@ CLIENTS = ('sgs', 'swissport', 'saudia', 'petco', 'kaust')
 TIERS = ('green', 'blue', 'bronze', 'silver', 'gold', 'platinum')
 # 1.0.2: the seals got new names (1.0.1 overwrote the design seals under the old names and browsers kept
 # their cached copy for a day). The old names must never come back for any content.
-SEAL_FILE = 'seal-circle-%s.png'
+SEAL_FILE = 'seal-circle-%s.webp'
+SEAL_FILE_102 = 'seal-circle-%s.png'  # 1.0.2-1.0.3 name, before WebP (1.0.4)
 OLD_SEAL_FILE = 'seal-%s-circle.png'
 SEAL_RENAME_BASE = '79b2fb2'  # mainTest commit of 1.0.1: the seals under their old names
 CHANGED_PAGES_102 = ('page_home', 'page_certifications')
@@ -505,7 +513,7 @@ SASO_CERT_LINE = ('<span class="wks-regs-k">Certificate No.</span> <b class="wks
 SCIENCE_SASO_TEXT = ('Product Conformity Certificate (COC) No. %s · Technical Regulation for Detergents.'
                      % SASO_CERT_NO)
 # press-*.jpg images that are NOT B2B MX article photos (design pictures used before 1.0.1).
-PRESS_NOT_FROM_MX = {'press-aircraft-cabin.jpg'}
+PRESS_NOT_FROM_MX = {'press-aircraft-cabin.webp'}
 
 
 def _read(path, mode='r'):
@@ -536,17 +544,58 @@ def _md5(path):
     return hashlib.md5(_read(path, 'rb')).hexdigest()
 
 
+def _bytes(path_or_data):
+    return path_or_data if isinstance(path_or_data, bytes) else _read(path_or_data, 'rb')
+
+
 def _png_info(path):
-    """(width, height, colour type, has tRNS chunk) from the PNG header, no Pillow."""
-    data = _read(path, 'rb')
-    assert data[:8] == b'\x89PNG\r\n\x1a\n', path
+    """(width, height, colour type, has tRNS chunk) from the PNG header, no Pillow.
+    Takes a path or the file's bytes (1.0.3 originals read from git)."""
+    data = _bytes(path)
+    assert data[:8] == b'\x89PNG\r\n\x1a\n', path if isinstance(path, str) else 'PNG bytes'
     width, height, _depth, ctype = struct.unpack('>IIBB', data[16:26])
     return width, height, ctype, b'tRNS' in data
 
 
+def _webp_info(path):
+    """(width, height, has alpha, 'lossy'|'lossless') from the WebP RIFF header, no Pillow.
+    VP8 = lossy without alpha; VP8L = lossless (alpha_is_used bit); VP8X = extended (alpha flag,
+    lossy + ALPH chunk or lossless inside)."""
+    data = _bytes(path)
+    where = path if isinstance(path, str) else 'WebP bytes'
+    assert data[:4] == b'RIFF' and data[8:12] == b'WEBP', '%s is not a WebP file' % where
+    (riff_size,) = struct.unpack('<I', data[4:8])
+    assert riff_size + 8 == len(data), '%s: RIFF size %s != file size %s (truncated?)' % (where, riff_size + 8, len(data))
+    chunk = data[12:16]
+    if chunk == b'VP8 ':
+        assert data[23:26] == b'\x9d\x01\x2a', '%s: bad VP8 start code' % where
+        width, height = struct.unpack('<HH', data[26:30])
+        return width & 0x3FFF, height & 0x3FFF, False, 'lossy'
+    if chunk == b'VP8L':
+        assert data[20] == 0x2F, '%s: bad VP8L signature' % where
+        (bits,) = struct.unpack('<I', data[21:25])
+        return (bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1, bool((bits >> 28) & 1), 'lossless'
+    if chunk == b'VP8X':
+        flags = data[20]
+        width = int.from_bytes(data[24:27], 'little') + 1
+        height = int.from_bytes(data[27:30], 'little') + 1
+        assert not flags & 0x02, '%s: animated WebP' % where
+        chunks, i = [], 30
+        while i + 8 <= len(data):
+            name, (size,) = data[i:i + 4], struct.unpack('<I', data[i + 4:i + 8])
+            chunks.append(name)
+            i += 8 + size + (size & 1)
+        kind = 'lossless' if b'VP8L' in chunks else 'lossy'
+        alpha = bool(flags & 0x10)
+        if alpha and kind == 'lossy':
+            assert b'ALPH' in chunks, '%s: alpha flag without ALPH chunk' % where
+        return width, height, alpha, kind
+    raise AssertionError('%s: unknown WebP chunk %r' % (where, chunk))
+
+
 def _jpeg_size(path):
-    data = _read(path, 'rb')
-    assert data[:2] == b'\xff\xd8', path
+    data = _bytes(path)
+    assert data[:2] == b'\xff\xd8', path if isinstance(path, str) else 'JPEG bytes'
     i = 2
     while i < len(data):
         while data[i] == 0xFF:
@@ -563,10 +612,14 @@ def _jpeg_size(path):
     raise AssertionError('no SOF marker in %s' % path)
 
 
-def _image_size(path):
+def _image_size(path, data=None):
+    """(width, height) of a .webp / .png / .jpg file (or of `data`, its bytes, named `path`)."""
+    source = path if data is None else data
+    if path.endswith('.webp'):
+        return _webp_info(source)[:2]
     if path.endswith('.png'):
-        return _png_info(path)[:2]
-    return _jpeg_size(path)
+        return _png_info(source)[:2]
+    return _jpeg_size(source)
 
 
 def _src_name(img, prefix=IMG_URL):
@@ -633,13 +686,13 @@ class TestPageAssets(unittest.TestCase):
 
     def test_manifest_version_and_migration_file(self):
         manifest = ast.literal_eval(_read(os.path.join(MODULE_DIR, '__manifest__.py')))
-        self.assertEqual(manifest['version'], '17.0.1.0.3')
-        # The 1.0.1 and 1.0.2 migrations stay (DBs still on 1.0.0 run all three, in order).
-        for version in ('17.0.1.0.1', '17.0.1.0.2', '17.0.1.0.3'):
+        self.assertEqual(manifest['version'], '17.0.1.0.4')
+        # The earlier migrations stay (DBs still on 1.0.0 run all of them, in order).
+        for version in ('17.0.1.0.1', '17.0.1.0.2', '17.0.1.0.3', '17.0.1.0.4'):
             path = os.path.join(MODULE_DIR, 'migrations', version, 'post-migrate.py')
             self.assertTrue(os.path.isfile(path), path)
         self.assertEqual(sorted(os.listdir(os.path.join(MODULE_DIR, 'migrations'))),
-                         ['17.0.1.0.1', '17.0.1.0.2', '17.0.1.0.3'])
+                         ['17.0.1.0.1', '17.0.1.0.2', '17.0.1.0.3', '17.0.1.0.4'])
         script = os.path.join(MODULE_DIR, 'migrations', '17.0.1.0.1', 'post-migrate.py')
         self.assertTrue(os.path.isfile(script), script)
         tree = ast.parse(_read(script))
@@ -697,15 +750,15 @@ class TestPageAssets(unittest.TestCase):
             imgs = box.findall('img')
             self.assertEqual(len(imgs), 1, client)
             img = imgs[0]
-            file = 'client-%s.png' % client
+            file = 'client-%s.webp' % client
             self.assertEqual(_src_name(img), file)
             alt = img.get('alt') or ''
             self.assertTrue(alt.endswith('logo'), alt)
             self.assertIn(client if client != 'kaust' else 'KAUST', alt if client == 'kaust' else alt.lower())
             self.assertEqual(img.get('loading'), 'lazy', client)
-            width, height, ctype, trns = _png_info(os.path.join(IMG_DIR, file))
+            width, height, alpha, _kind = _webp_info(os.path.join(IMG_DIR, file))
             self.assertEqual((img.get('width'), img.get('height')), (str(width), str(height)), file)
-            self.assertTrue(ctype in (4, 6) or trns, '%s has no transparency' % file)
+            self.assertTrue(alpha, '%s has no transparency' % file)
             self.assertLessEqual(height, 120, file)
         for bracket in ('[SGS]', '[Swissport]', '[Saudia]', '[Petco]', '[KAUST]'):
             self.assertNotIn(bracket, _read(os.path.join(MODULE_DIR, 'views', 'page_home.xml')))
@@ -722,7 +775,11 @@ class TestPageAssets(unittest.TestCase):
             hits = {nota for url, nota in mx.items() if _same_article(url, link)}
             self.assertEqual(len(hits), 1, '%s %s (%s): MX matches %s' % (view, file, link, hits))
             nota = hits.pop()
-            self.assertEqual(_md5(os.path.join(IMG_DIR, file)), _md5(os.path.join(MX_DIR, 'static/src/img', nota)),
+            # 1.0.4: the card shows the WebP of the 1.0.3 file, which was byte-identical to the MX photo.
+            original = _git_blob(WEBP_BASE, 'static/src/img/' + _original_103(file))
+            if original is None:
+                self.skipTest('git or commit %s not available' % WEBP_BASE)
+            self.assertEqual(hashlib.md5(original).hexdigest(), _md5(os.path.join(MX_DIR, 'static/src/img', nota)),
                              '%s %s is not the MX photo %s of article %s' % (view, file, nota, link))
             matched.append((view, file, nota))
         self.assertEqual(len([m for m in matched if m[0] == 'page_home']), 5)
@@ -739,9 +796,16 @@ class TestPageAssets(unittest.TestCase):
             self.assertNotIn('Reference image', alt, file)
 
     def test_founders_are_mx_portraits(self):
-        expected = {'founder-luisa-javier.png': 'retrato-luisa.png', 'founder-sandra-medina.png': 'retrato-sandra.png'}
+        expected = {'founder-luisa-javier.webp': 'retrato-luisa.png', 'founder-sandra-medina.webp': 'retrato-sandra.png'}
         for ksa, mx in expected.items():
-            self.assertEqual(_md5(os.path.join(IMG_DIR, ksa)), _md5(os.path.join(MX_DIR, 'static/src/img', mx)), ksa)
+            # 1.0.4: WebP of the 1.0.3 PNG, which was byte-identical to the MX portrait.
+            original = _git_blob(WEBP_BASE, 'static/src/img/' + _original_103(ksa))
+            if original is None:
+                self.skipTest('git or commit %s not available' % WEBP_BASE)
+            self.assertEqual(hashlib.md5(original).hexdigest(), _md5(os.path.join(MX_DIR, 'static/src/img', mx)), ksa)
+            width, height, alpha, _kind = _webp_info(os.path.join(IMG_DIR, ksa))
+            self.assertEqual((width, height), (280, 280), ksa)
+            self.assertTrue(alpha, '%s lost its transparency' % ksa)
         for view in ('page_about', 'page_home'):
             files = [_src_name(img) for img in _view(view).iter('img')]
             for ksa in expected:
@@ -754,16 +818,20 @@ class TestPageAssets(unittest.TestCase):
         hashes = set()
         for tier in TIERS:
             path = os.path.join(IMG_DIR, SEAL_FILE % tier)
-            width, height, ctype, trns = _png_info(path)
-            self.assertEqual(width, height, path)
-            self.assertTrue(300 <= width <= 800, (path, width))
-            self.assertTrue(ctype in (4, 6) or trns, '%s lost its transparency' % path)
+            width, height, alpha, _kind = _webp_info(path)
+            # 1.0.4: 240 px = 2x the largest rendered seal (116 px on /certifications).
+            self.assertEqual((width, height), (240, 240), path)
+            self.assertTrue(alpha, '%s lost its transparency' % path)
             self.assertLess(os.path.getsize(path), 150 * 1024, path)
             hashes.add(_md5(path))
-            # Not a copy of the Spanish MX seal ("VERDE", "Wayakit" lowercase).
+            # The 1.0.3 original it comes from is not a copy of the Spanish MX seal ("VERDE", "Wayakit" lowercase).
+            original = _git_blob(WEBP_BASE, 'static/src/img/' + SEAL_FILE_102 % tier)
+            if original is None:
+                self.skipTest('git or commit %s not available' % WEBP_BASE)
             for mx in os.listdir(os.path.join(MX_DIR, 'static/src/img')):
                 if mx.startswith('circulo-'):
-                    self.assertNotEqual(_md5(path), _md5(os.path.join(MX_DIR, 'static/src/img', mx)), (path, mx))
+                    self.assertNotEqual(hashlib.md5(original).hexdigest(),
+                                        _md5(os.path.join(MX_DIR, 'static/src/img', mx)), (path, mx))
         self.assertEqual(len(hashes), 6, 'two tiers share the same seal file')
 
     def test_certifications_hero_rings_hold_their_seal(self):
@@ -807,10 +875,10 @@ class TestPageAssets(unittest.TestCase):
             cap = lambda s: int(re.search(r'max-height:(\d+)px', s).group(1))
             self.assertGreater(cap(k), cap(b))
         imgs = {_src_name(i): i for i in _view('page_home').iter('img')}
-        self.assertIn('wks-home-logo-kaust', _classes(imgs['client-kaust.png']))
+        self.assertIn('wks-home-logo-kaust', _classes(imgs['client-kaust.webp']))
         self.assertNotIn('wks-home-logo-kaust', ''.join(
-            ' '.join(_classes(i)) for f, i in imgs.items() if f != 'client-kaust.png'))
-        self.assertEqual(imgs['client-sgs.png'].get('alt'), 'Saudi Ground Services (SGS) logo')
+            ' '.join(_classes(i)) for f, i in imgs.items() if f != 'client-kaust.webp'))
+        self.assertEqual(imgs['client-sgs.webp'].get('alt'), 'Saudi Ground Services (SGS) logo')
 
     def test_press_photo_crop_keeps_heads(self):
         # The MX article photos are portraits/people shots: the cover crop of the card frames
@@ -828,7 +896,7 @@ class TestPageAssets(unittest.TestCase):
     def test_contacto_link_points_to_page_41(self):
         root = _view('page_press')
         parents = _parents(root)
-        img = [i for i in root.iter('img') if _src_name(i) == 'press-revista-contacto-uniandes.jpg']
+        img = [i for i in root.iter('img') if _src_name(i) == 'press-revista-contacto-uniandes.webp']
         self.assertEqual(len(img), 1)
         link = _card_link(img[0], parents)
         self.assertTrue(link.endswith('.pdf#page=41'), link)
@@ -915,14 +983,81 @@ def _migration(version):
     return path, _read(path)
 
 
+_GIT_BLOBS = {}
+
+
 def _git_blob(rev, relpath):
-    """Bytes of <rev>:<module>/<relpath> from git, or None when git / the commit is not available."""
+    """Bytes of <rev>:<module>/<relpath> from git, or None when git / the commit is not available.
+    Cached: the 1.0.4 checks read the same 1.0.3 originals many times."""
+    import subprocess
+    if (rev, relpath) not in _GIT_BLOBS:
+        try:
+            _GIT_BLOBS[rev, relpath] = subprocess.run(['git', '-C', MODULE_DIR, 'show', '%s:./%s' % (rev, relpath)],
+                                                      capture_output=True, check=True, timeout=30).stdout
+        except (OSError, subprocess.SubprocessError):
+            _GIT_BLOBS[rev, relpath] = None
+    return _GIT_BLOBS[rev, relpath]
+
+
+# 1.0.4: pictures converted to WebP. a1fc7ea = mainTest commit of 1.0.3, the last one with the .jpg/.png files.
+WEBP_BASE = 'a1fc7ea'
+# Raster files kept as they are: used outside the page, where WebP support is not guaranteed.
+# favicon-wayakit.png: models/website.py stores it as the website favicon (Odoo turns it into an .ico).
+KEPT_RASTER = ('favicon-wayakit.png',)
+# <img> whose width/height attributes were the file's pixel size and that 1.0.4 resized: (old, new).
+RESIZED_ATTRS_104 = {
+    'press-entrepreneur-taqadam-tales.webp': ((1600, 1066), (1500, 999)),
+    'press-kaust-pilot-plant.webp': ((1600, 888), (1500, 832)),
+    'market-automotive.webp': ((1400, 788), (1000, 563)),
+    'market-household.webp': ((1400, 788), (1000, 563)),
+    'market-pets.webp': ((1400, 788), (1000, 563)),
+}
+# Pixel width of the WebP of every picture 1.0.4 downscaled (~2x its largest rendered CSS width at
+# 1440 px); every other picture keeps its 1.0.3 size (already <= 2x, never upscaled).
+WIDTH_104 = {
+    'logo-blue.webp': 360, 'logo-white.webp': 360,          # header/footer 178x44
+    'logo-women-owned.webp': 280,                           # 60 (home) / 140 (about)
+    'founder-luisa-javier.webp': 280, 'founder-sandra-medina.webp': 280,  # 80 / 140
+    'market-automotive.webp': 1000, 'market-household.webp': 1000, 'market-pets.webp': 1000,
+    'press-entrepreneur-taqadam-tales.webp': 1500, 'press-kaust-pilot-plant.webp': 1500,
+}
+WIDTH_104.update({SEAL_FILE % t: 240 for t in TIERS})       # 76 / 112 / 116
+ICON_WIDTH_104 = 112                                          # ico-*: 38-53 px
+OLD_IMG_RE = re.compile(r'(wayakit_website_ksa_b2b/static/src/img/)([A-Za-z0-9_\-]+)\.(jpg|png)\b')
+
+
+def _original_103(webp_name):
+    """Name of the 1.0.3 file a WebP comes from (same stem, .jpg or .png), from git WEBP_BASE."""
+    stem = webp_name[:-len('.webp')]
+    for ext in ('.jpg', '.png'):
+        if _git_blob(WEBP_BASE, 'static/src/img/' + stem + ext):
+            return stem + ext
+    raise AssertionError('no 1.0.3 original for %s in %s' % (webp_name, WEBP_BASE))
+
+
+def _to_104(text):
+    """`text` (a 1.0.3 view/CSS file) with exactly the 1.0.4 changes: every module picture path
+    .jpg/.png -> .webp (KEPT_RASTER untouched) and the width/height of the resized pictures."""
+    def webp(match):
+        name = match.group(2) + '.' + match.group(3)
+        return match.group(0) if name in KEPT_RASTER else match.group(1) + match.group(2) + '.webp'
+    text = OLD_IMG_RE.sub(webp, text)
+    for name, ((old_w, old_h), (new_w, new_h)) in RESIZED_ATTRS_104.items():
+        text = re.sub(r'(/static/src/img/%s"[^>]*? width=")%d(" height=")%d"' % (re.escape(name), old_w, old_h),
+                      r'\g<1>%d\g<2>%d"' % (new_w, new_h), text)
+    return text
+
+
+def _git_files(rev, subdir=''):
+    """Module-relative paths of the files tracked at `rev` under `subdir`, or None without git."""
     import subprocess
     try:
-        return subprocess.run(['git', '-C', MODULE_DIR, 'show', '%s:./%s' % (rev, relpath)],
-                              capture_output=True, check=True, timeout=30).stdout
+        # Without --full-name, ls-tree prints the paths relative to the -C directory (the module).
+        out = subprocess.run(['git', '-C', MODULE_DIR, 'ls-tree', '-r', '--name-only', rev, './' + subdir],
+                             capture_output=True, check=True, timeout=30, text=True).stdout
     except (OSError, subprocess.SubprocessError):
         return None
+    return sorted(out.splitlines()) or None
 
 
 class TestRelease102(unittest.TestCase):
@@ -945,7 +1080,7 @@ class TestRelease102(unittest.TestCase):
     def test_migrations_flush_before_the_raw_update(self):
         # reset_arch only writes the ORM cache: without the flush BEFORE the UPDATE, the later
         # invalidate flushes reset_arch over the UPDATE and the translated copies come back.
-        for version in ('17.0.1.0.1', '17.0.1.0.2', '17.0.1.0.3'):
+        for version in ('17.0.1.0.1', '17.0.1.0.2', '17.0.1.0.3', '17.0.1.0.4'):
             _path, text = _migration(version)
             reset = text.index("views.reset_arch('hard')")  # the call, not the comment
             flush = text.index('views.flush_recordset()')
@@ -974,6 +1109,7 @@ class TestRelease102(unittest.TestCase):
         on_disk = set(os.listdir(IMG_DIR))
         for tier in TIERS:
             self.assertNotIn(OLD_SEAL_FILE % tier, on_disk)
+            self.assertNotIn(SEAL_FILE_102 % tier, on_disk, '1.0.4: the PNG seal must be gone (WebP only)')
             self.assertIn(SEAL_FILE % tier, on_disk)
         self.assertEqual(sorted(f for f in on_disk if f.startswith('seal-')), sorted(SEAL_FILE % t for t in TIERS))
         sources = (_files('views', ('.xml',)) + _files('data', ('.xml',)) + _files('models', ('.py',))
@@ -987,12 +1123,14 @@ class TestRelease102(unittest.TestCase):
             self.assertFalse(old.findall(_read(path)), os.path.relpath(path, MODULE_DIR))
 
     def test_renamed_seals_keep_the_101_bytes(self):
-        # Rename only: same content as 1.0.1 (the real English seals), new name.
+        # Rename only: same content as 1.0.1 (the real English seals), new name. Since 1.0.4 the module
+        # holds the WebP, so the 1.0.2 rename is checked between the two commits in git.
         for tier in TIERS:
             blob = _git_blob(SEAL_RENAME_BASE, 'static/src/img/' + OLD_SEAL_FILE % tier)
-            if blob is None:
-                self.skipTest('git or commit %s not available' % SEAL_RENAME_BASE)
-            self.assertEqual(hashlib.md5(blob).hexdigest(), _md5(os.path.join(IMG_DIR, SEAL_FILE % tier)), tier)
+            renamed = _git_blob(WEBP_BASE, 'static/src/img/' + SEAL_FILE_102 % tier)
+            if blob is None or renamed is None:
+                self.skipTest('git or commits %s / %s not available' % (SEAL_RENAME_BASE, WEBP_BASE))
+            self.assertEqual(hashlib.md5(blob).hexdigest(), hashlib.md5(renamed).hexdigest(), tier)
 
     def test_certified_companies_section_removed(self):
         for path in _files('views', ('.xml',)):
@@ -1031,8 +1169,9 @@ class TestRelease102(unittest.TestCase):
         end = before.index('</section>', start) + len('</section>')
         expected = before[:start].rstrip() + before[end:]
         for tier in TIERS:
-            expected = expected.replace(OLD_SEAL_FILE % tier, SEAL_FILE % tier)
-        self.assertEqual(expected, _read(os.path.join(MODULE_DIR, 'views', 'page_certifications.xml')))
+            expected = expected.replace(OLD_SEAL_FILE % tier, SEAL_FILE_102 % tier)
+        # + the 1.0.4 WebP paths (and nothing else).
+        self.assertEqual(_to_104(expected), _read(os.path.join(MODULE_DIR, 'views', 'page_certifications.xml')))
 
     def test_home_only_seal_paths_changed(self):
         before = _git_blob(SEAL_RENAME_BASE, 'views/page_home.xml')
@@ -1040,8 +1179,9 @@ class TestRelease102(unittest.TestCase):
             self.skipTest('git or commit %s not available' % SEAL_RENAME_BASE)
         expected = before.decode('utf-8')
         for tier in TIERS:
-            expected = expected.replace(OLD_SEAL_FILE % tier, SEAL_FILE % tier)
-        self.assertEqual(expected, _read(os.path.join(MODULE_DIR, 'views', 'page_home.xml')))
+            expected = expected.replace(OLD_SEAL_FILE % tier, SEAL_FILE_102 % tier)
+        # + the 1.0.4 WebP paths and resized press photo attributes (and nothing else).
+        self.assertEqual(_to_104(expected), _read(os.path.join(MODULE_DIR, 'views', 'page_home.xml')))
 
 # 1.0.3: the /science section label. The old one sat next to "Certifications" in the menu.
 SCIENCE_LABEL = 'Science & proof'
@@ -1166,7 +1306,8 @@ class TestRelease103(unittest.TestCase):
             for old, new in pairs:
                 self.assertEqual(expected.count(old), 1, '%s: %s' % (relpath, old))
                 expected = expected.replace(old, new)
-            self.assertEqual(expected, _read(os.path.join(MODULE_DIR, relpath)), relpath)
+            # + the 1.0.4 WebP paths (layout.xml logos and menu icons).
+            self.assertEqual(_to_104(expected), _read(os.path.join(MODULE_DIR, relpath)), relpath)
 
     def test_migration_103_declares_only_science(self):
         path, text = _migration('17.0.1.0.3')
@@ -1201,6 +1342,320 @@ class TestRelease103(unittest.TestCase):
             if OLD_SCIENCE_LABEL_RE.search(_read(path)):
                 hits.append(rel)
         self.assertEqual(hits, [os.path.join('migrations', '17.0.1.0.3', 'post-migrate.py')])
+
+
+# 1.0.4: pictures as WebP. Every page view changed (all 22 show at least one icon).
+CHANGED_PAGES_104 = (
+    'page_home', 'page_products', 'page_science', 'page_certifications', 'page_about', 'page_contact',
+    'page_press',
+) + INDUSTRY_PAGES + SECTOR_PAGES
+# Lowest PSNR (dB, RGB composited on white and on black) of a WebP against its 1.0.3 original
+# downscaled to the same size: ~40 dB = invisible, < 30 dB = visible artefacts. Measured at 1.0.4:
+# photos 36.4-44.2, alpha graphics 29.8 (client-kaust, 144x47, same size) -45.4.
+MIN_PSNR_PHOTO = 35.0
+MIN_PSNR_ALPHA = 29.0
+
+
+def _text_sources():
+    """Every file that can carry an image path: views, data, models, controllers, static (no img),
+    manifest, plus the out-of-git claude-docs (assets.json, generators) where they exist."""
+    sources = (_files('views', ('.xml',)) + _files('data', ('.xml', '.csv')) + _files('models', ('.py',))
+               + _files('controllers', ('.py',)) + _files('static/src', ('.css', '.scss', '.js', '.xml'))
+               + _files('claude-docs/gen', ('.py',)) + [os.path.join(MODULE_DIR, '__manifest__.py')])
+    assets = os.path.join(MODULE_DIR, 'claude-docs', 'assets.json')
+    if os.path.isfile(assets):
+        sources.append(assets)
+    return [p for p in sources if '__pycache__' not in p]
+
+
+def _page_images(text):
+    """Every module picture a view/CSS text references, in order, duplicates kept."""
+    return re.findall(r'/wayakit_website_ksa_b2b/static/src/img/([A-Za-z0-9_.\-]+)', text)
+
+
+def _img_attrs(text):
+    """[(file, width, height)] of every <img> of a view text that has both attributes."""
+    out = []
+    for tag in re.findall(r'<img\b[^>]*>', text):
+        src = re.search(r'src="/wayakit_website_ksa_b2b/static/src/img/([^"]+)"', tag)
+        width, height = re.search(r'\swidth="(\d+)"', tag), re.search(r'\sheight="(\d+)"', tag)
+        if src and width and height:
+            out.append((src.group(1), int(width.group(1)), int(height.group(1))))
+    return out
+
+
+class TestRelease104(unittest.TestCase):
+    """1.0.4: every page picture is a .webp sized for where it is shown; only image paths and the
+    resized pictures' width/height changed; the migration resets the 22 page views."""
+
+    def _need_git(self, value):
+        if value is None:
+            self.skipTest('git or commit %s not available' % WEBP_BASE)
+        return value
+
+    def test_only_webp_and_the_kept_png_left(self):
+        on_disk = sorted(os.listdir(IMG_DIR))
+        others = [n for n in on_disk if not n.endswith('.webp') and n not in KEPT_RASTER]
+        self.assertFalse(others, 'non-WebP pictures left in static/src/img: %s' % others)
+        for kept in KEPT_RASTER:
+            self.assertIn(kept, on_disk)
+            blob = self._need_git(_git_blob(WEBP_BASE, 'static/src/img/' + kept))
+            self.assertEqual(hashlib.md5(blob).hexdigest(), _md5(os.path.join(IMG_DIR, kept)), '%s changed' % kept)
+
+    def test_every_103_picture_became_its_webp(self):
+        before = self._need_git(_git_files(WEBP_BASE, 'static/src/img'))
+        before = [os.path.basename(p) for p in before]
+        self.assertEqual(len(before), 76)
+        converted = [n for n in before if n not in KEPT_RASTER]
+        self.assertEqual(len(converted), 75)
+        on_disk = set(os.listdir(IMG_DIR))
+        for name in converted:
+            stem = os.path.splitext(name)[0]
+            self.assertIn(stem + '.webp', on_disk, name)
+            self.assertNotIn(name, on_disk, '%s still on disk (git rm missing)' % name)
+        webps = sorted(n for n in on_disk if n.endswith('.webp'))
+        self.assertEqual(webps, sorted(os.path.splitext(n)[0] + '.webp' for n in converted),
+                         'a .webp without a 1.0.3 original (or one missing)')
+
+    def test_webp_headers_sizes_and_alpha(self):
+        total_before = total_after = 0
+        for name in sorted(os.listdir(IMG_DIR)):
+            if not name.endswith('.webp'):
+                continue
+            path = os.path.join(IMG_DIR, name)
+            width, height, alpha, _kind = _webp_info(path)
+            original = _original_103(name)
+            blob = self._need_git(_git_blob(WEBP_BASE, 'static/src/img/' + original))
+            old_w, old_h = _image_size(original, blob)
+            if name in WIDTH_104:
+                expected_w = WIDTH_104[name]
+            elif name.startswith('ico-'):
+                expected_w = ICON_WIDTH_104
+            else:
+                expected_w = old_w
+            self.assertEqual(width, expected_w, '%s: %s px wide, expected %s' % (name, width, expected_w))
+            self.assertLessEqual(width, old_w, '%s upscaled' % name)
+            self.assertLessEqual(width, 1920, name)
+            # Aspect ratio kept (rounding of the height only).
+            self.assertLessEqual(abs(height - old_h * width / old_w), 1, '%s: %sx%s from %sx%s' % (name, width, height, old_w, old_h))
+            if original.endswith('.png'):
+                _w, _h, ctype, trns = _png_info(blob)
+                if ctype in (4, 6) or trns:
+                    self.assertTrue(alpha, '%s lost the transparency of %s' % (name, original))
+            else:
+                self.assertFalse(alpha, '%s: a photo got an alpha channel' % name)
+            size = os.path.getsize(path)
+            self.assertLess(size, len(blob), '%s (%s B) is not lighter than %s (%s B)' % (name, size, original, len(blob)))
+            total_before += len(blob)
+            total_after += size
+        self.assertLess(total_after, 0.55 * total_before, 'whole folder: %s -> %s B' % (total_before, total_after))
+        self.assertLess(total_after, 4 * 1024 * 1024)
+
+    def test_no_jpg_or_png_reference_left(self):
+        # Full module paths AND bare names (generators, assets.json): no 1.0.3 picture name may remain
+        # (assets.json descriptions may still name the B2B MX source file, e.g. retrato-luisa.png).
+        any_raster = re.compile(r'([A-Za-z0-9_\-]+\.(?:jpe?g|png|gif))\b', re.I)
+        old_names = self._need_git(_git_files(WEBP_BASE, 'static/src/img'))
+        old_names = {os.path.basename(p) for p in old_names} - set(KEPT_RASTER)
+        self.assertEqual(len(old_names), 75)
+        seen = 0
+        for path in _text_sources():
+            rel = os.path.relpath(path, MODULE_DIR)
+            if rel == os.path.join('claude-docs', 'gen', 'webp_convert.py'):
+                continue  # the converter lists the 1.0.3 originals it reads from git, on purpose
+            text = _read(path)
+            seen += len(_page_images(text))
+            left = sorted(set(any_raster.findall(text)) & old_names)
+            self.assertFalse(left, '%s still references %s' % (rel, left))
+            # A full module path may only end in .webp or a kept file.
+            for name in _page_images(text):
+                self.assertTrue(name.endswith('.webp') or name in KEPT_RASTER, '%s -> %s' % (rel, name))
+        self.assertGreater(seen, 300, 'reference scan found almost nothing: regex broken?')
+
+    def test_every_reference_points_to_an_existing_webp(self):
+        # Views, CSS, JS, data, models, controllers, manifest, assets.json and the generators.
+        missing, seen = set(), 0
+        for path in _text_sources():
+            for name in _page_images(_read(path)):
+                seen += 1
+                if not os.path.isfile(os.path.join(IMG_DIR, name)):
+                    missing.add('%s -> %s' % (os.path.relpath(path, MODULE_DIR), name))
+                elif name not in KEPT_RASTER:
+                    self.assertTrue(name.endswith('.webp'), name)
+        self.assertGreater(seen, 300)
+        self.assertFalse(missing, sorted(missing))
+        # The generators' bare names too (they build the path from a prefix).
+        for path in _files('claude-docs/gen', ('_gen.py',)):
+            for name in set(re.findall(r'(?<![A-Za-z0-9_\-])((?:ico|sector|seal|impact|press|market|hero|lab)-[A-Za-z0-9_\-]+\.webp)', _read(path))):
+                self.assertTrue(os.path.isfile(os.path.join(IMG_DIR, name)), '%s -> %s' % (os.path.basename(path), name))
+
+    def test_only_image_paths_and_resized_attributes_changed(self):
+        # Against 1.0.3 (git): applying the 1.0.4 path/size rules gives every current file; the
+        # manifest only changes its version. Nothing else in the module moved.
+        tracked = self._need_git(_git_files(WEBP_BASE))
+        changed = []
+        for rel in tracked:
+            if rel.startswith(('tests/', 'static/src/img/')):
+                continue
+            if not rel.endswith(('.xml', '.css', '.scss', '.js', '.py', '.csv', '.json')):
+                continue
+            before = self._need_git(_git_blob(WEBP_BASE, rel)).decode('utf-8')
+            current = _read(os.path.join(MODULE_DIR, rel))
+            if rel == '__manifest__.py':
+                self.assertEqual(before.replace("'17.0.1.0.3'", "'17.0.1.0.4'"), current, rel)
+                continue
+            self.assertEqual(_to_104(before), current, rel)
+            if before != current:
+                changed.append(rel)
+        self.assertEqual(sorted(changed), sorted(
+            ['views/%s.xml' % p for p in CHANGED_PAGES_104] + ['views/layout.xml', 'static/src/css/pages/about.css',
+                                                                'static/src/css/pages/press.css',
+                                                                'static/src/css/pages/products.css']))
+        # The size rule hit every resized <img> (2 press photos on home + /press, 3 /products photos).
+        hits = sum(len(re.findall(r'/static/src/img/%s"[^>]*? width="%d" height="%d"' % (re.escape(n), w, h),
+                                  _read(os.path.join(MODULE_DIR, 'views', v + '.xml'))))
+                   for n, (_old, (w, h)) in RESIZED_ATTRS_104.items() for v in ('page_home', 'page_press', 'page_products'))
+        self.assertEqual(hits, 7)
+
+    def test_width_height_attributes_match_the_new_files(self):
+        # No layout shift: an <img> whose width/height were the file's pixel size still are; any
+        # other <img> keeps the file's aspect ratio, except the mismatches 1.0.3 already had.
+        def mismatches(view_texts, size_of):
+            exact, ratio_off = set(), set()
+            for view, text in view_texts:
+                for name, width, height in _img_attrs(text):
+                    w, h = size_of(name)
+                    if (width, height) == (w, h):
+                        exact.add((view, name.rsplit('.', 1)[0], width == w))
+                    elif abs(width / height - w / h) > 0.02 * (w / h):
+                        ratio_off.add((view, name.rsplit('.', 1)[0]))
+            return exact, ratio_off
+
+        views = [os.path.basename(p)[:-4] for p in _files('views', ('.xml',))]
+        now = [(v, _read(os.path.join(MODULE_DIR, 'views', v + '.xml'))) for v in views]
+        before = [(v, self._need_git(_git_blob(WEBP_BASE, 'views/%s.xml' % v)).decode('utf-8')) for v in views]
+        cache = {}
+
+        def size_103(name):
+            if name not in cache:
+                cache[name] = _image_size(name, self._need_git(_git_blob(WEBP_BASE, 'static/src/img/' + name)))
+            return cache[name]
+
+        exact_now, off_now = mismatches(now, lambda n: _image_size(os.path.join(IMG_DIR, n)))
+        exact_before, off_before = mismatches(before, size_103)
+        self.assertEqual({(v, n) for v, n, _ in exact_now}, {(v, n) for v, n, _ in exact_before},
+                         'intrinsic width/height attributes not kept in sync with the new file size')
+        self.assertLessEqual(off_now, off_before, 'new aspect-ratio mismatch: %s' % sorted(off_now - off_before))
+        # The one known before 1.0.4: /about photo 780x780 file, 780x585 attributes, CSS 4:3 cover.
+        self.assertEqual(off_now, {('page_about', 'about-founders-kaust-lab')})
+
+    def test_downscaled_pictures_still_cover_2x_their_display_size(self):
+        # Where width/height are a display size (icons, seals, founders, logos), the file is at least
+        # 2x that size (retina), so downscaling did not make them blurry.
+        checked = 0
+        for path in _files('views', ('.xml',)):
+            for name, width, height in _img_attrs(_read(path)):
+                if not (name in WIDTH_104 or name.startswith('ico-')):
+                    continue
+                w, h = _image_size(os.path.join(IMG_DIR, name))
+                if (width, height) == (w, h):
+                    continue  # intrinsic size (resized photos)
+                checked += 1
+                self.assertGreaterEqual(w, 2 * width, '%s: %s px file for a %s px slot' % (os.path.basename(path), name, width))
+                self.assertGreaterEqual(h + 1, 2 * height, '%s: %s px file for a %s px slot' % (os.path.basename(path), name, height))
+        self.assertGreater(checked, 200)
+
+    def test_page_weight_dropped(self):
+        # Sum of the distinct pictures each page references (CSS backgrounds of its page CSS
+        # included), 1.0.3 vs 1.0.4: every page lighter, /home and /press at least 45% lighter.
+        css = {os.path.basename(p)[:-4]: _read(p) for p in _files('static/src/css/pages', ('.css',))}
+        layout = set(_page_images(_read(os.path.join(MODULE_DIR, 'views', 'layout.xml'))))
+        layout_103 = set(_page_images(self._need_git(_git_blob(WEBP_BASE, 'views/layout.xml')).decode('utf-8')))
+        for page in CHANGED_PAGES_104:
+            key = page.split('_', 1)[1]
+            now = set(_page_images(_read(os.path.join(MODULE_DIR, 'views', page + '.xml')))) | layout
+            before = set(_page_images(self._need_git(_git_blob(WEBP_BASE, 'views/%s.xml' % page)).decode('utf-8'))) | layout_103
+            if key in css:
+                now |= set(_page_images(css[key]))
+                before |= set(_page_images(self._need_git(_git_blob(WEBP_BASE, 'static/src/css/pages/%s.css' % key)).decode('utf-8')))
+            now -= set(KEPT_RASTER)
+            before -= set(KEPT_RASTER)
+            self.assertEqual(sorted(n.rsplit('.', 1)[0] for n in now), sorted(n.rsplit('.', 1)[0] for n in before), page)
+            weight_now = sum(os.path.getsize(os.path.join(IMG_DIR, n)) for n in now)
+            weight_before = sum(len(self._need_git(_git_blob(WEBP_BASE, 'static/src/img/' + n))) for n in before)
+            self.assertLess(weight_now, weight_before, page)
+            if page in ('page_home', 'page_press'):
+                self.assertLess(weight_now, 0.55 * weight_before, '%s: %s -> %s B' % (page, weight_before, weight_now))
+
+    def test_webp_close_to_the_103_original(self):
+        # Optional (needs Pillow): no visible quality loss, measured as PSNR against the 1.0.3
+        # original downscaled to the WebP's size, composited on white and on black (alpha edges).
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest('Pillow not installed (run with the odoo17 python for this check)')
+        worst = {}
+        for name in sorted(os.listdir(IMG_DIR)):
+            if not name.endswith('.webp'):
+                continue
+            original = _original_103(name)
+            old = Image.open(io.BytesIO(self._need_git(_git_blob(WEBP_BASE, 'static/src/img/' + original)))).convert('RGBA')
+            new = Image.open(os.path.join(IMG_DIR, name)).convert('RGBA')
+            if old.size != new.size:
+                old = old.resize(new.size, Image.LANCZOS)
+            values = []
+            for bg in ((255, 255, 255, 255), (0, 0, 0, 255)):
+                a, b = Image.new('RGBA', new.size, bg), Image.new('RGBA', new.size, bg)
+                a.alpha_composite(old)
+                b.alpha_composite(new)
+                diff = [x - y for x, y in zip(a.convert('RGB').tobytes(), b.convert('RGB').tobytes())]
+                mse = sum(d * d for d in diff) / len(diff)
+                values.append(99.0 if not mse else 10 * math.log10(255 * 255 / mse))
+            worst[name] = min(values)
+            floor = MIN_PSNR_ALPHA if original.endswith('.png') else MIN_PSNR_PHOTO
+            self.assertGreaterEqual(worst[name], floor, '%s: PSNR %.1f dB vs %s' % (name, worst[name], original))
+        self.assertEqual(len(worst), 75)
+
+    def test_migration_104_resets_exactly_the_changed_pages(self):
+        path, text = _migration('17.0.1.0.4')
+        tree = ast.parse(text)
+        constants = _migration_constants('17.0.1.0.4')
+        pages = tuple(constants['CHANGED_PAGES'])
+        self.assertEqual(len(pages), len(set(pages)), 'duplicate in CHANGED_PAGES')
+        self.assertEqual(sorted(pages), sorted(CHANGED_PAGES_104), path)
+        # = every page view whose file changed since 1.0.3 (noupdate: -u alone keeps the old paths).
+        changed = []
+        for p in _files('views', ('.xml',)):
+            name = os.path.basename(p)[:-4]
+            if name.startswith('page_'):
+                if self._need_git(_git_blob(WEBP_BASE, 'views/%s.xml' % name)).decode('utf-8') != _read(p):
+                    changed.append(name)
+        self.assertEqual(sorted(changed), sorted(pages))
+        self.assertEqual(len(pages), 22)
+        for page in pages:
+            self.assertEqual(_view(page).find('.//template').get('id'), page)
+        self.assertIn('migrate', [n.name for n in tree.body if isinstance(n, ast.FunctionDef)])
+        self.assertIn("views.reset_arch('hard')", text)
+        self.assertIn('"wayakit_website_ksa_b2b: %s page views reset to the 1.0.4 arch", len(views)', text)
+        self.assertEqual(len(re.findall(r'reset to the 1\.0\.\d arch', text)), 1, 'log line copied without the new version')
+        # layout.xml is not noupdate: -u updates it, it must not be in the list.
+        self.assertNotIn('layout', pages)
+        self.assertNotIn('noupdate="1"', _read(os.path.join(MODULE_DIR, 'views', 'layout.xml')))
+        for page in pages:
+            self.assertIn('noupdate="1"', _read(os.path.join(MODULE_DIR, 'views', page + '.xml')), page)
+
+    def test_no_og_image_favicon_or_mail_uses_webp(self):
+        # Places where WebP support is not guaranteed must not point to a module .webp.
+        for path in _text_sources():
+            text = _read(path)
+            rel = os.path.relpath(path, MODULE_DIR)
+            self.assertNotRegex(text, r'og:image[^>]*\.webp', rel)
+            self.assertNotRegex(text, r'website_meta_og_img[^<]*\.webp', rel)
+            self.assertNotRegex(text, r'favicon[^\n]*\.webp', rel)
+        website_py = _read(os.path.join(MODULE_DIR, 'models', 'website.py'))
+        self.assertIn('/static/src/img/favicon-wayakit.png', website_py)
+        for path in _files('data', ('.xml',)):
+            self.assertNotIn('mail.template', _read(path), '%s: a mail template would need a non-WebP image' % path)
 
 
 class TestCrossChecks(unittest.TestCase):
@@ -1266,6 +1721,14 @@ TESTS = {
                      'test_science_page_eyebrow_name_and_meta_title', 'test_certifications_page_kept',
                      'test_old_label_gone_everywhere', 'test_only_the_label_lines_changed',
                      'test_migration_103_declares_only_science', 'test_old_value_only_in_the_103_migration'],
+    TestRelease104: ['test_only_webp_and_the_kept_png_left', 'test_every_103_picture_became_its_webp',
+                     'test_webp_headers_sizes_and_alpha', 'test_no_jpg_or_png_reference_left',
+                     'test_every_reference_points_to_an_existing_webp',
+                     'test_only_image_paths_and_resized_attributes_changed',
+                     'test_width_height_attributes_match_the_new_files',
+                     'test_downscaled_pictures_still_cover_2x_their_display_size', 'test_page_weight_dropped',
+                     'test_webp_close_to_the_103_original', 'test_migration_104_resets_exactly_the_changed_pages',
+                     'test_no_og_image_favicon_or_mail_uses_webp'],
     TestCrossChecks: ['test_same_article'],
 }
 

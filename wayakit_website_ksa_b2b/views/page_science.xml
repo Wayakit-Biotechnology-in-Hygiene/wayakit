@@ -20,9 +20,9 @@
                             </div>
                             <div class="wks-science-hero-media">
                                 <div class="wks-zoom wks-science-hero-pic">
-                                    <img src="/wayakit_website_ksa_b2b/static/src/img/lab-bench-flasks.jpg" alt="Laboratory bench with glass flasks and light blue solutions" width="1400" height="788" loading="eager"/>
+                                    <img src="/wayakit_website_ksa_b2b/static/src/img/lab-bench-flasks.webp" alt="Laboratory bench with glass flasks and light blue solutions" width="1400" height="788" loading="eager"/>
                                 </div>
-                                <span class="wks-glass wks-science-hero-badge" aria-hidden="true"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-molecule.png" alt="" aria-hidden="true" width="53" height="53"/></span>
+                                <span class="wks-glass wks-science-hero-badge" aria-hidden="true"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-molecule.webp" alt="" aria-hidden="true" width="53" height="53"/></span>
                             </div>
                         </div>
                     </section>
@@ -36,17 +36,17 @@
                             </div>
                             <div class="wks-grid wks-grid--260 wks-gap-20">
                                 <div class="wks-card wks-science-force">
-                                    <div class="wks-science-force-head"><span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-shield-check.png" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span><div class="wks-science-label">EFFECTIVENESS RISES</div></div>
+                                    <div class="wks-science-force-head"><span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-shield-check.webp" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span><div class="wks-science-label">EFFECTIVENESS RISES</div></div>
                                     <div class="wks-science-figure">99.999%</div>
                                     <div class="wks-science-force-text">of viruses and bacteria in 30 seconds. Cleans and disinfects in a single product.</div>
                                 </div>
                                 <div class="wks-card wks-science-force">
-                                    <div class="wks-science-force-head"><span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-coins.png" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span><div class="wks-science-label">COST DROPS</div></div>
+                                    <div class="wks-science-force-head"><span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-coins.webp" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span><div class="wks-science-label">COST DROPS</div></div>
                                     <div class="wks-science-figure">−39%</div>
                                     <div class="wks-science-force-text">Less labor, water and chemicals; faster cycles. Reported by Saudi Ground Services.</div>
                                 </div>
                                 <div class="wks-card wks-science-force">
-                                    <div class="wks-science-force-head"><span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-leaf.png" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span><div class="wks-science-label wks-science-label--green">SUSTAINABILITY</div></div>
+                                    <div class="wks-science-force-head"><span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-leaf.webp" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span><div class="wks-science-label wks-science-label--green">SUSTAINABILITY</div></div>
                                     <div class="wks-science-figure">93%</div>
                                     <div class="wks-science-force-text">biodegradable components, with verifiable ESG evidence.</div>
                                 </div>
@@ -60,19 +60,19 @@
                             <h2 class="wks-h2">What makes the formula different</h2>
                             <div class="wks-grid wks-gap-16 wks-science-facts">
                                 <div class="wks-panel wks-science-fact">
-                                    <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-molecule.png" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
+                                    <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-molecule.webp" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
                                     <div><div class="wks-science-fact-k">ACTIVE INGREDIENT</div><div class="wks-science-fact-v">[Active ingredient — confirm it can be published]</div></div>
                                 </div>
                                 <div class="wks-panel wks-science-fact">
-                                    <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-clock.png" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
+                                    <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-clock.webp" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
                                     <div><div class="wks-science-fact-k">DISINFECTION</div><div class="wks-science-fact-v">99.999% in 30 s</div></div>
                                 </div>
                                 <div class="wks-panel wks-science-fact">
-                                    <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-shield-check.png" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
+                                    <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-shield-check.webp" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
                                     <div><div class="wks-science-fact-k">SAFETY</div><div class="wks-science-fact-v">Quat-free, non-irritating, non-hazardous</div></div>
                                 </div>
                                 <div class="wks-panel wks-science-fact">
-                                    <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-drop.png" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
+                                    <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-drop.webp" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
                                     <div><div class="wks-science-fact-k">WATER</div><div class="wks-science-fact-v">Waterless application</div></div>
                                 </div>
                             </div>
@@ -85,17 +85,17 @@
                             <h2 class="wks-h2">Sustainable, productive and safe</h2>
                             <div class="wks-grid wks-grid--260 wks-gap-20">
                                 <div class="wks-card wks-science-why">
-                                    <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-leaf.png" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
+                                    <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-leaf.webp" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
                                     <div class="wks-science-label wks-science-label--green">SUSTAINABLE AND CERTIFIED CLEANING</div>
                                     <div class="wks-science-why-text">WAYAKIT formulas have over 90% biodegradability thanks to their natural ingredients, reducing ocean pollution and health risks. Businesses that use WAYAKIT can earn environmental certificates.</div>
                                 </div>
                                 <div class="wks-card wks-science-why">
-                                    <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-clock.png" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
+                                    <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-clock.webp" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
                                     <div class="wks-science-label">INCREASE YOUR PRODUCTIVITY</div>
                                     <div class="wks-science-why-text">All our formulas can work without water, reducing cleaning times and costs by removing steps from the process.</div>
                                 </div>
                                 <div class="wks-card wks-science-why">
-                                    <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-shield-check.png" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
+                                    <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-shield-check.webp" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
                                     <div class="wks-science-label">QUICK AND SAFE DISINFECTION</div>
                                     <div class="wks-science-why-text">Most products take 5 to 30 minutes to fully disinfect a surface. WAYAKIT takes 30 seconds to disinfect 99.999% of common viruses and bacteria.</div>
                                 </div>
@@ -112,19 +112,19 @@
                             </div>
                             <div class="wks-grid wks-gap-16">
                                 <div class="wks-panel wks-science-step">
-                                    <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-molecule.png" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
+                                    <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-molecule.webp" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
                                     <div><h3 class="wks-card-title">Biosurfactants</h3><div class="wks-science-step-sub">Cleaning power</div><p class="wks-science-step-text">Remove dirt with high performance and low toxicity.</p></div>
                                 </div>
                                 <div class="wks-panel wks-science-step">
-                                    <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-shield-check.png" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
+                                    <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-shield-check.webp" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
                                     <div><h3 class="wks-card-title">pH</h3><div class="wks-science-step-sub">Safety and compatibility</div><p class="wks-science-step-text">We protect surfaces, users and equipment.</p></div>
                                 </div>
                                 <div class="wks-panel wks-science-step">
-                                    <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-drop.png" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
+                                    <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-drop.webp" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
                                     <div><h3 class="wks-card-title">Green solvents</h3><div class="wks-science-step-sub">Heavy grease</div><p class="wks-science-step-text">Dissolve and carry away tough contaminants.</p></div>
                                 </div>
                                 <div class="wks-panel wks-science-step">
-                                    <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-flask.png" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
+                                    <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-flask.webp" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
                                     <div><h3 class="wks-card-title">Additives</h3><div class="wks-science-step-sub">Odor, shine and shelf life</div><p class="wks-science-step-text">We fine-tune the experience and final performance.</p></div>
                                 </div>
                             </div>
@@ -141,23 +141,23 @@
                             </div>
                             <div class="wks-panel wks-science-regs">
                                 <div class="wks-science-reg">
-                                    <span class="wks-science-reg-icon"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-flask.png" alt="" aria-hidden="true" width="49" height="49" loading="lazy"/></span>
+                                    <span class="wks-science-reg-icon"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-flask.webp" alt="" aria-hidden="true" width="49" height="49" loading="lazy"/></span>
                                     <div class="wks-science-reg-body"><h3 class="wks-science-reg-title">Antimicrobial and virucidal activity</h3><p class="wks-science-reg-text">EN1276 · GSO 1948 — 99.999% of viruses and bacteria in 30 seconds.</p></div>
                                 </div>
                                 <div class="wks-science-reg">
-                                    <span class="wks-science-reg-icon"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-drop.png" alt="" aria-hidden="true" width="49" height="49" loading="lazy"/></span>
+                                    <span class="wks-science-reg-icon"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-drop.webp" alt="" aria-hidden="true" width="49" height="49" loading="lazy"/></span>
                                     <div class="wks-science-reg-body"><h3 class="wks-science-reg-title">Negligible dermal irritation and sensitization</h3><p class="wks-science-reg-text">OECD-406.</p></div>
                                 </div>
                                 <div class="wks-science-reg">
-                                    <span class="wks-science-reg-icon"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-aviation.png" alt="" aria-hidden="true" width="49" height="49" loading="lazy"/></span>
+                                    <span class="wks-science-reg-icon"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-aviation.webp" alt="" aria-hidden="true" width="49" height="49" loading="lazy"/></span>
                                     <div class="wks-science-reg-body"><h3 class="wks-science-reg-title">Aviation material compatibility</h3><p class="wks-science-reg-text">Boeing BSS7434 · AMS 1451 / 1452 / 1453 / 1550 · Boltaron 9851N, 9815E.</p></div>
                                 </div>
                                 <div class="wks-science-reg">
-                                    <span class="wks-science-reg-icon"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-check.png" alt="" aria-hidden="true" width="49" height="49" loading="lazy"/></span>
+                                    <span class="wks-science-reg-icon"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-check.webp" alt="" aria-hidden="true" width="49" height="49" loading="lazy"/></span>
                                     <div class="wks-science-reg-body"><h3 class="wks-science-reg-title">Women Owned International</h3><p class="wks-science-reg-text">Seal awarded by WBENC (Washington) and WeConnect.</p></div>
                                 </div>
                                 <div class="wks-science-reg">
-                                    <span class="wks-science-reg-icon"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-shield-check.png" alt="" aria-hidden="true" width="49" height="49" loading="lazy"/></span>
+                                    <span class="wks-science-reg-icon"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-shield-check.webp" alt="" aria-hidden="true" width="49" height="49" loading="lazy"/></span>
                                     <div class="wks-science-reg-body"><h3 class="wks-science-reg-title">Saudi Standards, Metrology and Quality Organization (SASO)</h3><p class="wks-science-reg-text">Product Conformity Certificate (COC) No. 39186-098-26-2643785 · Technical Regulation for Detergents.</p></div>
                                 </div>
                             </div>
@@ -171,19 +171,19 @@
                             <div class="wks-grid wks-grid--260 wks-gap-20">
                                 <div class="wks-glass wks-science-kaust">
                                     <div class="wks-stack wks-gap-12">
-                                        <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-flask.png" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
+                                        <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-flask.webp" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
                                         <div><h3 class="wks-science-kaust-name">Research at KAUST</h3><p class="wks-science-kaust-text">Developed at a high-tech institution, where our factory is also located.</p></div>
                                     </div>
                                 </div>
                                 <div class="wks-glass wks-science-kaust">
                                     <div class="wks-stack wks-gap-12">
-                                        <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-molecule.png" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
+                                        <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-molecule.webp" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
                                         <div><h3 class="wks-science-kaust-name">Natural compounds + technology</h3><p class="wks-science-kaust-text">Carefully selected natural compounds enhanced with current science and technology.</p></div>
                                     </div>
                                 </div>
                                 <div class="wks-glass wks-science-kaust">
                                     <div class="wks-stack wks-gap-12">
-                                        <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-leaf.png" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
+                                        <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-leaf.webp" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
                                         <div><h3 class="wks-science-kaust-name">Care</h3><p class="wks-science-kaust-text">For people, their surroundings and the environment.</p></div>
                                     </div>
                                 </div>

@@ -11,7 +11,7 @@
             <t t-call="website.layout">
                 <div id="wrap" class="oe_structure wks wks-p-industry wks-p-industry-facilities">
                     <section class="wks-hero">
-                      <img class="wks-hero-bg" src="/wayakit_website_ksa_b2b/static/src/img/sector-facilities.jpg" alt="Bright office lobby" width="1600" height="900" loading="eager" fetchpriority="high"/>
+                      <img class="wks-hero-bg" src="/wayakit_website_ksa_b2b/static/src/img/sector-facilities.webp" alt="Bright office lobby" width="1600" height="900" loading="eager" fetchpriority="high"/>
                       <div class="wks-container wks-hero-in">
                         <div class="wks-glass wks-hero-panel">
                           <div class="wks-stack">
@@ -34,7 +34,7 @@
                         </div>
                         <div class="wks-grid wks-grid--340 wks-gap-24 wks-industry-subs">
                           <a class="wks-card wks-card--media wks-industry-sub" href="/industries/facilities-management/facilities-management">
-                            <div class="wks-zoom wks-industry-sub-media"><img src="/wayakit_website_ksa_b2b/static/src/img/sector-facilities.jpg" alt="" aria-hidden="true" width="1600" height="900" loading="lazy"/></div>
+                            <div class="wks-zoom wks-industry-sub-media"><img src="/wayakit_website_ksa_b2b/static/src/img/sector-facilities.webp" alt="" aria-hidden="true" width="1600" height="900" loading="lazy"/></div>
                             <div class="wks-industry-sub-body">
                               <div class="wks-industry-sub-name">Facilities management</div>
                               <div class="wks-text">Fast, safe disinfection for large facilities.</div>
@@ -42,7 +42,7 @@
                             </div>
                           </a>
                           <a class="wks-card wks-card--media wks-industry-sub" href="/industries/facilities-management/restaurants">
-                            <div class="wks-zoom wks-industry-sub-media"><img src="/wayakit_website_ksa_b2b/static/src/img/sector-restaurants.jpg" alt="" aria-hidden="true" width="1600" height="900" loading="lazy"/></div>
+                            <div class="wks-zoom wks-industry-sub-media"><img src="/wayakit_website_ksa_b2b/static/src/img/sector-restaurants.webp" alt="" aria-hidden="true" width="1600" height="900" loading="lazy"/></div>
                             <div class="wks-industry-sub-body">
                               <div class="wks-industry-sub-name">Restaurants</div>
                               <div class="wks-text">Plant-based degreasing and disinfection for kitchens, utensils and dining areas.</div>
@@ -50,7 +50,7 @@
                             </div>
                           </a>
                           <a class="wks-card wks-card--media wks-industry-sub" href="/industries/facilities-management/hotels">
-                            <div class="wks-zoom wks-industry-sub-media"><img src="/wayakit_website_ksa_b2b/static/src/img/sector-hotels.jpg" alt="" aria-hidden="true" width="1600" height="900" loading="lazy"/></div>
+                            <div class="wks-zoom wks-industry-sub-media"><img src="/wayakit_website_ksa_b2b/static/src/img/sector-hotels.webp" alt="" aria-hidden="true" width="1600" height="900" loading="lazy"/></div>
                             <div class="wks-industry-sub-body">
                               <div class="wks-industry-sub-name">Hotels</div>
                               <div class="wks-text">Certified, waterless cleaning for common areas and guest rooms.</div>
@@ -58,7 +58,7 @@
                             </div>
                           </a>
                           <a class="wks-card wks-card--media wks-industry-sub" href="/industries/facilities-management/spas-and-salons">
-                            <div class="wks-zoom wks-industry-sub-media"><img src="/wayakit_website_ksa_b2b/static/src/img/sector-spas-salons.jpg" alt="" aria-hidden="true" width="1600" height="900" loading="lazy"/></div>
+                            <div class="wks-zoom wks-industry-sub-media"><img src="/wayakit_website_ksa_b2b/static/src/img/sector-spas-salons.webp" alt="" aria-hidden="true" width="1600" height="900" loading="lazy"/></div>
                             <div class="wks-industry-sub-body">
                               <div class="wks-industry-sub-name">Spas and salons</div>
                               <div class="wks-text">Non-toxic cleaning for spa tools and salon spaces.</div>
@@ -66,7 +66,7 @@
                             </div>
                           </a>
                           <a class="wks-card wks-card--media wks-industry-sub" href="/industries/facilities-management/sports">
-                            <div class="wks-zoom wks-industry-sub-media"><img src="/wayakit_website_ksa_b2b/static/src/img/sector-sports.jpg" alt="" aria-hidden="true" width="1600" height="900" loading="lazy"/></div>
+                            <div class="wks-zoom wks-industry-sub-media"><img src="/wayakit_website_ksa_b2b/static/src/img/sector-sports.webp" alt="" aria-hidden="true" width="1600" height="900" loading="lazy"/></div>
                             <div class="wks-industry-sub-body">
                               <div class="wks-industry-sub-name">Sports</div>
                               <div class="wks-text">Disinfection and dry cleaning for sports gear and exercise areas.</div>
@@ -85,17 +85,17 @@
                         </div>
                         <div class="wks-regs">
                           <div class="wks-regs-row">
-                            <span class="wks-regs-icon"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-shield-check.png" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
+                            <span class="wks-regs-icon"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-shield-check.webp" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
                             <div class="wks-regs-title">Saudi Standards, Metrology and Quality Organization (SASO)</div>
                             <div class="wks-regs-lines"><div><span class="wks-regs-k">Certificate No.</span> <b class="wks-regs-v">39186-098-26-2643785</b></div></div>
                           </div>
                           <div class="wks-regs-row">
-                            <span class="wks-regs-icon"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-flask.png" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
+                            <span class="wks-regs-icon"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-flask.webp" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
                             <div class="wks-regs-title">Virucidal and antimicrobial activity evaluation</div>
                             <div class="wks-regs-lines"><div><span class="wks-regs-k">European standard</span> <b class="wks-regs-v">EN1276</b></div><div><span class="wks-regs-k">Gulf states regulation</span> <b class="wks-regs-v">GSO 1948</b></div></div>
                           </div>
                           <div class="wks-regs-row">
-                            <span class="wks-regs-icon"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-drop.png" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
+                            <span class="wks-regs-icon"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-drop.webp" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
                             <div class="wks-regs-title">Negligible dermal irritation and sensitization</div>
                             <div class="wks-regs-lines"><div><span class="wks-regs-k">Reference</span> <b class="wks-regs-v">OECD-406</b></div></div>
                           </div>
@@ -115,7 +115,7 @@
                     <section class="wks-section wks-section--sm wks-bg-s2">
                       <div class="wks-container wks-certify">
                         <div class="wks-certify-main">
-                          <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-leaf.png" alt="" aria-hidden="true" width="49" height="49" loading="lazy"/></span>
+                          <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-leaf.webp" alt="" aria-hidden="true" width="49" height="49" loading="lazy"/></span>
                           <div class="wks-stack wks-gap-6"><div class="wks-certify-title">Certify your business as a sustainable one.</div><div class="wks-certify-desc">Join the WAYAKIT Environmental Circle certification.</div></div>
                         </div>
                         <a class="wks-btn wks-btn-sec" href="/certifications">Learn more →</a>

@@ -3,7 +3,7 @@
    ../components.css and are not redefined here. */
 
 /* ---------------------------------------------------------------- hero (design .wk-hero-bio) */
-.wks-p-products .wks-products-hero{background:#f7fbfd url("/wayakit_website_ksa_b2b/static/src/img/hero-bg-water-molecules.jpg") center/cover no-repeat}
+.wks-p-products .wks-products-hero{background:#f7fbfd url("/wayakit_website_ksa_b2b/static/src/img/hero-bg-water-molecules.webp") center/cover no-repeat}
 .wks-p-products .wks-products-hero-in{display:flex;flex-wrap:wrap;align-items:center;gap:48px}
 .wks-p-products .wks-products-hero-text{flex:1 1 460px}
 .wks-p-products .wks-products-lead{max-width:600px}

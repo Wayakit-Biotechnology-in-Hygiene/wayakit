@@ -1,6 +1,6 @@
 {
     'name': 'Wayakit - B2B KSA Website',
-    'version': '17.0.1.0.3',
+    'version': '17.0.1.0.4',
     'summary': 'Pages, header and footer of the "B2B KSA" website (approved design), '
                'DEMO/quotation/question forms sent by e-mail and copied to the CRM',
     'description': """

@@ -20,7 +20,7 @@
                         <p class="wks-lead wks-about-hero-lead">WAYAKIT was founded and is led by Latin American women scientists. Our mission is the preservation of the environment through solutions based on biotechnology.</p>
                       </div>
                       <div class="wks-about-hero-frame">
-                        <img src="/wayakit_website_ksa_b2b/static/src/img/about-founders-kaust-lab.jpg" alt="WAYAKIT founders at the KAUST laboratory" width="780" height="585" loading="eager"/>
+                        <img src="/wayakit_website_ksa_b2b/static/src/img/about-founders-kaust-lab.webp" alt="WAYAKIT founders at the KAUST laboratory" width="780" height="585" loading="eager"/>
                       </div>
                     </div>
                   </section>
@@ -58,15 +58,15 @@
                       </div>
                       <div class="wks-grid wks-gap-20">
                         <div class="wks-card wks-about-card">
-                          <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-drop.png" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
+                          <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-drop.webp" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
                           <div><h3 class="wks-about-card-title">Hygiene</h3><p class="wks-about-card-text">High-traffic spaces with high health and safety expectations.</p></div>
                         </div>
                         <div class="wks-card wks-about-card">
-                          <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-coins.png" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
+                          <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-coins.webp" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
                           <div><h3 class="wks-about-card-title">Cost</h3><p class="wks-about-card-text">Pressure to optimize labor and chemical consumption.</p></div>
                         </div>
                         <div class="wks-card wks-about-card">
-                          <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-leaf.png" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
+                          <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-leaf.webp" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
                           <div><h3 class="wks-about-card-title">ESG</h3><p class="wks-about-card-text">Sustainability verifiable by customers and regulators.</p></div>
                         </div>
                       </div>
@@ -79,7 +79,7 @@
                       <h2 class="wks-h2">Meet our founders</h2>
                       <div class="wks-grid wks-gap-24 wks-about-founders">
                         <div class="wks-card wks-about-founder">
-                          <div class="wks-about-founder-photo"><img src="/wayakit_website_ksa_b2b/static/src/img/founder-luisa-javier.png" alt="Portrait of Luisa Javier" width="140" height="140" loading="lazy"/></div>
+                          <div class="wks-about-founder-photo"><img src="/wayakit_website_ksa_b2b/static/src/img/founder-luisa-javier.webp" alt="Portrait of Luisa Javier" width="140" height="140" loading="lazy"/></div>
                           <div class="wks-stack wks-gap-6 wks-about-founder-text">
                             <h3 class="wks-h3">Luisa Javier</h3>
                             <div class="wks-tag wks-tag--soft wks-about-role">Executive Director</div>
@@ -87,7 +87,7 @@
                           </div>
                         </div>
                         <div class="wks-card wks-about-founder">
-                          <div class="wks-about-founder-photo"><img src="/wayakit_website_ksa_b2b/static/src/img/founder-sandra-medina.png" alt="Portrait of Sandra Medina" width="140" height="140" loading="lazy"/></div>
+                          <div class="wks-about-founder-photo"><img src="/wayakit_website_ksa_b2b/static/src/img/founder-sandra-medina.webp" alt="Portrait of Sandra Medina" width="140" height="140" loading="lazy"/></div>
                           <div class="wks-stack wks-gap-6 wks-about-founder-text">
                             <h3 class="wks-h3">Sandra Medina</h3>
                             <div class="wks-tag wks-tag--soft wks-about-role">Operations Director</div>
@@ -103,7 +103,7 @@
                     <div class="wks-container">
                       <div class="wks-glass wks-r-lg wks-about-women">
                         <div class="wks-about-women-in">
-                          <img class="wks-about-women-logo" src="/wayakit_website_ksa_b2b/static/src/img/logo-women-owned.png" alt="Women Owned certified" width="140" height="140" loading="lazy"/>
+                          <img class="wks-about-women-logo" src="/wayakit_website_ksa_b2b/static/src/img/logo-women-owned.webp" alt="Women Owned certified" width="140" height="140" loading="lazy"/>
                           <div class="wks-head wks-about-women-text">
                             <div class="wks-eyebrow wks-eyebrow--sky"><span>WOMEN-LED COMPANY</span><span class="wks-eyebrow-line" aria-hidden="true"/></div>
                             <h2 class="wks-h2">More than 60% owned and operated by women</h2>
@@ -120,15 +120,15 @@
                       <h2 class="wks-h2 wks-about-h2-wide">Formulated by biotechnology scientists at KAUST University</h2>
                       <div class="wks-grid wks-gap-20">
                         <div class="wks-card wks-about-card">
-                          <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-flask.png" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
+                          <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-flask.webp" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
                           <div><h3 class="wks-about-card-title wks-about-card-title--sm">Research at KAUST</h3><p class="wks-about-card-text">Research conducted at a high-tech institution.</p></div>
                         </div>
                         <div class="wks-card wks-about-card">
-                          <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-molecule.png" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
+                          <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-molecule.webp" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
                           <div><h3 class="wks-about-card-title wks-about-card-title--sm">Natural compounds</h3><p class="wks-about-card-text">Selected and enhanced with current science and technology.</p></div>
                         </div>
                         <div class="wks-card wks-about-card">
-                          <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-shield-check.png" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
+                          <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-shield-check.webp" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
                           <div><h3 class="wks-about-card-title wks-about-card-title--sm">Care</h3><p class="wks-about-card-text">For people, their surroundings and the environment.</p></div>
                         </div>
                       </div>
@@ -188,7 +188,7 @@
                   <section class="wks-section wks-bg-s2 wks-about-press">
                     <div class="wks-container wks-about-press-in">
                       <div class="wks-about-press-main">
-                        <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-email.png" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
+                        <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-email.webp" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
                         <div class="wks-stack wks-gap-4">
                           <h2 class="wks-about-press-title">WAYAKIT in the press</h2>
                           <p class="wks-about-press-text">Saudi Gazette, Arab News, KAUST News, Entrepreneur.</p>

@@ -11,7 +11,7 @@
             <t t-call="website.layout">
                 <div id="wrap" class="oe_structure wks wks-p-sector wks-p-sector-aviation">
                     <section class="wks-hero wks-sector-hero">
-                      <img class="wks-hero-bg" src="/wayakit_website_ksa_b2b/static/src/img/sector-aviation.jpg" alt="Aircraft cabin interior" width="1680" height="944" loading="eager" fetchpriority="high"/>
+                      <img class="wks-hero-bg" src="/wayakit_website_ksa_b2b/static/src/img/sector-aviation.webp" alt="Aircraft cabin interior" width="1680" height="944" loading="eager" fetchpriority="high"/>
                       <div class="wks-container wks-container--narrow wks-hero-in wks-sector-hero-in">
                         <div class="wks-glass wks-hero-panel">
                           <div class="wks-stack">
@@ -31,9 +31,9 @@
                       <div class="wks-container wks-container--narrow">
                         <div class="wks-glass wks-sector-facts-panel">
                           <div class="wks-sector-facts-grid">
-                            <div class="wks-sector-fact"><span class="wks-blob wks-blob--sm"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-shield-check.png" alt="" aria-hidden="true" width="42" height="42"/></span><div class="wks-sector-fact-text"><div class="wks-sector-fact-k">Disinfection</div><div class="wks-sector-fact-v">99.999% in 30 seconds</div></div></div>
-                            <div class="wks-sector-fact"><span class="wks-blob wks-blob--sm"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-check.png" alt="" aria-hidden="true" width="42" height="42"/></span><div class="wks-sector-fact-text"><div class="wks-sector-fact-k">Application</div><div class="wks-sector-fact-v">Cabin, galley, restrooms, cockpit</div></div></div>
-                            <div class="wks-sector-fact"><span class="wks-blob wks-blob--sm"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-drop.png" alt="" aria-hidden="true" width="42" height="42"/></span><div class="wks-sector-fact-text"><div class="wks-sector-fact-k">Formula</div><div class="wks-sector-fact-v">Waterless, biodegradable, non‑toxic</div></div></div>
+                            <div class="wks-sector-fact"><span class="wks-blob wks-blob--sm"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-shield-check.webp" alt="" aria-hidden="true" width="42" height="42"/></span><div class="wks-sector-fact-text"><div class="wks-sector-fact-k">Disinfection</div><div class="wks-sector-fact-v">99.999% in 30 seconds</div></div></div>
+                            <div class="wks-sector-fact"><span class="wks-blob wks-blob--sm"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-check.webp" alt="" aria-hidden="true" width="42" height="42"/></span><div class="wks-sector-fact-text"><div class="wks-sector-fact-k">Application</div><div class="wks-sector-fact-v">Cabin, galley, restrooms, cockpit</div></div></div>
+                            <div class="wks-sector-fact"><span class="wks-blob wks-blob--sm"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-drop.webp" alt="" aria-hidden="true" width="42" height="42"/></span><div class="wks-sector-fact-text"><div class="wks-sector-fact-k">Formula</div><div class="wks-sector-fact-v">Waterless, biodegradable, non‑toxic</div></div></div>
                           </div>
                         </div>
                       </div>
@@ -59,17 +59,17 @@
                         </div>
                         <div class="wks-grid wks-grid--280 wks-gap-20">
                           <div class="wks-card wks-sector-factor">
-                            <div class="wks-sector-factor-top"><span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-shield-check.png" alt="" aria-hidden="true" width="49" height="49" loading="lazy"/></span><div class="wks-sector-factor-num">01</div></div>
+                            <div class="wks-sector-factor-top"><span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-shield-check.webp" alt="" aria-hidden="true" width="49" height="49" loading="lazy"/></span><div class="wks-sector-factor-num">01</div></div>
                             <h3 class="wks-h3">Efficacy</h3>
                             <p class="wks-sector-factor-text">For commercial airlines, our value proposition lies in providing cost-effective, high-efficacy cleaning solutions that enhance passenger safety and satisfaction while meeting environmental regulations.</p>
                           </div>
                           <div class="wks-card wks-sector-factor">
-                            <div class="wks-sector-factor-top"><span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-leaf.png" alt="" aria-hidden="true" width="49" height="49" loading="lazy"/></span><div class="wks-sector-factor-num wks-sector-factor-num--green">02</div></div>
+                            <div class="wks-sector-factor-top"><span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-leaf.webp" alt="" aria-hidden="true" width="49" height="49" loading="lazy"/></span><div class="wks-sector-factor-num wks-sector-factor-num--green">02</div></div>
                             <h3 class="wks-h3">Sustainability</h3>
                             <p class="wks-sector-factor-text">Private jet owners enjoy the luxury and convenience of eco-friendly cleaning kits that align with their sustainability goals. Aircraft manufacturers gain from our compliant and performance-enhancing maintenance solutions.</p>
                           </div>
                           <div class="wks-card wks-sector-factor">
-                            <div class="wks-sector-factor-top"><span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-coins.png" alt="" aria-hidden="true" width="49" height="49" loading="lazy"/></span><div class="wks-sector-factor-num">03</div></div>
+                            <div class="wks-sector-factor-top"><span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-coins.webp" alt="" aria-hidden="true" width="49" height="49" loading="lazy"/></span><div class="wks-sector-factor-num">03</div></div>
                             <h3 class="wks-h3">Cost</h3>
                             <p class="wks-sector-factor-text">Maintenance companies benefit from reduced operational costs and improved equipment performance with our efficient and sustainable products.</p>
                           </div>
@@ -111,22 +111,22 @@
                         </div>
                         <div class="wks-regs">
                           <div class="wks-regs-row">
-                            <span class="wks-regs-icon"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-shield-check.png" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
+                            <span class="wks-regs-icon"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-shield-check.webp" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
                             <div class="wks-regs-title">Saudi Standards, Metrology and Quality Organization (SASO)</div>
                             <div class="wks-regs-lines"><div><span class="wks-regs-k">Certificate No.</span> <b class="wks-regs-v">39186-098-26-2643785</b></div></div>
                           </div>
                           <div class="wks-regs-row">
-                            <span class="wks-regs-icon"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-flask.png" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
+                            <span class="wks-regs-icon"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-flask.webp" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
                             <div class="wks-regs-title">Virucidal and antimicrobial activity evaluation</div>
                             <div class="wks-regs-lines"><div><span class="wks-regs-k">European standard</span> <b class="wks-regs-v">EN1276</b></div><div><span class="wks-regs-k">Gulf states regulation</span> <b class="wks-regs-v">GSO 1948</b></div></div>
                           </div>
                           <div class="wks-regs-row">
-                            <span class="wks-regs-icon"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-drop.png" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
+                            <span class="wks-regs-icon"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-drop.webp" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
                             <div class="wks-regs-title">Negligible dermal irritation and sensitization</div>
                             <div class="wks-regs-lines"><div><span class="wks-regs-k">Reference</span> <b class="wks-regs-v">OECD-406</b></div></div>
                           </div>
                           <div class="wks-regs-row">
-                            <span class="wks-regs-icon"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-aviation.png" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
+                            <span class="wks-regs-icon"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-aviation.webp" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span>
                             <div class="wks-regs-title">Material compatibility according to aviation standards</div>
                             <div class="wks-regs-lines"><div><span class="wks-regs-k">Boeing</span> <b class="wks-regs-v">BSS7434, AMS1451C, AMS1452C, AMS1550B, AMS1453A</b></div><div><span class="wks-regs-k">Boltaron</span> <b class="wks-regs-v">9851N and 9815E</b></div></div>
                           </div>
@@ -149,7 +149,7 @@
                     <section class="wks-section wks-section--sm wks-bg-s2">
                       <div class="wks-container wks-container--narrow wks-certify">
                         <div class="wks-certify-main">
-                          <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-leaf.png" alt="" aria-hidden="true" width="49" height="49" loading="lazy"/></span>
+                          <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-leaf.webp" alt="" aria-hidden="true" width="49" height="49" loading="lazy"/></span>
                           <div class="wks-stack wks-gap-6"><div class="wks-certify-title wks-sector-certify-title">Join the WAYAKIT Environmental Circle certification</div><div class="wks-certify-desc">Get to know the environmental certifications we grant by using our products.</div></div>
                         </div>
                         <a class="wks-btn wks-btn-sec" href="/certifications">Learn more →</a>

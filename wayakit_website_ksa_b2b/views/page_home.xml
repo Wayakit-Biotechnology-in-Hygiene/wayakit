@@ -13,7 +13,7 @@
 
                     <!-- HERO -->
                     <section class="wks-light wks-home-hero">
-                        <img class="wks-hero-bg wks-home-hero-bg" src="/wayakit_website_ksa_b2b/static/src/img/hero-home-surface-cleaner.jpg" alt="" aria-hidden="true" width="1600" height="900" loading="eager" fetchpriority="high"/>
+                        <img class="wks-hero-bg wks-home-hero-bg" src="/wayakit_website_ksa_b2b/static/src/img/hero-home-surface-cleaner.webp" alt="" aria-hidden="true" width="1600" height="900" loading="eager" fetchpriority="high"/>
                         <div class="wks-container wks-container--narrow wks-home-hero-in">
                             <div class="wks-glass wks-home-hero-panel">
                                 <div class="wks-stack wks-gap-18">
@@ -28,21 +28,21 @@
                             </div>
                             <div class="wks-grid wks-home-hero-cards">
                                 <div class="wks-glass wks-hover wks-home-benefit">
-                                    <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-coins.png" alt="" aria-hidden="true" width="46" height="46"/></span>
+                                    <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-coins.webp" alt="" aria-hidden="true" width="46" height="46"/></span>
                                     <div class="wks-home-benefit-text">
                                         <div class="wks-home-benefit-title">Lower cost</div>
                                         <div class="wks-home-benefit-desc">Less labor, water and chemicals. SGS cut cleaning costs by 39%.</div>
                                     </div>
                                 </div>
                                 <div class="wks-glass wks-hover wks-home-benefit">
-                                    <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-clock.png" alt="" aria-hidden="true" width="46" height="46"/></span>
+                                    <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-clock.webp" alt="" aria-hidden="true" width="46" height="46"/></span>
                                     <div class="wks-home-benefit-text">
                                         <div class="wks-home-benefit-title">Higher efficiency</div>
                                         <div class="wks-home-benefit-desc">Clean and disinfect in one waterless step: 99.999% in 30 seconds.</div>
                                     </div>
                                 </div>
                                 <div class="wks-glass wks-hover wks-home-benefit">
-                                    <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-leaf.png" alt="" aria-hidden="true" width="46" height="46"/></span>
+                                    <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-leaf.webp" alt="" aria-hidden="true" width="46" height="46"/></span>
                                     <div class="wks-home-benefit-text">
                                         <div class="wks-home-benefit-title">Sustainability you can verify</div>
                                         <div class="wks-home-benefit-desc">93% biodegradable, quat-free, with evidence for your ESG reports.</div>
@@ -57,11 +57,11 @@
                         <div class="wks-container wks-container--narrow wks-home-clients-in">
                             <div class="wks-eyebrow wks-eyebrow--muted">OUR CLIENTS BACK US</div>
                             <div class="wks-home-logos">
-                                <div class="wks-home-logo"><img src="/wayakit_website_ksa_b2b/static/src/img/client-sgs.png" alt="Saudi Ground Services (SGS) logo" width="101" height="41" loading="lazy"/></div>
-                                <div class="wks-home-logo"><img src="/wayakit_website_ksa_b2b/static/src/img/client-swissport.png" alt="Swissport logo" width="172" height="39" loading="lazy"/></div>
-                                <div class="wks-home-logo"><img src="/wayakit_website_ksa_b2b/static/src/img/client-saudia.png" alt="Saudia logo" width="159" height="39" loading="lazy"/></div>
-                                <div class="wks-home-logo"><img src="/wayakit_website_ksa_b2b/static/src/img/client-petco.png" alt="Petco logo" width="97" height="37" loading="lazy"/></div>
-                                <div class="wks-home-logo"><img src="/wayakit_website_ksa_b2b/static/src/img/client-kaust.png" class="wks-home-logo-kaust" alt="KAUST (King Abdullah University of Science and Technology) logo" width="144" height="47" loading="lazy"/></div>
+                                <div class="wks-home-logo"><img src="/wayakit_website_ksa_b2b/static/src/img/client-sgs.webp" alt="Saudi Ground Services (SGS) logo" width="101" height="41" loading="lazy"/></div>
+                                <div class="wks-home-logo"><img src="/wayakit_website_ksa_b2b/static/src/img/client-swissport.webp" alt="Swissport logo" width="172" height="39" loading="lazy"/></div>
+                                <div class="wks-home-logo"><img src="/wayakit_website_ksa_b2b/static/src/img/client-saudia.webp" alt="Saudia logo" width="159" height="39" loading="lazy"/></div>
+                                <div class="wks-home-logo"><img src="/wayakit_website_ksa_b2b/static/src/img/client-petco.webp" alt="Petco logo" width="97" height="37" loading="lazy"/></div>
+                                <div class="wks-home-logo"><img src="/wayakit_website_ksa_b2b/static/src/img/client-kaust.webp" class="wks-home-logo-kaust" alt="KAUST (King Abdullah University of Science and Technology) logo" width="144" height="47" loading="lazy"/></div>
                             </div>
                         </div>
                     </section>
@@ -77,33 +77,33 @@
                             <div class="wks-home-ind" data-wks-tabs="">
                                 <div class="wks-home-ind-tabs" role="tablist" aria-label="Industries">
                                     <button type="button" role="tab" class="wks-home-tab" id="wks-home-tab-av" data-wks-tab="av" aria-selected="true" aria-controls="wks-home-ind-av">
-                                        <span class="wks-blob wks-blob--xs"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-aviation.png" alt="" aria-hidden="true" width="42" height="42"/></span>
+                                        <span class="wks-blob wks-blob--xs"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-aviation.webp" alt="" aria-hidden="true" width="42" height="42"/></span>
                                         <span class="wks-home-tab-name">Aviation</span><span aria-hidden="true">→</span>
                                     </button>
                                     <button type="button" role="tab" class="wks-home-tab" id="wks-home-tab-tr" data-wks-tab="tr" aria-selected="false" aria-controls="wks-home-ind-tr">
-                                        <span class="wks-blob wks-blob--xs"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-transportation.png" alt="" aria-hidden="true" width="42" height="42"/></span>
+                                        <span class="wks-blob wks-blob--xs"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-transportation.webp" alt="" aria-hidden="true" width="42" height="42"/></span>
                                         <span class="wks-home-tab-name">Transportation</span><span aria-hidden="true">→</span>
                                     </button>
                                     <button type="button" role="tab" class="wks-home-tab" id="wks-home-tab-fm" data-wks-tab="fm" aria-selected="false" aria-controls="wks-home-ind-fm">
-                                        <span class="wks-blob wks-blob--xs"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-facilities.png" alt="" aria-hidden="true" width="42" height="42"/></span>
+                                        <span class="wks-blob wks-blob--xs"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-facilities.webp" alt="" aria-hidden="true" width="42" height="42"/></span>
                                         <span class="wks-home-tab-name">Facilities management</span><span aria-hidden="true">→</span>
                                     </button>
                                     <button type="button" role="tab" class="wks-home-tab" id="wks-home-tab-hu" data-wks-tab="hu" aria-selected="false" aria-controls="wks-home-ind-hu">
-                                        <span class="wks-blob wks-blob--xs"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-hajj-umrah.png" alt="" aria-hidden="true" width="42" height="42"/></span>
+                                        <span class="wks-blob wks-blob--xs"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-hajj-umrah.webp" alt="" aria-hidden="true" width="42" height="42"/></span>
                                         <span class="wks-home-tab-name">Hajj &amp; Umrah</span><span aria-hidden="true">→</span>
                                     </button>
                                     <button type="button" role="tab" class="wks-home-tab" id="wks-home-tab-in" data-wks-tab="in" aria-selected="false" aria-controls="wks-home-ind-in">
-                                        <span class="wks-blob wks-blob--xs"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-industrial.png" alt="" aria-hidden="true" width="42" height="42"/></span>
+                                        <span class="wks-blob wks-blob--xs"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-industrial.webp" alt="" aria-hidden="true" width="42" height="42"/></span>
                                         <span class="wks-home-tab-name">Industrial</span><span aria-hidden="true">→</span>
                                     </button>
                                     <button type="button" role="tab" class="wks-home-tab" id="wks-home-tab-tm" data-wks-tab="tm" aria-selected="false" aria-controls="wks-home-ind-tm">
-                                        <span class="wks-blob wks-blob--xs"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-flask.png" alt="" aria-hidden="true" width="42" height="42"/></span>
+                                        <span class="wks-blob wks-blob--xs"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-flask.webp" alt="" aria-hidden="true" width="42" height="42"/></span>
                                         <span class="wks-home-tab-name">Tailor-made</span><span aria-hidden="true">→</span>
                                     </button>
                                 </div>
 
                                 <div class="wks-home-ind-panel" id="wks-home-ind-av" role="tabpanel" aria-labelledby="wks-home-tab-av" data-wks-panel="av">
-                                    <img class="wks-home-ind-img" src="/wayakit_website_ksa_b2b/static/src/img/sector-aviation.jpg" alt="Bright aircraft cabin" width="1680" height="944" loading="lazy"/>
+                                    <img class="wks-home-ind-img" src="/wayakit_website_ksa_b2b/static/src/img/sector-aviation.webp" alt="Bright aircraft cabin" width="1680" height="944" loading="lazy"/>
                                     <div class="wks-glass wks-home-ind-card">
                                         <div class="wks-stack wks-gap-12">
                                             <span class="wks-tag">Maximum certified antiviral disinfection</span>
@@ -125,7 +125,7 @@
                                 </div>
 
                                 <div class="wks-home-ind-panel" id="wks-home-ind-tr" role="tabpanel" aria-labelledby="wks-home-tab-tr" data-wks-panel="tr" hidden="hidden">
-                                    <img class="wks-home-ind-img" src="/wayakit_website_ksa_b2b/static/src/img/sector-transportation.jpg" alt="Fleet of vans and a bus" width="1600" height="900" loading="lazy"/>
+                                    <img class="wks-home-ind-img" src="/wayakit_website_ksa_b2b/static/src/img/sector-transportation.webp" alt="Fleet of vans and a bus" width="1600" height="900" loading="lazy"/>
                                     <div class="wks-glass wks-home-ind-card">
                                         <div class="wks-stack wks-gap-12">
                                             <span class="wks-tag">100% waterless cleaning</span>
@@ -147,7 +147,7 @@
                                 </div>
 
                                 <div class="wks-home-ind-panel" id="wks-home-ind-fm" role="tabpanel" aria-labelledby="wks-home-tab-fm" data-wks-panel="fm" hidden="hidden">
-                                    <img class="wks-home-ind-img" src="/wayakit_website_ksa_b2b/static/src/img/sector-facilities.jpg" alt="Bright office lobby" width="1600" height="900" loading="lazy"/>
+                                    <img class="wks-home-ind-img" src="/wayakit_website_ksa_b2b/static/src/img/sector-facilities.webp" alt="Bright office lobby" width="1600" height="900" loading="lazy"/>
                                     <div class="wks-glass wks-home-ind-card">
                                         <div class="wks-stack wks-gap-12">
                                             <span class="wks-tag">Certified non-toxic products</span>
@@ -169,7 +169,7 @@
                                 </div>
 
                                 <div class="wks-home-ind-panel" id="wks-home-ind-hu" role="tabpanel" aria-labelledby="wks-home-tab-hu" data-wks-panel="hu" hidden="hidden">
-                                    <img class="wks-home-ind-img" src="/wayakit_website_ksa_b2b/static/src/img/sector-hajj-umrah.jpg" alt="Marble prayer hall with arches" width="1600" height="900" loading="lazy"/>
+                                    <img class="wks-home-ind-img" src="/wayakit_website_ksa_b2b/static/src/img/sector-hajj-umrah.webp" alt="Marble prayer hall with arches" width="1600" height="900" loading="lazy"/>
                                     <div class="wks-glass wks-home-ind-card">
                                         <div class="wks-stack wks-gap-12">
                                             <span class="wks-tag">Shariah-compliant hygiene</span>
@@ -191,7 +191,7 @@
                                 </div>
 
                                 <div class="wks-home-ind-panel" id="wks-home-ind-in" role="tabpanel" aria-labelledby="wks-home-tab-in" data-wks-panel="in" hidden="hidden">
-                                    <img class="wks-home-ind-img" src="/wayakit_website_ksa_b2b/static/src/img/sector-industrial.jpg" alt="Industrial plant with steel tanks" width="1600" height="900" loading="lazy"/>
+                                    <img class="wks-home-ind-img" src="/wayakit_website_ksa_b2b/static/src/img/sector-industrial.webp" alt="Industrial plant with steel tanks" width="1600" height="900" loading="lazy"/>
                                     <div class="wks-glass wks-home-ind-card">
                                         <div class="wks-stack wks-gap-12">
                                             <span class="wks-tag">Safe, certified cleaning for industrial operations</span>
@@ -213,7 +213,7 @@
                                 </div>
 
                                 <div class="wks-home-ind-panel" id="wks-home-ind-tm" role="tabpanel" aria-labelledby="wks-home-tab-tm" data-wks-panel="tm" hidden="hidden">
-                                    <img class="wks-home-ind-img" src="/wayakit_website_ksa_b2b/static/src/img/lab-bench-flasks.jpg" alt="Laboratory bench with flasks" width="1400" height="788" loading="lazy"/>
+                                    <img class="wks-home-ind-img" src="/wayakit_website_ksa_b2b/static/src/img/lab-bench-flasks.webp" alt="Laboratory bench with flasks" width="1400" height="788" loading="lazy"/>
                                     <div class="wks-glass wks-home-ind-card">
                                         <div class="wks-stack wks-gap-12">
                                             <span class="wks-tag">Your industry is not here?</span>
@@ -279,7 +279,7 @@
                             <div class="wks-home-press" data-wks-tabs="">
                                 <div class="wks-glass wks-r-lg wks-home-press-feat" id="wks-home-press-1" role="tabpanel" aria-labelledby="wks-home-ptab-1" data-wks-panel="p1">
                                     <div class="wks-home-press-inner">
-                                        <div class="wks-home-press-pic"><img src="/wayakit_website_ksa_b2b/static/src/img/press-aircraft-cabin.jpg" alt="Passenger aircraft cabin" width="1400" height="553" loading="lazy"/></div>
+                                        <div class="wks-home-press-pic"><img src="/wayakit_website_ksa_b2b/static/src/img/press-aircraft-cabin.webp" alt="Passenger aircraft cabin" width="1400" height="553" loading="lazy"/></div>
                                         <div class="wks-stack wks-gap-10 wks-home-press-body">
                                             <span class="wks-tag wks-tag--soft">Aviation · −39% costs</span>
                                             <div class="wks-home-press-title">WAYAKIT partners with SGS to provide sustainable aircraft cleaning solutions across Saudi Arabia</div>
@@ -291,7 +291,7 @@
                                 </div>
                                 <div class="wks-glass wks-r-lg wks-home-press-feat" id="wks-home-press-2" role="tabpanel" aria-labelledby="wks-home-ptab-2" data-wks-panel="p2" hidden="hidden">
                                     <div class="wks-home-press-inner">
-                                        <div class="wks-home-press-pic"><img src="/wayakit_website_ksa_b2b/static/src/img/press-arab-news-esg-leadership.jpg" alt="Building with a planted green roof beside a road, from the Arab News article" width="960" height="501" loading="lazy"/></div>
+                                        <div class="wks-home-press-pic"><img src="/wayakit_website_ksa_b2b/static/src/img/press-arab-news-esg-leadership.webp" alt="Building with a planted green roof beside a road, from the Arab News article" width="960" height="501" loading="lazy"/></div>
                                         <div class="wks-stack wks-gap-10 wks-home-press-body">
                                             <span class="wks-tag wks-tag--soft">93% biodegradable</span>
                                             <div class="wks-home-press-title">WAYAKIT, a women-led biotech, among the companies redefining ESG leadership</div>
@@ -303,7 +303,7 @@
                                 </div>
                                 <div class="wks-glass wks-r-lg wks-home-press-feat" id="wks-home-press-3" role="tabpanel" aria-labelledby="wks-home-ptab-3" data-wks-panel="p3" hidden="hidden">
                                     <div class="wks-home-press-inner">
-                                        <div class="wks-home-press-pic"><img src="/wayakit_website_ksa_b2b/static/src/img/press-kaust-swissport-airports.jpg" alt="Swissport staff in protective suits disinfecting an airport bus" width="1280" height="960" loading="lazy"/></div>
+                                        <div class="wks-home-press-pic"><img src="/wayakit_website_ksa_b2b/static/src/img/press-kaust-swissport-airports.webp" alt="Swissport staff in protective suits disinfecting an airport bus" width="1280" height="960" loading="lazy"/></div>
                                         <div class="wks-stack wks-gap-10 wks-home-press-body">
                                             <span class="wks-tag wks-tag--soft">3 airports</span>
                                             <div class="wks-home-press-title">WAYAKIT and Swissport partner to protect travelers</div>
@@ -315,7 +315,7 @@
                                 </div>
                                 <div class="wks-glass wks-r-lg wks-home-press-feat" id="wks-home-press-4" role="tabpanel" aria-labelledby="wks-home-ptab-4" data-wks-panel="p4" hidden="hidden">
                                     <div class="wks-home-press-inner">
-                                        <div class="wks-home-press-pic"><img src="/wayakit_website_ksa_b2b/static/src/img/press-kaust-pilot-plant.jpg" alt="Inauguration of the WAYAKIT pilot production plant" width="1600" height="888" loading="lazy"/></div>
+                                        <div class="wks-home-press-pic"><img src="/wayakit_website_ksa_b2b/static/src/img/press-kaust-pilot-plant.webp" alt="Inauguration of the WAYAKIT pilot production plant" width="1500" height="832" loading="lazy"/></div>
                                         <div class="wks-stack wks-gap-10 wks-home-press-body">
                                             <span class="wks-tag wks-tag--soft">20,000 L/day</span>
                                             <div class="wks-home-press-title">WAYAKIT inaugurates pilot production facility</div>
@@ -327,7 +327,7 @@
                                 </div>
                                 <div class="wks-glass wks-r-lg wks-home-press-feat" id="wks-home-press-5" role="tabpanel" aria-labelledby="wks-home-ptab-5" data-wks-panel="p5" hidden="hidden">
                                     <div class="wks-home-press-inner">
-                                        <div class="wks-home-press-pic"><img src="/wayakit_website_ksa_b2b/static/src/img/press-entrepreneur-taqadam-tales.jpg" alt="WAYAKIT founders holding WAYAKIT products" width="1600" height="1066" loading="lazy"/></div>
+                                        <div class="wks-home-press-pic"><img src="/wayakit_website_ksa_b2b/static/src/img/press-entrepreneur-taqadam-tales.webp" alt="WAYAKIT founders holding WAYAKIT products" width="1500" height="999" loading="lazy"/></div>
                                         <div class="wks-stack wks-gap-10 wks-home-press-body">
                                             <span class="wks-tag wks-tag--soft">30 seconds</span>
                                             <!-- The article's own title writes "Wayakit": brand kept uppercase. -->
@@ -340,7 +340,7 @@
                                 </div>
                                 <div class="wks-glass wks-r-lg wks-home-press-feat" id="wks-home-press-6" role="tabpanel" aria-labelledby="wks-home-ptab-6" data-wks-panel="p6" hidden="hidden">
                                     <div class="wks-home-press-inner">
-                                        <div class="wks-home-press-pic"><img src="/wayakit_website_ksa_b2b/static/src/img/press-kaust-sweet-smell-of-success.jpg" alt="WAYAKIT laundry spray products on a display stand" width="1200" height="800" loading="lazy"/></div>
+                                        <div class="wks-home-press-pic"><img src="/wayakit_website_ksa_b2b/static/src/img/press-kaust-sweet-smell-of-success.webp" alt="WAYAKIT laundry spray products on a display stand" width="1200" height="800" loading="lazy"/></div>
                                         <div class="wks-stack wks-gap-10 wks-home-press-body">
                                             <span class="wks-tag wks-tag--soft">Born at KAUST</span>
                                             <div class="wks-home-press-title">WAYAKIT: The sweet smell of success</div>
@@ -431,12 +431,12 @@
                             </div>
                             <div class="wks-regs">
                                 <div class="wks-regs-row">
-                                    <span class="wks-regs-icon"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-shield-check.png" alt="" aria-hidden="true" width="46" height="46"/></span>
+                                    <span class="wks-regs-icon"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-shield-check.webp" alt="" aria-hidden="true" width="46" height="46"/></span>
                                     <div class="wks-regs-title">Saudi Standards, Metrology and Quality Organization (SASO)</div>
                                     <div class="wks-regs-lines"><div><span class="wks-regs-k">Certificate No.</span> <b class="wks-regs-v">39186-098-26-2643785</b></div></div>
                                 </div>
                                 <div class="wks-regs-row">
-                                    <span class="wks-regs-icon"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-flask.png" alt="" aria-hidden="true" width="46" height="46"/></span>
+                                    <span class="wks-regs-icon"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-flask.webp" alt="" aria-hidden="true" width="46" height="46"/></span>
                                     <div class="wks-regs-title">Virucidal and antimicrobial activity evaluation</div>
                                     <div class="wks-regs-lines">
                                         <div><span class="wks-regs-k">European standard</span> <b class="wks-regs-v">EN1276</b></div>
@@ -444,12 +444,12 @@
                                     </div>
                                 </div>
                                 <div class="wks-regs-row">
-                                    <span class="wks-regs-icon"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-drop.png" alt="" aria-hidden="true" width="46" height="46"/></span>
+                                    <span class="wks-regs-icon"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-drop.webp" alt="" aria-hidden="true" width="46" height="46"/></span>
                                     <div class="wks-regs-title">Negligible dermal irritation and sensitization</div>
                                     <div class="wks-regs-lines"><div><span class="wks-regs-k">Reference</span> <b class="wks-regs-v">OECD-406</b></div></div>
                                 </div>
                                 <div class="wks-regs-row">
-                                    <span class="wks-regs-icon"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-aviation.png" alt="" aria-hidden="true" width="46" height="46"/></span>
+                                    <span class="wks-regs-icon"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-aviation.webp" alt="" aria-hidden="true" width="46" height="46"/></span>
                                     <div class="wks-regs-title">Material compatibility according to aviation standards</div>
                                     <div class="wks-regs-lines">
                                         <div><span class="wks-regs-k">Boeing</span> <b class="wks-regs-v">BSS7434, AMS1451C, AMS1452C, AMS1550B, AMS1453A</b></div>
@@ -457,7 +457,7 @@
                                     </div>
                                 </div>
                                 <div class="wks-regs-row">
-                                    <span class="wks-regs-icon"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-check.png" alt="" aria-hidden="true" width="46" height="46"/></span>
+                                    <span class="wks-regs-icon"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-check.webp" alt="" aria-hidden="true" width="46" height="46"/></span>
                                     <div class="wks-regs-title">Women Owned International</div>
                                     <div class="wks-regs-lines"><div><span class="wks-regs-k">Awarded by</span> <b class="wks-regs-v">WBENC and WeConnect</b></div></div>
                                 </div>
@@ -475,7 +475,7 @@
                             </div>
                             <div class="wks-home-prod">
                                 <div class="wks-home-prod-biz">
-                                    <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-industrial.png" alt="" aria-hidden="true" width="46" height="46"/></span>
+                                    <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-industrial.webp" alt="" aria-hidden="true" width="46" height="46"/></span>
                                     <div class="wks-eyebrow wks-home-prod-kicker">INDUSTRY</div>
                                     <div class="wks-home-prod-title">For your business</div>
                                     <p class="wks-home-prod-text">We have products for every industry. We share the professional portfolio on request.</p>
@@ -485,7 +485,7 @@
                                 <div class="wks-home-prod-home">
                                     <div class="wks-eyebrow">FOR YOUR HOME</div>
                                     <a class="wks-card wks-home-shop" href="https://wayakit.sa">
-                                        <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-household.png" alt="" aria-hidden="true" width="46" height="46"/></span>
+                                        <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-household.webp" alt="" aria-hidden="true" width="46" height="46"/></span>
                                         <span class="wks-home-shop-text">
                                             <span class="wks-home-shop-title">Household</span>
                                             <span class="wks-home-shop-desc">Biodegradable, water-saving products for complete home cleaning.</span>
@@ -493,7 +493,7 @@
                                         </span>
                                     </a>
                                     <a class="wks-card wks-home-shop" href="https://wayakit.sa">
-                                        <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-pets.png" alt="" aria-hidden="true" width="46" height="46"/></span>
+                                        <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-pets.webp" alt="" aria-hidden="true" width="46" height="46"/></span>
                                         <span class="wks-home-shop-text">
                                             <span class="wks-home-shop-title">Pets</span>
                                             <span class="wks-home-shop-desc">Waterless, hypoallergenic pet cleaning.</span>
@@ -501,7 +501,7 @@
                                         </span>
                                     </a>
                                     <a class="wks-card wks-home-shop" href="https://wayakit.sa">
-                                        <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-automotive.png" alt="" aria-hidden="true" width="46" height="46"/></span>
+                                        <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-automotive.webp" alt="" aria-hidden="true" width="46" height="46"/></span>
                                         <span class="wks-home-shop-text">
                                             <span class="wks-home-shop-title">Automotive</span>
                                             <span class="wks-home-shop-desc">Non-corrosive products for dry eco-washing of every vehicle.</span>
@@ -521,7 +521,7 @@
                                 <h2 class="wks-h2">The science of cleaning combined with the power of nature</h2>
                                 <p class="wks-home-p">A team of researchers and entrepreneurs led by Latin American women, based at KAUST.</p>
                                 <div class="wks-home-wo">
-                                    <img src="/wayakit_website_ksa_b2b/static/src/img/logo-women-owned.png" alt="Women Owned certified" width="60" height="60" loading="lazy"/>
+                                    <img src="/wayakit_website_ksa_b2b/static/src/img/logo-women-owned.webp" alt="Women Owned certified" width="60" height="60" loading="lazy"/>
                                     <span>Women Owned International · WBENC &amp; WeConnect</span>
                                 </div>
                                 <a class="wks-link wks-self-start" href="/about">Meet our team →</a>
@@ -529,7 +529,7 @@
                             <div class="wks-grid wks-grid--220 wks-home-team">
                                 <div class="wks-glass wks-home-person">
                                     <div class="wks-stack wks-gap-6">
-                                        <img class="wks-home-person-pic" src="/wayakit_website_ksa_b2b/static/src/img/founder-luisa-javier.png" alt="Portrait of Luisa Javier" width="80" height="80" loading="lazy"/>
+                                        <img class="wks-home-person-pic" src="/wayakit_website_ksa_b2b/static/src/img/founder-luisa-javier.webp" alt="Portrait of Luisa Javier" width="80" height="80" loading="lazy"/>
                                         <div class="wks-card-title">Luisa Javier</div>
                                         <div class="wks-home-person-role">Executive Director</div>
                                         <div class="wks-home-person-bio">PhD in Biotechnology, KAUST. Expert in sustainable cleaning formulations.</div>
@@ -537,7 +537,7 @@
                                 </div>
                                 <div class="wks-glass wks-home-person">
                                     <div class="wks-stack wks-gap-6">
-                                        <img class="wks-home-person-pic" src="/wayakit_website_ksa_b2b/static/src/img/founder-sandra-medina.png" alt="Portrait of Sandra Medina" width="80" height="80" loading="lazy"/>
+                                        <img class="wks-home-person-pic" src="/wayakit_website_ksa_b2b/static/src/img/founder-sandra-medina.webp" alt="Portrait of Sandra Medina" width="80" height="80" loading="lazy"/>
                                         <div class="wks-card-title">Sandra Medina</div>
                                         <div class="wks-home-person-role">Operations Director</div>
                                         <div class="wks-home-person-bio">PhD in Environmental Sciences and Engineering, KAUST.</div>
@@ -557,32 +557,32 @@
                             </div>
                             <div class="wks-grid wks-grid--160 wks-gap-14">
                                 <div class="wks-card wks-home-tier">
-                                    <img src="/wayakit_website_ksa_b2b/static/src/img/seal-circle-green.png" alt="WAYAKIT Environmental Circle seal, Green level" width="112" height="112" loading="lazy"/>
+                                    <img src="/wayakit_website_ksa_b2b/static/src/img/seal-circle-green.webp" alt="WAYAKIT Environmental Circle seal, Green level" width="112" height="112" loading="lazy"/>
                                     <div class="wks-home-tier-name">Green circle</div>
                                     <div class="wks-home-tier-l">20 to 239 L / year</div>
                                 </div>
                                 <div class="wks-card wks-home-tier">
-                                    <img src="/wayakit_website_ksa_b2b/static/src/img/seal-circle-blue.png" alt="WAYAKIT Environmental Circle seal, Blue level" width="112" height="112" loading="lazy"/>
+                                    <img src="/wayakit_website_ksa_b2b/static/src/img/seal-circle-blue.webp" alt="WAYAKIT Environmental Circle seal, Blue level" width="112" height="112" loading="lazy"/>
                                     <div class="wks-home-tier-name">Blue circle</div>
                                     <div class="wks-home-tier-l">240 to 999 L / year</div>
                                 </div>
                                 <div class="wks-card wks-home-tier">
-                                    <img src="/wayakit_website_ksa_b2b/static/src/img/seal-circle-bronze.png" alt="WAYAKIT Environmental Circle seal, Bronze level" width="112" height="112" loading="lazy"/>
+                                    <img src="/wayakit_website_ksa_b2b/static/src/img/seal-circle-bronze.webp" alt="WAYAKIT Environmental Circle seal, Bronze level" width="112" height="112" loading="lazy"/>
                                     <div class="wks-home-tier-name">Bronze circle</div>
                                     <div class="wks-home-tier-l">1,000 to 9,999 L / year</div>
                                 </div>
                                 <div class="wks-card wks-home-tier">
-                                    <img src="/wayakit_website_ksa_b2b/static/src/img/seal-circle-silver.png" alt="WAYAKIT Environmental Circle seal, Silver level" width="112" height="112" loading="lazy"/>
+                                    <img src="/wayakit_website_ksa_b2b/static/src/img/seal-circle-silver.webp" alt="WAYAKIT Environmental Circle seal, Silver level" width="112" height="112" loading="lazy"/>
                                     <div class="wks-home-tier-name">Silver circle</div>
                                     <div class="wks-home-tier-l">10,000 to 49,999 L / year</div>
                                 </div>
                                 <div class="wks-card wks-home-tier">
-                                    <img src="/wayakit_website_ksa_b2b/static/src/img/seal-circle-gold.png" alt="WAYAKIT Environmental Circle seal, Gold level" width="112" height="112" loading="lazy"/>
+                                    <img src="/wayakit_website_ksa_b2b/static/src/img/seal-circle-gold.webp" alt="WAYAKIT Environmental Circle seal, Gold level" width="112" height="112" loading="lazy"/>
                                     <div class="wks-home-tier-name">Gold circle</div>
                                     <div class="wks-home-tier-l">50,000 to 199,999 L / year</div>
                                 </div>
                                 <div class="wks-card wks-home-tier">
-                                    <img src="/wayakit_website_ksa_b2b/static/src/img/seal-circle-platinum.png" alt="WAYAKIT Environmental Circle seal, Platinum level" width="112" height="112" loading="lazy"/>
+                                    <img src="/wayakit_website_ksa_b2b/static/src/img/seal-circle-platinum.webp" alt="WAYAKIT Environmental Circle seal, Platinum level" width="112" height="112" loading="lazy"/>
                                     <div class="wks-home-tier-name">Platinum circle</div>
                                     <div class="wks-home-tier-l">More than 200,000 L / year</div>
                                 </div>
@@ -655,7 +655,7 @@
                                     <!-- Pending: privacy policy URL (design #privacy). -->
                                     <div class="wks-form-actions wks-field--full"><button type="submit" class="wks-btn wks-btn-pri wks-btn--bold">Contact me →</button><a class="wks-form-alt" href="https://wa.me/966545754908">or write to us on WhatsApp</a><span id="s_website_form_result"/></div>
                                 </form>
-                                <div class="s_website_form_end_message d-none"><div class="wks-form-success"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-check.png" alt="" aria-hidden="true" width="42" height="42"/><span>Thank you! Our team will contact you soon. Prefer WhatsApp? +966 54 575 4908</span></div></div>
+                                <div class="s_website_form_end_message d-none"><div class="wks-form-success"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-check.webp" alt="" aria-hidden="true" width="42" height="42"/><span>Thank you! Our team will contact you soon. Prefer WhatsApp? +966 54 575 4908</span></div></div>
                             </div>
                         </div>
                     </section>

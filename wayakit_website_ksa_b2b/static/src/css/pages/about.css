@@ -13,7 +13,7 @@
 .wks-p-about .wks-about-split{display:flex;flex-wrap:wrap;gap:48px}
 
 /* ---------------------------------------------------------------- hero */
-.wks-p-about .wks-about-hero{padding-block:88px 72px;background:#f7fbfd url("/wayakit_website_ksa_b2b/static/src/img/hero-bg-molecules-light.jpg") center/cover no-repeat}
+.wks-p-about .wks-about-hero{padding-block:88px 72px;background:#f7fbfd url("/wayakit_website_ksa_b2b/static/src/img/hero-bg-molecules-light.webp") center/cover no-repeat}
 .wks-p-about .wks-about-hero-in{display:flex;flex-wrap:wrap;align-items:center;gap:48px}
 .wks-p-about .wks-about-hero-text{flex:1 1 520px;min-width:0}
 .wks-p-about .wks-about-hero-lead{max-width:600px;line-height:1.6}
