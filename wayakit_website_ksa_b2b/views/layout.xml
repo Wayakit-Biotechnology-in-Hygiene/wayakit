@@ -56,7 +56,7 @@
                                     </div>
                                 </li>
                                 <li><a href="/products" t-attf-class="wks-menu-link #{'is-active' if wks_active == 'products' else ''}">Products</a></li>
-                                <li><a href="/science" t-attf-class="wks-menu-link #{'is-active' if wks_active == 'science' else ''}">Science &amp; certifications</a></li>
+                                <li><a href="/science" t-attf-class="wks-menu-link #{'is-active' if wks_active == 'science' else ''}">Science &amp; proof</a></li>
                                 <li><a href="/certifications" t-attf-class="wks-menu-link #{'is-active' if wks_active == 'certifications' else ''}">Certifications</a></li>
                                 <li><a href="/about" t-attf-class="wks-menu-link #{'is-active' if wks_active == 'about' else ''}">About us</a></li>
                                 <li><a href="/contact" t-attf-class="wks-menu-link #{'is-active' if wks_active == 'contact' else ''}">Contact</a></li>
@@ -94,7 +94,7 @@
                             <div class="wks-footer-col">
                                 <div class="wks-footer-title">Company</div>
                                 <a href="/products">Products</a>
-                                <a href="/science">Science &amp; certifications</a>
+                                <a href="/science">Science &amp; proof</a>
                                 <a href="/certifications">Certifications</a>
                                 <a href="/press">Press</a>
                                 <a href="/about">About us</a>
