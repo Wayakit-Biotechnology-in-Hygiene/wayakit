@@ -134,3 +134,53 @@ class TestPricingAnchor(TransactionCase):
         self._suggest(box, 150.0)
         self._price(mid | box)
         self.assertAlmostEqual(box.price_tier_spark, 150.0)
+
+    def test_a_box_with_a_valid_price_of_its_own_uses_it(self):
+        cls = self._classification('PA restaurant degreaser')
+        main, box = self._master(cls, 0.7, 10.0), self._master(cls, 8.4, 120.0)
+        self._suggest(main, 79.6)
+        self._suggest(box, 267.0)  # before 17.0.1.5.0 the box got 79.6 x 12 = 955.2
+        self._price(main | box)
+        self.assertTrue(box.is_ai_pricing_active)
+        self.assertAlmostEqual(box.price_tier_spark, 267.0)
+
+    def test_a_box_with_a_rejected_price_of_its_own_is_12_times_the_07(self):
+        cls = self._classification('PA restaurant sanitizer')
+        main, box = self._master(cls, 0.7, 5.0), self._master(cls, 8.4, 60.0)
+        self._suggest(main, 15.0)
+        self._suggest(box, 300.0, market_max=250.0)  # above the market max
+        self._price(main | box)
+        self.assertAlmostEqual(box.price_tier_spark, 180.0)
+
+    def test_a_gallon_is_never_priced_at_100_times_its_cost(self):
+        cls = self._classification('PA pet odor')
+        main, gallon = self._master(cls, 0.7, 3.0), self._master(cls, 4.0, 10.0)
+        self._suggest(main, 100.0)  # 0.7 L margin 0.97 (+ 0.15 for the 4 L: 1.12, was capped at 0.99)
+        self._price(main | gallon)
+        self.assertTrue(gallon.is_ai_pricing_active)
+        self.assertAlmostEqual(gallon.price_tier_spark, 10.0 / (1.0 - (0.30 + 0.15 + 0.08)))
+        self.assertLess(gallon.price_tier_spark, 10.0 * 10)
+
+    def test_an_anchor_without_cost_does_not_turn_the_family_smart(self):
+        cls = self._classification('PA no cost')
+        main, gallon = self._master(cls, 0.7, 0.0), self._master(cls, 4.0, 10.0)
+        self._suggest(main, 15.0)
+        self._price(main | gallon)
+        self.assertFalse(gallon.is_ai_pricing_active)
+        self.assertAlmostEqual(gallon.price_tier_spark, 10.0 / (1.0 - (0.30 + 0.15 + 0.08)))
+
+    def test_an_07_above_the_market_max_at_pi_margin_floor_is_accepted(self):
+        cls = self._classification('PA hotel spray')
+        main, gallon = self._master(cls, 0.7, 10.0), self._master(cls, 4.0, 20.0)
+        self._suggest(main, 15.0, market_max=9.0)  # PI's floor: 10 x 1.05 / 0.7 = 15.00
+        self._price(main | gallon)
+        self.assertTrue(main.is_ai_pricing_active and gallon.is_ai_pricing_active)
+        self.assertAlmostEqual(main.price_tier_spark, 15.0)
+
+    def test_an_07_above_the_market_max_and_above_pi_margin_floor_is_rejected(self):
+        cls = self._classification('PA hotel model only')
+        main = self._master(cls, 0.7, 10.0)
+        self._suggest(main, 25.0, market_max=12.0)  # model-only price, 1-2 competitors
+        self._price(main)
+        self.assertFalse(main.is_ai_pricing_active)
+        self.assertAlmostEqual(main.price_tier_spark, 10.0 / (1.0 - 0.55))
