@@ -557,32 +557,32 @@
                             </div>
                             <div class="wks-grid wks-grid--160 wks-gap-14">
                                 <div class="wks-card wks-home-tier">
-                                    <img src="/wayakit_website_ksa_b2b/static/src/img/seal-green-circle.png" alt="WAYAKIT Environmental Circle seal, Green level" width="112" height="112" loading="lazy"/>
+                                    <img src="/wayakit_website_ksa_b2b/static/src/img/seal-circle-green.png" alt="WAYAKIT Environmental Circle seal, Green level" width="112" height="112" loading="lazy"/>
                                     <div class="wks-home-tier-name">Green circle</div>
                                     <div class="wks-home-tier-l">20 to 239 L / year</div>
                                 </div>
                                 <div class="wks-card wks-home-tier">
-                                    <img src="/wayakit_website_ksa_b2b/static/src/img/seal-blue-circle.png" alt="WAYAKIT Environmental Circle seal, Blue level" width="112" height="112" loading="lazy"/>
+                                    <img src="/wayakit_website_ksa_b2b/static/src/img/seal-circle-blue.png" alt="WAYAKIT Environmental Circle seal, Blue level" width="112" height="112" loading="lazy"/>
                                     <div class="wks-home-tier-name">Blue circle</div>
                                     <div class="wks-home-tier-l">240 to 999 L / year</div>
                                 </div>
                                 <div class="wks-card wks-home-tier">
-                                    <img src="/wayakit_website_ksa_b2b/static/src/img/seal-bronze-circle.png" alt="WAYAKIT Environmental Circle seal, Bronze level" width="112" height="112" loading="lazy"/>
+                                    <img src="/wayakit_website_ksa_b2b/static/src/img/seal-circle-bronze.png" alt="WAYAKIT Environmental Circle seal, Bronze level" width="112" height="112" loading="lazy"/>
                                     <div class="wks-home-tier-name">Bronze circle</div>
                                     <div class="wks-home-tier-l">1,000 to 9,999 L / year</div>
                                 </div>
                                 <div class="wks-card wks-home-tier">
-                                    <img src="/wayakit_website_ksa_b2b/static/src/img/seal-silver-circle.png" alt="WAYAKIT Environmental Circle seal, Silver level" width="112" height="112" loading="lazy"/>
+                                    <img src="/wayakit_website_ksa_b2b/static/src/img/seal-circle-silver.png" alt="WAYAKIT Environmental Circle seal, Silver level" width="112" height="112" loading="lazy"/>
                                     <div class="wks-home-tier-name">Silver circle</div>
                                     <div class="wks-home-tier-l">10,000 to 49,999 L / year</div>
                                 </div>
                                 <div class="wks-card wks-home-tier">
-                                    <img src="/wayakit_website_ksa_b2b/static/src/img/seal-gold-circle.png" alt="WAYAKIT Environmental Circle seal, Gold level" width="112" height="112" loading="lazy"/>
+                                    <img src="/wayakit_website_ksa_b2b/static/src/img/seal-circle-gold.png" alt="WAYAKIT Environmental Circle seal, Gold level" width="112" height="112" loading="lazy"/>
                                     <div class="wks-home-tier-name">Gold circle</div>
                                     <div class="wks-home-tier-l">50,000 to 199,999 L / year</div>
                                 </div>
                                 <div class="wks-card wks-home-tier">
-                                    <img src="/wayakit_website_ksa_b2b/static/src/img/seal-platinum-circle.png" alt="WAYAKIT Environmental Circle seal, Platinum level" width="112" height="112" loading="lazy"/>
+                                    <img src="/wayakit_website_ksa_b2b/static/src/img/seal-circle-platinum.png" alt="WAYAKIT Environmental Circle seal, Platinum level" width="112" height="112" loading="lazy"/>
                                     <div class="wks-home-tier-name">Platinum circle</div>
                                     <div class="wks-home-tier-l">More than 200,000 L / year</div>
                                 </div>

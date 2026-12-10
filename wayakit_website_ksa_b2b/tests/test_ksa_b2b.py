@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 """Odoo tests of wayakit_website_ksa_b2b: binding to "B2B KSA", the mail.mail form filter, the
 /website/form/mail.mail controller path (e-mail + CRM lead + 1.0.1 new-lead notification to the
-users of lead_notify_users), and the 1.0.1 migration (20 page views reset to the arch with the
-real images and the SASO certificate number) with the rendered pages it produces.
+users of lead_notify_users), the 1.0.1 migration (20 page views reset to the arch with the
+real images and the SASO certificate number), the 1.0.2 migration (/home and /certifications reset:
+seals renamed seal-circle-<tier>.png, "CERTIFIED COMPANIES" removed) and the rendered pages they produce.
 
 Run (local TEST DB only, never prod):
   cd odoo-17.0 && ~/miniconda3/envs/odoo17/bin/python odoo-bin -c ../odoo.conf \
@@ -52,6 +53,11 @@ COMPANY_FAKE_EMAIL = 'fake.ksa.company@example.com'
 
 # 1.0.1: real SASO Product Conformity Certificate (COC) number, public on the site.
 SASO_CERT_NO = '39186-098-26-2643785'
+# 1.0.2: seals renamed (cache bust); the 1.0.1 names must be gone from pages and from disk.
+SEAL_TIERS = ('green', 'blue', 'bronze', 'silver', 'gold', 'platinum')
+SEAL_FILES = tuple('seal-circle-%s.png' % t for t in SEAL_TIERS)
+OLD_SEAL_FILES = tuple('seal-%s-circle.png' % t for t in SEAL_TIERS)
+COMPANIES_GONE = ('CERTIFIED COMPANIES', '[Logo]', 'wks-certifications-companies', 'wks-certifications-logo')
 NOTIFY_TITLE = 'New lead from the B2B KSA website'
 NOTIFY_USER_CTX = {'no_reset_password': True, 'mail_create_nosubscribe': True, 'mail_create_nolog': True}
 CRM_USER_GROUPS = 'base.group_user,sales_team.group_sale_salesman'
@@ -1119,7 +1125,7 @@ MIGRATED_MARKERS = {
     'page_home': ('client-sgs.png', 'client-kaust.png', 'founder-luisa-javier.png', SASO_CERT_NO),
     'page_press': ('press-arab-news-esg-leadership.jpg', 'press-lideres-mexicanos-369.jpg'),
     'page_about': ('founder-luisa-javier.png', 'founder-sandra-medina.png'),
-    'page_certifications': ('seal-green-circle.png" alt="" width="76"',),
+    'page_certifications': ('seal-circle-green.png" alt="" width="76"',),
 }
 # The SASO certificate number (1.0.1) is the marker of /science and the 15 industry/sector pages.
 MIGRATED_MARKERS.update({name: (SASO_CERT_NO,) for name in SASO_PAGES})
@@ -1318,17 +1324,17 @@ class TestKsaB2bPagesHttp(HttpCase):
     def test_pages_show_real_images_and_no_placeholder(self):
         expected = {
             '/home': ['client-%s.png' % c for c in ('sgs', 'swissport', 'saudia', 'petco', 'kaust')]
-                     + ['founder-luisa-javier.png', 'founder-sandra-medina.png', 'seal-platinum-circle.png'],
+                     + ['founder-luisa-javier.png', 'founder-sandra-medina.png'] + list(SEAL_FILES),
             '/press': ['press-arab-news-esg-leadership.jpg', 'press-revista-contacto-uniandes.jpg'],
             '/about': ['founder-luisa-javier.png', 'founder-sandra-medina.png'],
-            '/certifications': ['seal-%s-circle.png' % t for t in ('green', 'blue', 'bronze', 'silver', 'gold', 'platinum')],
+            '/certifications': list(SEAL_FILES),
         }
         checked = set()
         for path, files in expected.items():
             html = self._get(path)
             for file in files:
                 self.assertIn('/wayakit_website_ksa_b2b/static/src/img/' + file, html, path)
-            for old in OLD_PLACEHOLDERS + ('[SGS]', '[KAUST]'):
+            for old in OLD_PLACEHOLDERS + OLD_SEAL_FILES + COMPANIES_GONE + ('[SGS]', '[KAUST]'):
                 self.assertNotIn(old, html, '%s still shows %s' % (path, old))
             checked |= set(IMG_PATH_RE.findall(html))
         self.assertGreater(len(checked), 30)
@@ -1336,3 +1342,177 @@ class TestKsaB2bPagesHttp(HttpCase):
             response = self.url_open(url, headers={'Host': self.B2B_HOST})
             self.assertEqual(response.status_code, 200, url)
             self.assertTrue(response.headers.get('Content-Type', '').startswith('image/'), url)
+
+    def test_certifications_102_rendered(self):
+        # 1.0.2: 6 hero rings + 6 tier cards with the renamed seals, no companies section, the value
+        # section followed directly by the night CTA band.
+        html = self._get('/certifications')
+        for file in SEAL_FILES:
+            self.assertEqual(html.count('/wayakit_website_ksa_b2b/static/src/img/' + file), 2, file)
+        for gone in OLD_SEAL_FILES + COMPANIES_GONE:
+            self.assertNotIn(gone, html)
+        self.assertRegex(html, re.compile(r'wks-certifications-value-grid">(?:(?!<section).)*</section>\s*'
+                                          r'<section class="wks-section wks-night wks-certifications-cta-band">', re.S),
+                         'value section is not followed by the CTA band')
+        home = self._get('/home')
+        for file in SEAL_FILES:
+            self.assertEqual(home.count('/wayakit_website_ksa_b2b/static/src/img/' + file), 1, file)
+        for gone in OLD_SEAL_FILES:
+            self.assertNotIn(gone, home)
+
+    def test_old_seal_urls_are_gone(self):
+        # The old names must not be served any more (a stale cached copy is the only way to see them).
+        for file in OLD_SEAL_FILES:
+            response = self.url_open('/wayakit_website_ksa_b2b/static/src/img/' + file, headers={'Host': self.B2B_HOST})
+            self.assertEqual(response.status_code, 404, file)
+        for file in SEAL_FILES:
+            response = self.url_open('/wayakit_website_ksa_b2b/static/src/img/' + file, headers={'Host': self.B2B_HOST})
+            self.assertEqual(response.status_code, 200, file)
+            self.assertEqual(response.headers.get('Content-Type'), 'image/png', file)
+
+
+# ------------------------------------------------------------------------------ 1.0.2 migration
+
+MIGRATION_102 = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                             'migrations', '17.0.1.0.2', 'post-migrate.py')
+MIGRATION_102_LOGGER = 'wks_ksa_b2b_post_migrate_102'
+PAGES_102 = ('page_home', 'page_certifications')
+# The 1.0.1 companies section, put back as an editor-style edit before the night CTA band.
+COMPANIES_101 = ('<section class="wks-bg-white wks-certifications-companies"><div class="wks-container">'
+                 '<div class="wks-eyebrow wks-eyebrow--muted">CERTIFIED COMPANIES</div>'
+                 '<div class="wks-certifications-logos"><div class="wks-certifications-logo">[Logo]</div></div>'
+                 '</div></section>')
+CTA_BAND = '<section class="wks-section wks-night wks-certifications-cta-band">'
+
+
+def _load_migration_102():
+    spec = importlib.util.spec_from_file_location(MIGRATION_102_LOGGER, MIGRATION_102)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@tagged('post_install', '-at_install')
+class TestKsaB2bMigration102(TransactionCase):
+    """migrations/17.0.1.0.2/post-migrate.py: reset_arch('hard') on page_home and page_certifications
+    only (renamed seals, "CERTIFIED COMPANIES" removed); every other page keeps its editor edits."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.migration = _load_migration_102()
+        cls.page_views = {name: cls.env.ref('%s.%s' % (MODULE, name)) for name in PAGES_102}
+
+    def _arch_db(self, view):
+        self.env.flush_all()
+        self.env.cr.execute("SELECT arch_db FROM ir_ui_view WHERE id = %s", [view.id])
+        return self.env.cr.fetchone()[0]
+
+    def _put_back_101(self, name):
+        """The 1.0.1 content of the page: old seal names (and the companies section on /certifications)."""
+        view = self.page_views[name]
+        arch = view.arch
+        for new, old in zip(SEAL_FILES, OLD_SEAL_FILES):
+            arch = arch.replace(new, old)
+        if name == 'page_certifications':
+            self.assertEqual(arch.count(CTA_BAND), 1)
+            arch = arch.replace(CTA_BAND, COMPANIES_101 + CTA_BAND)
+        view.write({'arch': arch})
+        self.assertIn(OLD_SEAL_FILES[0], view.arch)
+        self.assertTrue(view.arch_updated)
+        return view
+
+    def _assert_102(self, name, arch):
+        self.assertEqual(arch.count('seal-circle-'), 6 if name == 'page_home' else 12, name)
+        for gone in OLD_SEAL_FILES + COMPANIES_GONE:
+            self.assertNotIn(gone, arch, '%s still has %s' % (name, gone))
+
+    def _add_translated_copy(self, view, lang='fr_BE'):
+        self.env.flush_all()
+        self.env.cr.execute(
+            "UPDATE ir_ui_view SET arch_db = arch_db || jsonb_build_object(%s, arch_db->'en_US') WHERE id = %s",
+            [lang, view.id])
+        self.assertIn(lang, self._arch_db(view))
+
+    def _migrate(self):
+        self.env.flush_all()
+        self.migration.migrate(self.env.cr, '17.0.1.0.1')
+        self.env.invalidate_all()
+
+    def test_migration_declares_only_home_and_certifications(self):
+        self.assertEqual(tuple(self.migration.CHANGED_PAGES), PAGES_102)
+        for name, view in self.page_views.items():
+            self.assertEqual(view.arch_fs, '%s/views/%s.xml' % (MODULE, name),
+                             'reset_arch("hard") re-reads arch_fs: it must be this page\'s file')
+
+    def test_upgraded_pages_have_the_102_arch(self):
+        # On this DB (upgraded from 1.0.1) only the migration can have brought these in (noupdate pages).
+        for name, view in self.page_views.items():
+            self._assert_102(name, view.arch)
+            self.assertFalse(view.arch_updated, name)
+
+    def test_migration_restores_both_pages_and_nothing_else(self):
+        for name in PAGES_102:
+            self._put_back_101(name)
+            self._add_translated_copy(self.page_views[name])
+        others = {}
+        for name in ('page_press', 'page_products', 'page_about'):
+            view = self.env.ref('%s.%s' % (MODULE, name))
+            view.write({'arch': view.arch.replace('wks-p-', 'qa-editor-edit wks-p-', 1)})
+            self.assertIn('qa-editor-edit', view.arch, name)
+            others[name] = view
+
+        with self.assertLogs(MIGRATION_102_LOGGER, 'INFO') as logs:
+            self._migrate()
+        self.assertIn('2 page views reset to the 1.0.2 arch', '\n'.join(logs.output))
+
+        for name, view in self.page_views.items():
+            arch_db = self._arch_db(view)
+            self.assertEqual(list(arch_db), ['en_US'], '%s: translated copy survived' % name)
+            self._assert_102(name, arch_db['en_US'])
+            self._assert_102(name, view.arch)
+            self.assertFalse(view.arch_updated, name)
+        for name, view in others.items():
+            self.assertIn('qa-editor-edit', view.arch, '%s was reset by 1.0.2' % name)
+        b2b = self.env['website']._wk_b2b_ksa_get_website()
+        for view in self.page_views.values():
+            self.assertEqual(view.website_id, b2b)
+
+    def test_migration_is_idempotent(self):
+        self._migrate()
+        first = {name: view.arch for name, view in self.page_views.items()}
+        self._migrate()
+        self.assertEqual({name: view.arch for name, view in self.page_views.items()}, first)
+
+    def test_missing_view_is_skipped_with_a_warning(self):
+        self._put_back_101('page_home')
+        self._put_back_101('page_certifications')
+        self.env['ir.model.data'].search([('module', '=', MODULE), ('name', '=', 'page_certifications')]).unlink()
+        with self.assertLogs(MIGRATION_102_LOGGER, 'INFO') as logs:
+            self._migrate()
+        output = '\n'.join(logs.output)
+        self.assertIn('view page_certifications not found, not reset', output)
+        self.assertIn('1 page views reset to the 1.0.2 arch', output)
+        self._assert_102('page_home', self.page_views['page_home'].arch)
+        self.assertIn('CERTIFIED COMPANIES', self.page_views['page_certifications'].arch,
+                      'a view whose xmlid is gone must not be touched')
+
+    def test_view_without_arch_fs_is_skipped_with_a_warning(self):
+        home = self._put_back_101('page_home')
+        self._add_translated_copy(home)
+        home.arch_fs = False
+        with self.assertLogs(MIGRATION_102_LOGGER, 'INFO') as logs:
+            self._migrate()
+        output = '\n'.join(logs.output)
+        self.assertIn('has no arch_fs, not reset', output)
+        self.assertIn('1 page views reset to the 1.0.2 arch', output)
+        self.assertIn(OLD_SEAL_FILES[0], home.arch, 'view without arch_fs must not be touched')
+        self.assertIn('fr_BE', self._arch_db(home), 'its translations must not be stripped')
+        self._assert_102('page_certifications', self.page_views['page_certifications'].arch)
+
+    def test_no_view_at_all_does_nothing(self):
+        self.env['ir.model.data'].search([('module', '=', MODULE), ('name', 'in', list(PAGES_102))]).unlink()
+        with self.assertLogs(MIGRATION_102_LOGGER, 'WARNING') as logs:
+            self._migrate()
+        self.assertEqual(len(logs.output), 2)
+        self.assertNotIn('reset to the 1.0.2 arch', '\n'.join(logs.output))
