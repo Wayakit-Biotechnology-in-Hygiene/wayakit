@@ -79,7 +79,7 @@
                       <h2 class="wks-h2">Meet our founders</h2>
                       <div class="wks-grid wks-gap-24 wks-about-founders">
                         <div class="wks-card wks-about-founder">
-                          <div class="wks-about-founder-photo"><img src="/wayakit_website_ksa_b2b/static/src/img/team-luisa-javier.jpg" alt="Luisa Javier" width="140" height="140" loading="lazy"/></div>
+                          <div class="wks-about-founder-photo"><img src="/wayakit_website_ksa_b2b/static/src/img/founder-luisa-javier.png" alt="Portrait of Luisa Javier" width="140" height="140" loading="lazy"/></div>
                           <div class="wks-stack wks-gap-6 wks-about-founder-text">
                             <h3 class="wks-h3">Luisa Javier</h3>
                             <div class="wks-tag wks-tag--soft wks-about-role">Executive Director</div>
@@ -87,7 +87,7 @@
                           </div>
                         </div>
                         <div class="wks-card wks-about-founder">
-                          <div class="wks-about-founder-photo"><img src="/wayakit_website_ksa_b2b/static/src/img/team-sandra-medina.jpg" alt="Sandra Medina" width="140" height="140" loading="lazy"/></div>
+                          <div class="wks-about-founder-photo"><img src="/wayakit_website_ksa_b2b/static/src/img/founder-sandra-medina.png" alt="Portrait of Sandra Medina" width="140" height="140" loading="lazy"/></div>
                           <div class="wks-stack wks-gap-6 wks-about-founder-text">
                             <h3 class="wks-h3">Sandra Medina</h3>
                             <div class="wks-tag wks-tag--soft wks-about-role">Operations Director</div>

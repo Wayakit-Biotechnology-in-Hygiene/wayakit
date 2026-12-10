@@ -5,10 +5,20 @@ Run:  python3 -I wayakit_website_ksa_b2b/tests/test_mapping.py
 Plain unittest. It is NOT imported by tests/__init__.py (Odoo never loads it): it puts
 models/ on sys.path and imports mapping.py alone, so it runs without Odoo installed.
 Every name, company, e-mail and phone below is an obviously fake test value.
+
+Since 1.0.1 it also checks the static side of the pages (views/*.xml, CSS, static/src/img and the
+1.0.1 migration file) with the standard library only: every referenced image exists, no design
+placeholder is left, logos / press photos / founders / seals are the agreed files (press photos and
+founders byte-identical to the B2B MX ones of the same article / person).
 """
+import ast
+import hashlib
 import os
+import re
+import struct
 import sys
 import unittest
+import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "models"))
 import mapping  # noqa: E402
@@ -332,6 +342,571 @@ class TestActiveSection(unittest.TestCase):
         self.assertEqual(mapping.active_section('/ar/ar/products'), '')
 
 
+# ------------------------------------------------------------------- 1.0.1 new-lead notification
+
+class TestParseLogins(unittest.TestCase):
+    """mapping.parse_logins: the lead_notify_users system parameter -> clean list of logins."""
+
+    def test_hand_typed_value(self):
+        value = ' QA.Notify.A@Example.com, qa.notify.b@example.com;qa.notify.a@example.com,,\n a@b '
+        self.assertEqual(mapping.parse_logins(value),
+                         ['qa.notify.a@example.com', 'qa.notify.b@example.com', 'a@b'])
+
+    def test_single_login(self):
+        self.assertEqual(mapping.parse_logins('qa.notify.a@example.com'), ['qa.notify.a@example.com'])
+        self.assertEqual(mapping.parse_logins('  QA.NOTIFY.A@EXAMPLE.COM  '), ['qa.notify.a@example.com'])
+
+    def test_separators(self):
+        expected = ['qa.a@example.com', 'qa.b@example.com']
+        for value in ('qa.a@example.com,qa.b@example.com', 'qa.a@example.com;qa.b@example.com',
+                      'qa.a@example.com\nqa.b@example.com', 'qa.a@example.com\r\nqa.b@example.com',
+                      'qa.a@example.com , ; \n qa.b@example.com', ',qa.a@example.com,qa.b@example.com,'):
+            self.assertEqual(mapping.parse_logins(value), expected, repr(value))
+
+    def test_whitespace_is_not_a_separator(self):
+        # A login may in theory hold a space; splitting on it would invent two logins.
+        self.assertEqual(mapping.parse_logins('qa a@example.com'), ['qa a@example.com'])
+        self.assertEqual(mapping.parse_logins('\tqa.a@example.com\t'), ['qa.a@example.com'])
+
+    def test_duplicates_and_case_keep_first_order(self):
+        value = 'qa.b@example.com, QA.A@example.com, qa.a@EXAMPLE.com, Qa.B@Example.Com, qa.c@example.com'
+        self.assertEqual(mapping.parse_logins(value),
+                         ['qa.b@example.com', 'qa.a@example.com', 'qa.c@example.com'])
+
+    def test_empty_values(self):
+        for value in ('', '   ', ',', ' , ; ,, ', '\n\n', '\r\n ; '):
+            self.assertEqual(mapping.parse_logins(value), [], repr(value))
+
+    def test_non_text_values(self):
+        # get_param returns False for a missing key; never crash on odd values.
+        for value in (None, False, True, 0, 42, ['qa.a@example.com'], b'qa.a@example.com'):
+            self.assertEqual(mapping.parse_logins(value), [], repr(value))
+
+    def test_wildcards_are_literal(self):
+        # "_" and "%" stay as typed: the caller compares exactly, never with =ilike.
+        self.assertEqual(mapping.parse_logins('qa_%@example.com'), ['qa_%@example.com'])
+
+
+class TestLeadNotification(unittest.TestCase):
+    """mapping.lead_notification: title and lines of the chatter message (plain text)."""
+
+    def test_full_form(self):
+        title, lines = mapping.lead_notification(_form(subject=DEMO))
+        self.assertEqual(mapping.NOTIFY_TITLE, 'New lead from the B2B KSA website')
+        self.assertEqual(title, 'New lead from the B2B KSA website: DEMO — B2B Test Co')
+        self.assertEqual(lines, [('Mode', 'DEMO'), ('Company', 'B2B Test Co'), ('Contact', 'QA Tester'),
+                                 ('Email', 'b2b.qa+1@example.com'), ('Phone', '+966500000000')])
+
+    def test_title_is_the_lead_name(self):
+        for subject in (DEMO, QUOTE, QUESTION, 'Visitor chosen subject', None):
+            form = _form(subject=subject)
+            title, _lines = mapping.lead_notification(form)
+            self.assertEqual(title, '%s: %s' % (mapping.NOTIFY_TITLE, mapping.lead_values(form)['name']))
+
+    def test_mode_per_subject(self):
+        for subject, kind in ((DEMO, 'DEMO'), (QUOTE, 'Quotation'), (QUESTION, 'Question'),
+                              ('B2B KSA web - DEMO', 'Form'), ('', 'Form'), (None, 'Form')):
+            _title, lines = mapping.lead_notification(_form(subject=subject))
+            self.assertEqual(lines[0], ('Mode', kind), repr(subject))
+
+    def test_dev_handoff_example(self):
+        form = {'subject': DEMO, 'Company': 'ACME', 'Name': 'Ali', 'email_from': 'a@b.c', 'Phone': '+966'}
+        self.assertEqual(mapping.lead_notification(form), (
+            'New lead from the B2B KSA website: DEMO — ACME',
+            [('Mode', 'DEMO'), ('Company', 'ACME'), ('Contact', 'Ali'), ('Email', 'a@b.c')],
+        ))
+
+    def test_empty_or_none_form(self):
+        for form in (None, {}):
+            self.assertEqual(mapping.lead_notification(form),
+                             ('New lead from the B2B KSA website: Form — B2B KSA web', [('Mode', 'Form')]))
+
+    def test_optional_lines_only_when_filled(self):
+        _title, lines = mapping.lead_notification(_form(Company='  ', Name='', Phone='+966'))
+        self.assertEqual([label for label, _v in lines], ['Mode', 'Email'])
+        _title, lines = mapping.lead_notification({'subject': QUOTE, 'Phone': ' +966500000000 '})
+        self.assertEqual(lines, [('Mode', 'Quotation'), ('Phone', '+966500000000')])
+
+    def test_phone_prefix_only_gives_no_line(self):
+        for phone in ('+', '+9', '+966', '+9665', ' +966 ', ''):
+            _title, lines = mapping.lead_notification(_form(Phone=phone))
+            self.assertNotIn('Phone', [label for label, _v in lines], repr(phone))
+
+    def test_other_fields_never_in_the_message(self):
+        # Industry, message, page, privacy and technical inputs stay in the lead notes only.
+        form = _form(Message='qa secret message', Industry='Aviation', City='Jeddah',
+                     attachment_ids='42', record_name='Payslip')
+        title, lines = mapping.lead_notification(form)
+        text = title + repr(lines)
+        for value in ('qa secret message', 'Aviation', 'Jeddah', 'Home', 'Accepted', 'fake-signature',
+                      '42', 'Payslip'):
+            self.assertNotIn(value, text, value)
+
+    def test_markup_left_as_text(self):
+        # Escaping is the caller's job (Markup %): the pure layer never escapes nor strips.
+        title, lines = mapping.lead_notification(_form(Company='<b>ACME</b>', Name='<script>x</script>'))
+        self.assertIn('<b>ACME</b>', title)
+        self.assertIn(('Contact', '<script>x</script>'), lines)
+
+    def test_limits_and_files(self):
+        title, lines = mapping.lead_notification(_form(Company='C' * 500, Name=FakeUpload(),
+                                                       Phone=FakeUpload()))
+        self.assertEqual(dict(lines)['Company'], 'C' * mapping.MAX_NAME_LEN)
+        self.assertNotIn('Contact', dict(lines))
+        self.assertNotIn('Phone', dict(lines))
+        self.assertTrue(title.endswith('C' * mapping.MAX_NAME_LEN))
+
+    def test_all_text(self):
+        title, lines = mapping.lead_notification(_form())
+        self.assertIsInstance(title, str)
+        for label, value in lines:
+            self.assertIsInstance(label, str)
+            self.assertIsInstance(value, str)
+            self.assertTrue(value)
+
+
+# ---------------------------------------------------------------------------------- 1.0.1 assets
+
+MODULE_DIR = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+MX_DIR = os.path.normpath(os.path.join(MODULE_DIR, '..', 'wayakit_website_mx_b2b'))
+IMG_DIR = os.path.join(MODULE_DIR, 'static', 'src', 'img')
+IMG_URL = '/wayakit_website_ksa_b2b/static/src/img/'
+MX_IMG_URL = '/wayakit_website_mx_b2b/static/src/img/'
+IMG_REF_RE = re.compile(r'wayakit_website_ksa_b2b/static/src/img/([A-Za-z0-9_.\-]+)')
+CLIENTS = ('sgs', 'swissport', 'saudia', 'petco', 'kaust')
+TIERS = ('green', 'blue', 'bronze', 'silver', 'gold', 'platinum')
+INDUSTRY_PAGES = ('page_industry_transportation', 'page_industry_facilities', 'page_industry_industrial')
+SECTOR_PAGES = (
+    'page_sector_aviation', 'page_sector_hajj_umrah', 'page_sector_airports',
+    'page_sector_ground_transportation', 'page_sector_maritime', 'page_sector_facilities_management',
+    'page_sector_restaurants', 'page_sector_hotels', 'page_sector_spas', 'page_sector_sports',
+    'page_sector_defense', 'page_sector_industrial_facilities',
+)
+# 1.0.1 resets the 4 pages with new images, plus /science and every industry/sector page (SASO number).
+CHANGED_PAGES = ('page_home', 'page_press', 'page_about', 'page_certifications', 'page_science') \
+    + INDUSTRY_PAGES + SECTOR_PAGES
+# Product Conformity Certificate (COC) under SASO's Technical Regulation for Detergents (public, printed
+# on the site): the value pages must show instead of the design's "[to confirm]".
+SASO_CERT_NO = '39186-098-26-2643785'
+SASO_CERT_LINE = ('<span class="wks-regs-k">Certificate No.</span> <b class="wks-regs-v">%s</b>'
+                  % SASO_CERT_NO)
+SCIENCE_SASO_TEXT = ('Product Conformity Certificate (COC) No. %s · Technical Regulation for Detergents.'
+                     % SASO_CERT_NO)
+# press-*.jpg images that are NOT B2B MX article photos (design pictures used before 1.0.1).
+PRESS_NOT_FROM_MX = {'press-aircraft-cabin.jpg'}
+
+
+def _read(path, mode='r'):
+    with open(path, mode) as handle:
+        return handle.read()
+
+
+def _files(subdir, exts):
+    out = []
+    for root, _dirs, names in os.walk(os.path.join(MODULE_DIR, subdir)):
+        out.extend(os.path.join(root, n) for n in names if n.endswith(exts))
+    return sorted(out)
+
+
+def _view(name):
+    return ET.parse(os.path.join(MODULE_DIR, 'views', name + '.xml')).getroot()
+
+
+def _parents(root):
+    return {child: parent for parent in root.iter() for child in parent}
+
+
+def _classes(el):
+    return (el.get('class') or '').split()
+
+
+def _md5(path):
+    return hashlib.md5(_read(path, 'rb')).hexdigest()
+
+
+def _png_info(path):
+    """(width, height, colour type, has tRNS chunk) from the PNG header, no Pillow."""
+    data = _read(path, 'rb')
+    assert data[:8] == b'\x89PNG\r\n\x1a\n', path
+    width, height, _depth, ctype = struct.unpack('>IIBB', data[16:26])
+    return width, height, ctype, b'tRNS' in data
+
+
+def _jpeg_size(path):
+    data = _read(path, 'rb')
+    assert data[:2] == b'\xff\xd8', path
+    i = 2
+    while i < len(data):
+        while data[i] == 0xFF:
+            i += 1
+        marker = data[i]
+        i += 1
+        if marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7:
+            continue
+        (length,) = struct.unpack('>H', data[i:i + 2])
+        if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
+            height, width = struct.unpack('>HH', data[i + 3:i + 7])
+            return width, height
+        i += length
+    raise AssertionError('no SOF marker in %s' % path)
+
+
+def _image_size(path):
+    if path.endswith('.png'):
+        return _png_info(path)[:2]
+    return _jpeg_size(path)
+
+
+def _src_name(img, prefix=IMG_URL):
+    src = img.get('src') or ''
+    return src[len(prefix):] if src.startswith(prefix) else None
+
+
+def _norm_url(url):
+    """Article URL without scheme, www./mena. subdomain, fragment, query and trailing slash."""
+    url = re.sub(r'^https?://', '', url.strip()).split('#')[0].split('?')[0].rstrip('/')
+    return re.sub(r'^(www\.|mena\.)', '', url)
+
+
+def _same_article(url_a, url_b):
+    a, b = _norm_url(url_a), _norm_url(url_b)
+    return a == b or a.startswith(b + '/') or b.startswith(a + '/')
+
+
+def _card_link(img, parents):
+    """External link of the smallest ancestor of img that holds exactly one external link."""
+    node = img
+    while node in parents:
+        node = parents[node]
+        links = [a.get('href') for a in node.iter('a') if (a.get('href') or '').startswith('http')]
+        if len(links) == 1:
+            return links[0]
+        if len(links) > 1:
+            return None
+    return None
+
+
+def _mx_articles():
+    """{article url: nota-*.jpg} from the B2B MX views."""
+    articles = {}
+    for name in sorted(os.listdir(os.path.join(MX_DIR, 'views'))):
+        if not name.endswith('.xml'):
+            continue
+        root = ET.parse(os.path.join(MX_DIR, 'views', name)).getroot()
+        parents = _parents(root)
+        for img in root.iter('img'):
+            file = _src_name(img, MX_IMG_URL)
+            if file and file.startswith('nota-'):
+                link = _card_link(img, parents)
+                if link:
+                    articles.setdefault(link, file)
+    return articles
+
+
+def _press_cards():
+    """[(view, img element, file, article url)] for every press-*.jpg card of home and /press."""
+    cards = []
+    for view in ('page_home', 'page_press'):
+        root = _view(view)
+        parents = _parents(root)
+        for img in root.iter('img'):
+            file = _src_name(img)
+            if file and file.startswith('press-'):
+                cards.append((view, img, file, _card_link(img, parents)))
+    return cards
+
+
+class TestPageAssets(unittest.TestCase):
+    """Static checks of the 1.0.1 images (no Odoo): files, references and placeholders."""
+
+    def test_manifest_version_and_migration_file(self):
+        manifest = ast.literal_eval(_read(os.path.join(MODULE_DIR, '__manifest__.py')))
+        self.assertEqual(manifest['version'], '17.0.1.0.1')
+        script = os.path.join(MODULE_DIR, 'migrations', '17.0.1.0.1', 'post-migrate.py')
+        self.assertTrue(os.path.isfile(script), script)
+        tree = ast.parse(_read(script))
+        pages = [node.value for node in ast.walk(tree) if isinstance(node, ast.Assign)
+                 and any(getattr(t, 'id', '') == 'CHANGED_PAGES' for t in node.targets)]
+        self.assertEqual(len(pages), 1)
+        self.assertEqual(ast.literal_eval(pages[0]), CHANGED_PAGES)
+        self.assertIn('migrate', [n.name for n in tree.body if isinstance(n, ast.FunctionDef)])
+        self.assertIn("reset_arch('hard')", _read(script))
+        # Every reset page is a template of this module.
+        for page in CHANGED_PAGES:
+            self.assertEqual(_view(page).find('.//template').get('id'), page)
+
+    def test_every_referenced_image_exists(self):
+        sources = (_files('views', ('.xml',)) + _files('data', ('.xml',)) + _files('models', ('.py',))
+                   + _files('static/src', ('.css', '.scss', '.js')) + [os.path.join(MODULE_DIR, '__manifest__.py')])
+        missing = set()
+        seen = 0
+        for path in sources:
+            for name in IMG_REF_RE.findall(_read(path)):
+                seen += 1
+                if not os.path.isfile(os.path.join(IMG_DIR, name)):
+                    missing.add('%s -> %s' % (os.path.relpath(path, MODULE_DIR), name))
+        self.assertGreater(seen, 100, 'reference scan found almost nothing: regex broken?')
+        self.assertFalse(missing, sorted(missing))
+
+    def test_no_unused_image_and_deleted_files_gone(self):
+        text = ''.join(_read(p) for p in _files('views', ('.xml',)) + _files('data', ('.xml',))
+                       + _files('models', ('.py',)) + _files('static/src', ('.css', '.scss', '.js')))
+        # models/website.py builds the favicon path as MODULE + '/static/src/img/...': match the tail.
+        used = set(re.findall(r'/static/src/img/([A-Za-z0-9_.\-]+)', text))
+        on_disk = set(os.listdir(IMG_DIR))
+        self.assertFalse(on_disk - used, 'images never referenced: %s' % sorted(on_disk - used))
+        for gone in ('press-placeholder-molecules.jpg', 'team-luisa-javier.jpg', 'team-sandra-medina.jpg'):
+            self.assertNotIn(gone, on_disk)
+            self.assertNotIn(gone, text)
+
+    def test_no_placeholder_left_in_views(self):
+        for path in _files('views', ('.xml',)):
+            text = _read(path)
+            name = os.path.basename(path)
+            self.assertNotIn('[Article image pending]', text, name)
+            self.assertNotIn('--refsz', text, name)
+            for el in ET.parse(path).getroot().iter():
+                self.assertFalse({'wks-ref', 'wks-ref-label'} & set(_classes(el)),
+                                 '%s: %s still a placeholder' % (name, el.get('class')))
+
+    def test_home_client_logos(self):
+        root = _view('page_home')
+        boxes = [el for el in root.iter('div') if 'wks-home-logo' in _classes(el)]
+        self.assertEqual(len(boxes), 5)
+        for box, client in zip(boxes, CLIENTS):
+            # No "[SGS]"-style text box left: the card holds the image only.
+            self.assertEqual(''.join(box.itertext()).strip(), '', client)
+            imgs = box.findall('img')
+            self.assertEqual(len(imgs), 1, client)
+            img = imgs[0]
+            file = 'client-%s.png' % client
+            self.assertEqual(_src_name(img), file)
+            alt = img.get('alt') or ''
+            self.assertTrue(alt.endswith('logo'), alt)
+            self.assertIn(client if client != 'kaust' else 'KAUST', alt if client == 'kaust' else alt.lower())
+            self.assertEqual(img.get('loading'), 'lazy', client)
+            width, height, ctype, trns = _png_info(os.path.join(IMG_DIR, file))
+            self.assertEqual((img.get('width'), img.get('height')), (str(width), str(height)), file)
+            self.assertTrue(ctype in (4, 6) or trns, '%s has no transparency' % file)
+            self.assertLessEqual(height, 120, file)
+        for bracket in ('[SGS]', '[Swissport]', '[Saudia]', '[Petco]', '[KAUST]'):
+            self.assertNotIn(bracket, _read(os.path.join(MODULE_DIR, 'views', 'page_home.xml')))
+
+    def test_press_cards_match_mx_articles(self):
+        mx = _mx_articles()
+        self.assertEqual(len(set(mx.values())), 13, 'MX press photos found: %s' % sorted(set(mx.values())))
+        cards = _press_cards()
+        matched = []
+        for view, _img, file, link in cards:
+            if file in PRESS_NOT_FROM_MX:
+                continue
+            self.assertTrue(link, '%s %s: no article link next to the photo' % (view, file))
+            hits = {nota for url, nota in mx.items() if _same_article(url, link)}
+            self.assertEqual(len(hits), 1, '%s %s (%s): MX matches %s' % (view, file, link, hits))
+            nota = hits.pop()
+            self.assertEqual(_md5(os.path.join(IMG_DIR, file)), _md5(os.path.join(MX_DIR, 'static/src/img', nota)),
+                             '%s %s is not the MX photo %s of article %s' % (view, file, nota, link))
+            matched.append((view, file, nota))
+        self.assertEqual(len([m for m in matched if m[0] == 'page_home']), 5)
+        self.assertEqual(len([m for m in matched if m[0] == 'page_press']), 13)
+        self.assertEqual({m[2] for m in matched}, set(mx.values()), 'every MX press photo used')
+
+    def test_press_photo_attributes(self):
+        for view, img, file, _link in _press_cards():
+            width, height = _image_size(os.path.join(IMG_DIR, file))
+            self.assertEqual((img.get('width'), img.get('height')), (str(width), str(height)), '%s %s' % (view, file))
+            alt = (img.get('alt') or '').strip()
+            self.assertTrue(alt, '%s %s: empty alt' % (view, file))
+            self.assertNotIn('placeholder', alt.lower(), file)
+            self.assertNotIn('Reference image', alt, file)
+
+    def test_founders_are_mx_portraits(self):
+        expected = {'founder-luisa-javier.png': 'retrato-luisa.png', 'founder-sandra-medina.png': 'retrato-sandra.png'}
+        for ksa, mx in expected.items():
+            self.assertEqual(_md5(os.path.join(IMG_DIR, ksa)), _md5(os.path.join(MX_DIR, 'static/src/img', mx)), ksa)
+        for view in ('page_about', 'page_home'):
+            files = [_src_name(img) for img in _view(view).iter('img')]
+            for ksa in expected:
+                self.assertIn(ksa, files, view)
+            for img in _view(view).iter('img'):
+                if _src_name(img) in expected:
+                    self.assertTrue((img.get('alt') or '').startswith('Portrait of '), view)
+
+    def test_seal_files(self):
+        hashes = set()
+        for tier in TIERS:
+            path = os.path.join(IMG_DIR, 'seal-%s-circle.png' % tier)
+            width, height, ctype, trns = _png_info(path)
+            self.assertEqual(width, height, path)
+            self.assertTrue(300 <= width <= 800, (path, width))
+            self.assertTrue(ctype in (4, 6) or trns, '%s lost its transparency' % path)
+            self.assertLess(os.path.getsize(path), 150 * 1024, path)
+            hashes.add(_md5(path))
+            # Not a copy of the Spanish MX seal ("VERDE", "Wayakit" lowercase).
+            for mx in os.listdir(os.path.join(MX_DIR, 'static/src/img')):
+                if mx.startswith('circulo-'):
+                    self.assertNotEqual(_md5(path), _md5(os.path.join(MX_DIR, 'static/src/img', mx)), (path, mx))
+        self.assertEqual(len(hashes), 6, 'two tiers share the same seal file')
+
+    def test_certifications_hero_rings_hold_their_seal(self):
+        root = _view('page_certifications')
+        wrapper = [el for el in root.iter('div') if 'wks-certifications-rings' in _classes(el)]
+        self.assertEqual(len(wrapper), 1)
+        self.assertEqual(wrapper[0].get('aria-hidden'), 'true')
+        rings = [el for el in wrapper[0].iter('div') if 'wks-certifications-ring' in _classes(el)]
+        self.assertEqual(len(rings), 6)
+        for n, (ring, tier) in enumerate(zip(rings, TIERS), 1):
+            self.assertIn('wks-certifications-tier--%s' % n, _classes(ring))
+            imgs = ring.findall('img')
+            self.assertEqual(len(imgs), 1, tier)
+            self.assertEqual(_src_name(imgs[0]), 'seal-%s-circle.png' % tier)
+            self.assertEqual(imgs[0].get('alt'), '', 'decorative ring inside aria-hidden: alt=""')
+            self.assertEqual(imgs[0].get('width'), imgs[0].get('height'))
+
+    def test_seal_tier_images_and_alts(self):
+        for view in ('page_certifications', 'page_home'):
+            seals = [img for img in _view(view).iter('img')
+                     if (_src_name(img) or '').startswith('seal-') and img.get('alt')]
+            self.assertEqual([_src_name(img) for img in seals], ['seal-%s-circle.png' % t for t in TIERS], view)
+            for img, tier in zip(seals, TIERS):
+                self.assertEqual(img.get('alt'), 'WAYAKIT Environmental Circle seal, %s level' % tier.capitalize())
+
+    def test_client_logo_css_not_stretched(self):
+        css = _read(os.path.join(MODULE_DIR, 'static', 'src', 'css', 'pages', 'home.css'))
+        rules = re.findall(r'\.wks-home-logo img(\.wks-home-logo-kaust)?\{([^}]*)\}', css)
+        base = [body for kaust, body in rules if not kaust]
+        kaust = [body for k, body in rules if k]
+        self.assertGreaterEqual(len(base), 2, 'desktop + mobile rule expected')
+        self.assertEqual(len(kaust), len(base), 'KAUST size override missing in a breakpoint')
+        self.assertIn('object-fit:contain', base[0])
+        self.assertIn('width:auto', base[0])
+        self.assertIn('height:auto', base[0])
+        for body in base + kaust:
+            px = int(re.search(r'max-height:(\d+)px', body).group(1))
+            self.assertTrue(30 <= px <= 48, body)
+        # KAUST carries a two-line wordmark: its cap is above the base cap in each breakpoint.
+        for b, k in zip(base, kaust):
+            cap = lambda s: int(re.search(r'max-height:(\d+)px', s).group(1))
+            self.assertGreater(cap(k), cap(b))
+        imgs = {_src_name(i): i for i in _view('page_home').iter('img')}
+        self.assertIn('wks-home-logo-kaust', _classes(imgs['client-kaust.png']))
+        self.assertNotIn('wks-home-logo-kaust', ''.join(
+            ' '.join(_classes(i)) for f, i in imgs.items() if f != 'client-kaust.png'))
+        self.assertEqual(imgs['client-sgs.png'].get('alt'), 'Saudi Ground Services (SGS) logo')
+
+    def test_press_photo_crop_keeps_heads(self):
+        # The MX article photos are portraits/people shots: the cover crop of the card frames
+        # (home 16:8 tabs, /press cards) must anchor near the top, never the default centre.
+        for page, selector in (('home', '.wks-home-press-pic img'), ('press', '.wks-press-card-img img')):
+            css = _read(os.path.join(MODULE_DIR, 'static', 'src', 'css', 'pages', page + '.css'))
+            bodies = re.findall(re.escape(selector) + r'\{([^}]*)\}', css)
+            self.assertTrue(bodies, '%s.css: no %s rule' % (page, selector))
+            body = bodies[0]
+            self.assertIn('object-fit:cover', body)
+            position = re.search(r'object-position:([^;]+)', body)
+            self.assertTrue(position, '%s.css %s: no object-position' % (page, selector))
+            self.assertIn(position.group(1).strip(), ('center 25%', 'center top'), page)
+
+    def test_contacto_link_points_to_page_41(self):
+        root = _view('page_press')
+        parents = _parents(root)
+        img = [i for i in root.iter('img') if _src_name(i) == 'press-revista-contacto-uniandes.jpg']
+        self.assertEqual(len(img), 1)
+        link = _card_link(img[0], parents)
+        self.assertTrue(link.endswith('.pdf#page=41'), link)
+        card = img[0]
+        while 'wks-press-card' not in _classes(card):
+            card = parents[card]
+        self.assertIn('p. 41', ''.join(card.itertext()))
+        mx = [u for u in _mx_articles() if _same_article(u, link)]
+        self.assertEqual([u.split('#', 1)[1] for u in mx if '#' in u], ['page=41'], mx)
+
+    def test_alt_brand_uppercase(self):
+        for path in _files('views', ('.xml',)):
+            for img in ET.parse(path).getroot().iter('img'):
+                for word in re.findall(r'wayakit', img.get('alt') or '', re.I):
+                    self.assertEqual(word, 'WAYAKIT', '%s: alt %r' % (os.path.basename(path), img.get('alt')))
+
+
+class TestSasoNumber(unittest.TestCase):
+    """1.0.1: the real SASO certificate number on /home, /science and every industry/sector page,
+    and the migration resets all of them."""
+
+    def test_number_on_home_and_every_industry_sector_page(self):
+        for page in ('page_home',) + INDUSTRY_PAGES + SECTOR_PAGES:
+            text = _read(os.path.join(MODULE_DIR, 'views', page + '.xml'))
+            self.assertEqual(text.count(SASO_CERT_LINE), 1, page)
+            self.assertEqual(text.count(SASO_CERT_NO), 1, '%s: number shown more than once' % page)
+
+    def test_every_certificate_line_is_filled(self):
+        # Any "Certificate No." in any view carries the number (none left as a bracket).
+        found = 0
+        for path in _files('views', ('.xml',)):
+            for el in ET.parse(path).getroot().iter('span'):
+                if (el.text or '').strip() == 'Certificate No.':
+                    found += 1
+                    self.assertIn(SASO_CERT_LINE, _read(path), os.path.basename(path))
+            text = _read(path)
+            self.assertNotIn('Certificate No.</span> <b class="wks-regs-v">[', text, os.path.basename(path))
+        self.assertEqual(found, 1 + len(INDUSTRY_PAGES) + len(SECTOR_PAGES))
+
+    def test_science_line(self):
+        root = _view('page_science')
+        texts = [''.join(p.itertext()) for p in root.iter('p') if 'wks-science-reg-text' in _classes(p)]
+        saso = [t for t in texts if SASO_CERT_NO in t]
+        self.assertEqual(saso, [SCIENCE_SASO_TEXT])
+        text = _read(os.path.join(MODULE_DIR, 'views', 'page_science.xml'))
+        self.assertNotIn('Pending: SASO', text)
+        self.assertNotIn('[Certificate number', text)
+        self.assertNotIn('to confirm with Operations', text)
+        # The SASO block keeps its title (only the line under it changed).
+        self.assertIn('Saudi Standards, Metrology and Quality Organization (SASO)</h3>', text)
+
+    def test_no_to_confirm_outside_press(self):
+        # The /press "[Short summary — to confirm]" cards are known open content (CLAUDE.md "Pending").
+        for path in _files('views', ('.xml',)):
+            if os.path.basename(path) == 'page_press.xml':
+                continue
+            text = _read(path)
+            self.assertNotIn('to confirm', text.lower(), os.path.basename(path))
+
+    def test_sector_and_industry_files_stay_alike(self):
+        # Generated pages: the certificate block is the same line at the same place in each file.
+        for group in (INDUSTRY_PAGES, SECTOR_PAGES):
+            lines = set()
+            for page in group:
+                for line in _read(os.path.join(MODULE_DIR, 'views', page + '.xml')).splitlines():
+                    if SASO_CERT_NO in line:
+                        lines.add(line)
+            self.assertEqual(len(lines), 1, 'certificate line differs between %s' % (group,))
+
+    def test_migration_resets_every_page_but_products_and_contact(self):
+        pages = sorted(os.path.basename(p)[:-4] for p in _files('views', ('.xml',))
+                       if os.path.basename(p).startswith('page_'))
+        self.assertEqual(len(pages), 22)
+        self.assertEqual(sorted(CHANGED_PAGES), sorted(set(pages) - {'page_products', 'page_contact'}))
+        self.assertEqual(len(set(CHANGED_PAGES)), 20, 'duplicate in CHANGED_PAGES')
+        # Every page that shows the number is reset by the migration (noupdate pages).
+        for path in _files('views', ('.xml',)):
+            if SASO_CERT_NO in _read(path):
+                self.assertIn(os.path.basename(path)[:-4], CHANGED_PAGES, path)
+
+
+class TestCrossChecks(unittest.TestCase):
+    """The helpers above decide what "same article" means: pin their behaviour."""
+
+    def test_same_article(self):
+        self.assertTrue(_same_article('https://www.entrepreneur.com/article/385221',
+                                      'https://mena.entrepreneur.com/article/385221'))
+        self.assertTrue(_same_article('https://saudigazette.com.sa/article/635683',
+                                      'https://saudigazette.com.sa/article/635683/SAUDI-ARABIA/x'))
+        self.assertTrue(_same_article('https://x.example.com/doc.pdf', 'https://x.example.com/doc.pdf#page=41'))
+        self.assertFalse(_same_article('https://www.arabnews.com/node/2595953/saudi-arabia',
+                                       'https://www.arabnews.com/node/1596551/saudi-arabia'))
+        # A shared prefix that is not a path boundary is a different article.
+        self.assertFalse(_same_article('https://example.com/article/63', 'https://example.com/article/635683'))
+
+
 TESTS = {
     TestCleanSubject: ['test_allowed_subjects_kept', 'test_anything_else_is_default'],
     TestLeadKind: ['test_kinds', 'test_unknown_is_form'],
@@ -350,8 +925,28 @@ TESTS = {
                      'test_empty_or_none_form', 'test_truncation_limits', 'test_values_stripped',
                      'test_file_in_named_field_ignored'],
     TestParseId: ['test_valid', 'test_invalid'],
+    TestParseLogins: ['test_hand_typed_value', 'test_single_login', 'test_separators',
+                      'test_whitespace_is_not_a_separator', 'test_duplicates_and_case_keep_first_order',
+                      'test_empty_values', 'test_non_text_values', 'test_wildcards_are_literal'],
+    TestLeadNotification: ['test_full_form', 'test_title_is_the_lead_name', 'test_mode_per_subject',
+                           'test_dev_handoff_example', 'test_empty_or_none_form',
+                           'test_optional_lines_only_when_filled', 'test_phone_prefix_only_gives_no_line',
+                           'test_other_fields_never_in_the_message', 'test_markup_left_as_text',
+                           'test_limits_and_files', 'test_all_text'],
     TestActiveSection: ['test_home', 'test_each_section', 'test_industries_subpages', 'test_case_insensitive',
                         'test_unknown_is_empty', 'test_lang_prefix_only_first_segment'],
+    TestPageAssets: ['test_manifest_version_and_migration_file', 'test_every_referenced_image_exists',
+                     'test_no_unused_image_and_deleted_files_gone', 'test_no_placeholder_left_in_views',
+                     'test_home_client_logos', 'test_press_cards_match_mx_articles', 'test_press_photo_attributes',
+                     'test_founders_are_mx_portraits', 'test_seal_files', 'test_certifications_hero_rings_hold_their_seal',
+                     'test_seal_tier_images_and_alts', 'test_client_logo_css_not_stretched',
+                     'test_press_photo_crop_keeps_heads', 'test_contacto_link_points_to_page_41',
+                     'test_alt_brand_uppercase'],
+    TestSasoNumber: ['test_number_on_home_and_every_industry_sector_page', 'test_every_certificate_line_is_filled',
+                     'test_science_line', 'test_no_to_confirm_outside_press',
+                     'test_sector_and_industry_files_stay_alike',
+                     'test_migration_resets_every_page_but_products_and_contact'],
+    TestCrossChecks: ['test_same_article'],
 }
 
 

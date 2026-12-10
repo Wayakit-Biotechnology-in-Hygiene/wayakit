@@ -1,6 +1,6 @@
 # Staging checklist: `wayakit_website_ksa_b2b`
 
-odoo.sh staging build of branch `mainTest`, module version **17.0.1.0.0**, website **B2B KSA** (company **Advanced Solutions for Detergents LLC**, Saudi Arabia, language **English** only).
+odoo.sh staging build of branch `mainTest`, module version **17.0.1.0.1** (section 12 = what changed since 17.0.1.0.0), website **B2B KSA** (company **Advanced Solutions for Detergents LLC**, Saudi Arabia, language **English** only).
 Tick each box and write down the result. If something fails, write down the input, what you expected and what you got, and send it to the developer.
 
 > **Before you start (read once)**
@@ -13,7 +13,7 @@ Tick each box and write down the result. If something fails, write down the inpu
 >
 > **Words used below, in plain terms**
 > - **Developer mode**: Odoo's "technical" mode that shows hidden menus (*Settings › Technical*). Turn it on in *Settings* › scroll to the bottom › *Activate the developer mode*.
-> - **System parameter**: a key/value setting stored in the database (*Settings › Technical › System Parameters*). This module reads two of them, so e-mail addresses never appear in code or in the public page.
+> - **System parameter**: a key/value setting stored in the database (*Settings › Technical › System Parameters*). This module reads up to three of them (`form_email_to`, `lead_team_id`, `lead_notify_users`), so e-mail addresses and logins never appear in code or in the public page.
 > - **`mail.mail`**: Odoo's record of an outgoing e-mail (*Settings › Technical › Emails*). Each form submission creates one.
 > - **Lead / `crm.lead`**: an entry in the CRM app (a potential customer). Each successful form submission also creates one.
 > - **Tag**: the coloured label on a lead; this module puts the tag **B2B KSA web** on its leads.
@@ -68,7 +68,7 @@ Read-only: no write, no create. They tell us what the staging copy contains.
 - [ ] 0.3 `res.company` **Advanced Solutions for Detergents LLC**: `email` is **set**. It is the sender of every form e-mail and the fallback recipient. Empty = go-live blocker.
 - [ ] 0.4 `crm.tag` with `name = 'B2B KSA web'`: **none** expected. If it exists the install **fails** (tag names are unique): rename it by hand first.
 - [ ] 0.5 `website.page` with `url` in the 22 URLs and `website_id = False` (a "generic" page shown on every website): **none** expected. Record any found.
-- [ ] 0.6 `ir.config_parameter` keys `wayakit_website_ksa_b2b.form_email_to` and `wayakit_website_ksa_b2b.lead_team_id`: record whether they exist (yes / no). **Never copy their values into this file.**
+- [ ] 0.6 `ir.config_parameter` keys `wayakit_website_ksa_b2b.form_email_to`, `wayakit_website_ksa_b2b.lead_team_id` and `wayakit_website_ksa_b2b.lead_notify_users` (1.0.1): record whether they exist (yes / no). **Never copy their values into this file.**
 - [ ] 0.7 `crm.team` of company Advanced Solutions for Detergents LLC: record `id` and `name` (candidate for `lead_team_id`, 3.3).
 - [ ] 0.8 `ir.module.module`: `website` and `crm` **installed**; `wayakit_website_ksa_b2b` absent or uninstalled. `res.lang` `en_US` **active**.
 
@@ -98,6 +98,7 @@ The module never creates the website on a real database: it binds itself to an e
 - [ ] 3.1 Do **not** create `wayakit_website_ksa_b2b.form_email_to` yet (section 7.1 tests the fallback first). If 0.6 found it in prod, it is in staging too: note it, and for 7.1 **delete it in staging only**.
 - [ ] 3.2 Later, at 7.2: **New** › Key `wayakit_website_ksa_b2b.form_email_to` (exact) › Value `b2b.ksa.dest1@example.com, b2b.ksa.dest2@example.com` (fake addresses; note the space after the comma) › Save.
 - [ ] 3.3 Later, at 7.9: **New** › Key `wayakit_website_ksa_b2b.lead_team_id` › Value = id of a **KSA** sales team from 0.7 (a number only) › Save.
+- [ ] 3.4 Later, at 12.12 (1.0.1): **New** › Key `wayakit_website_ksa_b2b.lead_notify_users` › Value = the **logins** of two existing internal users, comma separated (see 12.11). Do not create it before section 12.
 
 ## 4. Reaching B2B KSA in staging
 
@@ -213,7 +214,7 @@ Use the website switcher (never the real domains). Compare with 0.2.
 - [ ] 9.3 In edit mode, click inside the `/contact` form. Change nothing. Save, reload, view the source: the form still has `data-model_name="mail.mail"` and an **empty** `email_to`. Submit it once: e-mail + lead as in section 7, the DEMO / Quotation / Question chips still work.
 - [ ] 9.4 *Console*: no errors when entering edit mode, saving and leaving it; dropdown, hamburger and form chips work after leaving edit mode without reloading.
 - [ ] 9.5 **Upgrade**: *Apps* › Wayakit - B2B KSA Website › **Upgrade**. **Expected:** no error; build log `bound 23 views, 22 pages, 0 menus to website <id> (first bind: False, recreated: False)`.
-- [ ] 9.6 After 9.5: the edit of 9.1 **survived**; Homepage URL still `/home`; header still once (`grep -c 'wks wks-header'` = 1); one form submission still gives e-mail + lead; the tag **B2B KSA web** still exists (if you renamed it in the CRM before upgrading, the new name is kept).
+- [ ] 9.6 After 9.5: the edit of 9.1 **survived** (only true for an upgrade at the same version; the upgrade **from 1.0.0 to 1.0.1** of section 12 resets `/about` and drops it, that is expected); Homepage URL still `/home`; header still once (`grep -c 'wks wks-header'` = 1); one form submission still gives e-mail + lead; the tag **B2B KSA web** still exists (if you renamed it in the CRM before upgrading, the new name is kept).
 - [ ] 9.7 (Information) Edit a text of the header or footer if the editor allows it, save, upgrade as in 9.5, write down whether it survived (expected: overwritten, header/footer changes are made in code).
 - [ ] 9.8 *Site › Pages*: still exactly one page per URL on B2B KSA.
 
@@ -221,7 +222,7 @@ Use the website switcher (never the real domains). Compare with 0.2.
 
 - [ ] 10.1 **Privacy policy URL** (forms require consent; Saudi PDPL; it must also cover the Google Maps embed on `/contact`), **terms of service** and **"Work with us"** links: still `#`.
 - [ ] 10.2 **All public copy, claims, figures, images and the thank-you message** must be **reviewed and approved by an area lead** before go-live (see the module's CLAUDE.md "Pending": science claims, press items, Hajj imagery, footer company name "Advanced Cleaning Solutions Company, LLC" vs the Odoo company name).
-- [ ] 10.3 **Prod setup by hand** (Mafer): create the website B2B KSA in prod as in section 1, then `form_email_to` with the real recipients (never in code, page or this file), optionally `lead_team_id`; company e-mail set (0.3); outgoing mail server working.
+- [ ] 10.3 **Prod setup by hand** (Mafer): create the website B2B KSA in prod as in section 1, then `form_email_to` with the real recipients (never in code, page or this file), optionally `lead_team_id`; company e-mail set (0.3); outgoing mail server working. After the 1.0.1 upgrade: `lead_notify_users` = Luisa's and Sandra's Odoo **logins** (never written in this file), then 12.17.
 - [ ] 10.4 **Spam protection**: reCAPTCHA / Turnstile keys must allow the final domain (`sa.wayakit.com`), otherwise every real submission fails with "Suspicious activity".
 - [ ] 10.5 **Domain**: Cloudflare `sa` record → `wayakit-wayakit.odoo.com`, odoo.sh custom domain, domain set on B2B KSA (recipe: B2B MX CLAUDE.md "Live").
 - [ ] 10.6 After go-live: **one** real test submission with fake data from a private window; the inboxes receive it (check spam); the lead appears in the KSA CRM with the tag. Delete the test lead and e-mails afterwards.
@@ -238,6 +239,48 @@ In prod an uninstall deletes the pages and every editor change on them; it canno
 - [ ] 11.6 Other websites (section 8) unchanged; *Technical › Views*: no view `WAYAKIT B2B KSA: header and footer` or `WAYAKIT B2B KSA · …` left.
 - [ ] 11.7 Reinstall the module (section 2) if staging must keep working: build log shows `first bind: True` again and Homepage URL is `/home` again.
 
+## 12. Upgrade 17.0.1.0.0 → 17.0.1.0.1 (real images, SASO certificate number, new-lead notification)
+
+What changed: home "OUR CLIENTS BACK US" shows 5 logos (SGS, Swissport, SAUDIA, Petco, KAUST); the 18 press cards (5 on `/home`, 13 on `/press`) show the photo of their article (same photos as the B2B MX press section); founders on `/about` and the home team cards use the teal-circle portraits; every Environmental Circle seal (6 hero rings on `/certifications`, 6 tier cards, home section 07) is the real **English** seal. The SASO **Certificate No.** (was "[to confirm]") now shows the real Product Conformity Certificate number **39186-098-26-2643785** on `/home`, `/science` and the 15 `/industries/...` pages. New optional system parameter `lead_notify_users`: the listed internal users follow each new B2B KSA lead and get one Odoo notification (12.11 to 12.17).
+The pages are "noupdate", so the migration `migrations/17.0.1.0.1/post-migrate.py` re-reads **20 pages** from the code: `/home`, `/press`, `/about`, `/certifications`, `/science` and the 15 `/industries/...` pages. **Any website-editor edit on those 20 pages is discarded**; only `/products` and `/contact` keep theirs.
+
+- [ ] 12.0 (PRODUCTION, read-only, by Claude via MCP, **before** the prod upgrade) For the 20 views `wayakit_website_ksa_b2b.page_home / page_press / page_about / page_certifications / page_science / page_industry_transportation / page_industry_facilities / page_industry_industrial / page_sector_aviation / page_sector_hajj_umrah / page_sector_airports / page_sector_ground_transportation / page_sector_maritime / page_sector_facilities_management / page_sector_restaurants / page_sector_hotels / page_sector_spas / page_sector_sports / page_sector_defense / page_sector_industrial_facilities`: `arch_updated` and `write_date`. **Expected:** `arch_updated` false and `write_date` = install time on all 20. If one was edited in the editor, tell Mafer what will be lost before upgrading.
+- [ ] 12.1 Staging, module already installed at 1.0.0: *Apps* › Wayakit - B2B KSA Website › **Upgrade** (or the build does it). **Expected:** no error; build log has `Running upgrade [17.0.1.0.1>] post-migrate` and `wayakit_website_ksa_b2b: 20 page views reset to the 1.0.1 arch` (no `not found, not reset` / `has no arch_fs` WARNING). If the module was **not** installed yet, install it (section 2): no migration line then, and the pages already come with the images and the number. Write down which case it was.
+- [ ] 12.2 After 12.1, if 9.1 was done before: the " QA" heading on `/about` is **gone** (expected, see above); an editor edit on `/products` or `/contact` is **still there**.
+- [ ] 12.3 `/home` at 1280 px and at 390 px (phone or DevTools): 5 logo cards, each logo centred, not stretched, not cut, readable; at 390 px two per row (KAUST alone on the last row). SAUDIA is the airline logo (palm + swords, "SAUDIA", SkyTeam mark), not "Saudia Technic".
+- [ ] 12.4 `/home` press tabs 1 to 6 and every article of `/press` (both tabs, "In Saudi media" and "International"): each shows a photo, never the "[Article image pending]" stamp; the photo fits its frame (no white bands, faces and the Líderes Mexicanos cover title not cut off at the top).
+- [ ] 12.5 `/about` "Meet our founders" and the two team cards on `/home` show the teal-circle portraits of Luisa Javier and Sandra Medina.
+- [ ] 12.6 `/certifications`: the 6 rings of the hero card show the seals in order green, blue, bronze / silver, gold, platinum, and so do the 6 tier cards and the home section 07. Every seal reads "WAYAKIT" (uppercase) and "ENVIRONMENTAL CIRCLE" in English. The seal files kept their names: if you still see the old leaf seals, do a hard refresh (Cmd+Shift+R) before reporting.
+- [ ] 12.7 Terminal (needs the domain of 4.3): no placeholder text left and no broken image. **Expected:** `0` on the 4 lines, then `all 200`.
+  ```
+  for p in /home /press /about /certifications; do printf '%-16s %s\n' "$p" "$(curl -s "$STAGING_URL$p" | grep -c -e 'Article image pending' -e 'wks-ref-label' -e 'press-placeholder-molecules' -e 'team-luisa-javier' -e 'team-sandra-medina')"; done
+  for u in $(for p in /home /press /about /certifications; do curl -s "$STAGING_URL$p"; done | grep -o '/wayakit_website_ksa_b2b/static/src/img/[A-Za-z0-9_.-]*' | sort -u); do printf '%s %s\n' "$(curl -s -o /dev/null -w '%{http_code}' "$STAGING_URL$u")" "$u"; done | grep -v '^200 ' || echo "all 200"
+  ```
+- [ ] 12.8 *Console* on the 4 pages: no errors, no 404 under `/wayakit_website_ksa_b2b/static/src/img/`.
+- [ ] 12.9 (Content sign-off, not a test: owner decides) The client logos are other companies' trademarks (confirm permission to show them), the seals carry "JUN 2020", the press photos come from third-party articles (one is a magazine cover with other people on it). All of it is external-facing: an area lead must approve it before the site goes public.
+
+**SASO certificate number**
+
+- [ ] 12.10 `/home` section "Regulations" (Certificate No.), `/science` SASO block, one industry page (e.g. `/industries/transportation`) and one sector page (e.g. `/industries/aviation`): the number reads exactly **39186-098-26-2643785**; on `/science` the SASO line reads "Product Conformity Certificate (COC) No. 39186-098-26-2643785 · Technical Regulation for Detergents."; no "[to confirm]" next to Certificate No. anywhere. Terminal (needs the domain of 4.3). **Expected:** `1 0` on each of the 17 lines (number once, no `to confirm]`):
+  ```
+  for p in /home /science $(printf '%s\n' $PAGES | grep '^/industries/'); do printf '%-60s %s %s\n' "$p" "$(curl -s "$STAGING_URL$p" | grep -o '39186-098-26-2643785' | wc -l | tr -d ' ')" "$(curl -s "$STAGING_URL$p" | grep -c 'to confirm]')"; done
+  ```
+
+**New-lead notification** (`lead_notify_users`). Staging intercepts e-mail: read notification e-mails in the build's **Mails** tab. **No step creates users.**
+
+- [ ] 12.11 Pick two **existing internal** users of the KSA company (e.g. yours and a colleague's who agreed; *Settings › Users*: not a portal user, *Allowed Companies* includes Advanced Solutions for Detergents LLC). Note their **login** (not the name) and, in their *Preferences*, *Notification* = "Handle by Emails" or "Handle in Odoo". Call them `$NOTIFY_LOGIN_1` / `$NOTIFY_LOGIN_2` below; do not write the logins here.
+- [ ] 12.12 **Parameter empty / missing** (3.4 not done yet): submit the home form once (fake data, section 7). **Expected:** e-mail + lead as in section 7, the lead's chatter has **no** "New lead from the B2B KSA website" message, its *Followers* count is 0, no `lead_notify_users` WARNING in the build log.
+- [ ] 12.13 Create the parameter (3.4) with value `$NOTIFY_LOGIN_1, $NOTIFY_LOGIN_2` (try one of them in UPPER CASE: matching ignores case). Submit `/contact` › DEMO with fake data (`b2b.ksa.qa+N@example.com`, company "B2B Test Co", phone `+966500000000`). **Expected:**
+  - the form e-mail is unchanged (To = parameter of 3.2, one e-mail) and one lead `DEMO — B2B Test Co` with tag **B2B KSA web**;
+  - the lead's **Followers** (top-right of the chatter) = exactly the two users. **Not** the company "Advanced Solutions for Detergents LLC", not the visitor. Write down the follower list;
+  - **one** chatter message, author **Advanced Solutions for Detergents LLC** (never "Public user"), text "New lead from the B2B KSA website: DEMO — B2B Test Co" then Mode: DEMO, Company, Contact, Email, Phone;
+  - each user is notified per their preference: an e-mail in the **Mails** tab addressed to that user only (Handle by Emails) or a message in their Odoo *Inbox* (Handle in Odoo). The visitor's address receives **nothing** besides the normal flow (no notification e-mail to `b2b.ksa.qa+N@example.com`);
+  - build log `wayakit_website_ksa_b2b: lead <id> notified to 2 user(s)`.
+- [ ] 12.14 **Escaping**: submit the home form with Company `<b>QA Co</b>`. **Expected:** the notification shows `<b>QA Co</b>` as literal text (not bold), in the chatter and in the notification e-mail.
+- [ ] 12.15 **Unknown login**: change the value to `$NOTIFY_LOGIN_1, b2b.ksa.unknown@example.com` › submit once. **Expected:** lead created and `$NOTIFY_LOGIN_1` notified as in 12.13; build log WARNING `... lead_notify_users lists b2b.ksa.unknown@example.com, which is no active internal user: not notified`. (Optional, only if such a user already exists: a portal user's login or a user without the KSA company gives the same kind of WARNING; never create one for this.)
+- [ ] 12.16 **Later replies**: on the lead of 12.13, as one of the two users, *Send message* "QA reply (test)" (it goes to followers only; the lead has no customer). **Expected:** the other user is notified; the company e-mail address (0.3) does **not** receive it (Mails tab). Then empty the parameter (or delete it) and submit once more: no notification message, no follower (as 12.12).
+- [ ] 12.17 (PRODUCTION, after the prod upgrade, by hand: Mafer) Set `lead_notify_users` to Luisa's and Sandra's **logins**. Then the first real submission (10.6) must show both as followers with one notification message; the form e-mail still goes to `form_email_to`. If a WARNING `lists ... not notified` appears in the log, the login is wrong or the user is not internal/KSA.
+
 ---
 
-**Automated tests** (run by the tester on a local test DB, not on staging): `python3 -I wayakit_website_ksa_b2b/tests/test_mapping.py` (pure logic) and `odoo-bin … --test-enable --test-tags /wayakit_website_ksa_b2b` (`tests/test_ksa_b2b.py`: binding, mail filter, `/website/form/mail.mail` → one e-mail + one lead, forced lead failure, posted files / `attachment_ids` dropped, other websites untouched). They never send e-mail.
+**Automated tests** (run by the tester on a local test DB, not on staging): `python3 -I wayakit_website_ksa_b2b/tests/test_mapping.py` (pure logic) and `odoo-bin … --test-enable --test-tags /wayakit_website_ksa_b2b` (`tests/test_ksa_b2b.py`: binding, mail filter, `/website/form/mail.mail` → one e-mail + one lead, forced lead failure, posted files / `attachment_ids` dropped, other websites untouched, 1.0.1 migration resets exactly the 20 listed pages (images + SASO number, also over the 1.0.0 "[to confirm]" text), the pages render with the real images, every image URL answers 200 and the SASO number shows on `/home`, `/science` and the 15 industry/sector pages; new-lead notification: valid users only (unknown / portal / other-company / inactive / wildcard logins ignored with a WARNING), followers, one escaped message, per-user e-mail/inbox, empty parameter = nothing, a forced notification failure keeps the lead and the e-mail, the visitor never notified, a notified user's own e-mail as visitor does not become the lead's customer). `test_mapping.py` also checks the 1.0.1 assets without Odoo: every referenced image exists, none unused, no placeholder left, press photos byte-identical to the B2B MX photo of the same article, founders identical to the MX portraits, seals square with transparency, the SASO number on every page that shows a certificate line; and `parse_logins` / `lead_notification`. They never send e-mail (gateway mocked / `send` patched; the notification users are created inside the test transaction).
