@@ -1,6 +1,8 @@
 import json
 import logging
 
+from markupsafe import Markup
+
 from odoo import SUPERUSER_ID, tools
 from odoo.http import request
 
@@ -13,6 +15,7 @@ _logger = logging.getLogger(__name__)
 
 LEAD_TEAM_PARAM = MODULE + '.lead_team_id'
 LEAD_TAG_XMLID = MODULE + '.crm_tag_b2b_ksa_web'
+LEAD_NOTIFY_PARAM = MODULE + '.lead_notify_users'
 
 
 class WkB2bKsaWebsiteForm(WebsiteForm):
@@ -41,7 +44,9 @@ class WkB2bKsaWebsiteForm(WebsiteForm):
             except (TypeError, ValueError):
                 result = None
             if isinstance(result, dict) and result.get('id'):
-                self._wk_b2b_ksa_create_lead(kwargs)
+                lead = self._wk_b2b_ksa_create_lead(kwargs)
+                if lead:
+                    self._wk_b2b_ksa_notify_lead(lead, kwargs)
         return response
 
     def _wk_b2b_ksa_create_lead(self, form):
@@ -49,7 +54,7 @@ class WkB2bKsaWebsiteForm(WebsiteForm):
 
         The e-mail is what the team relies on, so the lead must never cost it: any failure is
         rolled back to the savepoint and logged, and the visitor still gets the thank-you.
-        The submitted values are never logged (personal data).
+        The submitted values are never logged (personal data). Returns the lead, or None.
         """
         website = request.website
         try:
@@ -84,6 +89,86 @@ class WkB2bKsaWebsiteForm(WebsiteForm):
                 "%s: could not create the CRM lead for a form of website %s (the e-mail was sent)",
                 MODULE, website.id,
             )
+            return None
+        return lead
+
+    def _wk_b2b_ksa_notify_lead(self, lead, form):
+        """Make the users of the lead_notify_users parameter followers of the lead and post one
+        message to them, so each is notified per their own preference (e-mail or Odoo inbox).
+
+        Own savepoint, after the lead's: a failure here never costs the lead nor the e-mail.
+        The notification e-mails are queued/sent after commit, so they cannot roll it back.
+        """
+        try:
+            with request.env.cr.savepoint():
+                env = request.env(su=True)
+                company = request.website.company_id
+                users = self._wk_b2b_ksa_notify_users(env, company)
+                if not users:
+                    return
+                partners = users.partner_id
+                lead = lead.with_env(env)
+                lead.message_subscribe(partner_ids=partners.ids)
+                title, lines = mapping.lead_notification(form)
+                # Markup % escapes every argument: the visitor's text never becomes markup.
+                body = Markup('<p>%s</p><ul>%s</ul>') % (title, Markup('').join(
+                    Markup('<li>%s: %s</li>') % line for line in lines
+                ))
+                # crm.lead._message_post_after_hook makes a recipient whose e-mail is the lead's
+                # the customer of every open lead with that e-mail (e.g. a test submitted with
+                # Luisa's address). Such a recipient stays a follower, so is still notified.
+                recipients = partners.filtered(lambda p: not (
+                    (lead.email_normalized and p.email_normalized == lead.email_normalized)
+                    or (lead.email_from and p.email == lead.email_from)
+                ))
+                # Never the public user as author: the company, else OdooBot.
+                author = company.partner_id or env.ref('base.partner_root')
+                # nosubscribe: the request user (public) is inactive, so message_post would make
+                # the author (the company partner) a follower, and every later Discussion
+                # message on the lead would be e-mailed to the company address.
+                # subject: the default is the lead's name, visitor text easy to confuse with the
+                # form e-mail.
+                lead.with_context(mail_create_nosubscribe=True).message_post(
+                    subject=title,
+                    body=body,
+                    message_type='comment',
+                    subtype_xmlid='mail.mt_comment',
+                    partner_ids=recipients.ids,
+                    author_id=author.id,
+                )
+                _logger.info("%s: lead %s notified to %s user(s)", MODULE, lead.id, len(users))
+        except Exception:
+            _logger.exception("%s: could not notify lead %s (the lead and the e-mail were kept)", MODULE, lead.id)
+
+    def _wk_b2b_ksa_notify_users(self, env, company):
+        """Active internal users whose login is listed in the parameter and who may work in
+        `company`. Unknown or ignored entries are logged by login only; empty param -> none.
+        """
+        logins = mapping.parse_logins(env['ir.config_parameter'].get_param(LEAD_NOTIFY_PARAM, ''))
+        users = env['res.users']
+        if not logins:
+            return users
+        # Compared in Python: '=ilike' would read "_" and "%" in a login as wildcards.
+        by_login = {
+            user.login.lower(): user
+            for user in env['res.users'].search([('share', '=', False)])
+            if user.login
+        }
+        for login in logins:
+            user = by_login.get(login)
+            if not user:
+                _logger.warning(
+                    "%s: %s lists %s, which is no active internal user: not notified",
+                    MODULE, LEAD_NOTIFY_PARAM, login,
+                )
+            elif company not in user.company_ids:
+                _logger.warning(
+                    "%s: %s lists %s, who is not allowed in company %s: not notified",
+                    MODULE, LEAD_NOTIFY_PARAM, login, company.id,
+                )
+            else:
+                users |= user
+        return users
 
     def _wk_b2b_ksa_lead_team(self, env, company):
         """The sales team named by the system parameter, unless it belongs to another company.

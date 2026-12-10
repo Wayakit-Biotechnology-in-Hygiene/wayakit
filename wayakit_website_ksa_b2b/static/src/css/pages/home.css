@@ -10,8 +10,8 @@
 
 /* ---------------------------------------------------------------- hero */
 .wks-p-home .wks-home-hero{position:relative;overflow:hidden;min-height:640px;display:flex;align-items:center;color:var(--wks-ink)}
-/* The photo is faded on its left for the text: keep its right side (the aircraft) in view. */
-.wks-p-home .wks-home-hero-bg{object-position:right center}
+/* The text panel sits on the photo's empty left side: keep the bottle (about 68% across) in view on narrow screens. */
+.wks-p-home .wks-home-hero-bg{object-position:68% center}
 .wks-p-home .wks-home-hero-in{display:flex;flex-direction:column;gap:28px;padding-block:72px 56px}
 .wks-p-home .wks-home-hero-panel{max-width:560px;border-radius:var(--wks-r-lg);padding:clamp(26px,5vw,40px) clamp(22px,5vw,44px)}
 .wks-p-home .wks-home-hero-btns{margin-top:8px}
@@ -22,11 +22,15 @@
 .wks-p-home .wks-home-benefit-desc{font-size:14px;line-height:1.5;color:var(--wks-ink)}
 
 /* ---------------------------------------------------------------- clients */
-/* The boxes hold "[Client]" until the logos arrive (data-picture-slot in the design). */
+/* Card boxes from the design; the logos are transparent PNGs of different shapes, so they are
+   capped by height and width and never stretched. */
 .wks-p-home .wks-home-clients{border-bottom:1px solid var(--wks-s2)}
 .wks-p-home .wks-home-clients-in{display:flex;flex-direction:column;align-items:center;gap:20px;padding-block:40px;text-align:center}
 .wks-p-home .wks-home-logos{display:flex;flex-wrap:wrap;justify-content:center;gap:16px 20px}
-.wks-p-home .wks-home-logo{width:160px;aspect-ratio:160/56;display:flex;align-items:center;justify-content:center;background:var(--wks-s1);border:1px solid var(--wks-s3);border-radius:12px;font-size:15px;font-weight:700;color:var(--wks-muted)}
+.wks-p-home .wks-home-logo{width:160px;aspect-ratio:160/56;display:flex;align-items:center;justify-content:center;background:var(--wks-s1);border:1px solid var(--wks-s3);border-radius:12px;padding:8px 14px}
+.wks-p-home .wks-home-logo img{display:block;width:auto;height:auto;max-width:100%;max-height:40px;object-fit:contain}
+/* KAUST carries a two-line wordmark under its mark: a little taller so it reads the same size as the others */
+.wks-p-home .wks-home-logo img.wks-home-logo-kaust{max-height:46px}
 
 /* ---------------------------------------------------------------- 01 industries */
 .wks-p-home .wks-home-ind{display:flex;flex-wrap:wrap;gap:28px;align-items:flex-start}
@@ -60,8 +64,8 @@
 .wks-p-home .wks-home-press-feat{flex:1 1 600px;min-width:0;padding:12px}
 .wks-p-home .wks-home-press-inner{display:flex;flex-direction:column}
 .wks-p-home .wks-home-press-pic{border-radius:22px;overflow:hidden}
-/* Also beats .wks-ref img{height:100%}: the picture keeps the design's 16:8 frame. */
-.wks-p-home .wks-home-press-pic img{display:block;width:100%;height:auto;aspect-ratio:16/8;object-fit:cover}
+/* The picture keeps the design's 16:8 frame whatever the article photo's own ratio. */
+.wks-p-home .wks-home-press-pic img{display:block;width:100%;height:auto;aspect-ratio:16/8;object-fit:cover;object-position:center 25%}
 .wks-p-home .wks-home-press-body{padding:20px 16px 14px}
 .wks-p-home .wks-home-press-title{font-size:22px;font-weight:700;line-height:1.3;color:var(--wks-inst)}
 .wks-p-home .wks-home-press-list{flex:1 1 300px;max-width:420px;min-width:0;display:flex;flex-direction:column;gap:6px}
@@ -146,7 +150,9 @@
 .wks-p-home .wks-home-hero-in{gap:20px;padding-block:40px 48px}
 .wks-p-home .wks-home-clients-in{padding-block:32px}
 .wks-p-home .wks-home-logos{gap:12px}
-.wks-p-home .wks-home-logo{width:calc(50% - 6px);max-width:160px}
+.wks-p-home .wks-home-logo{width:calc(50% - 6px);max-width:160px;padding:8px 10px}
+.wks-p-home .wks-home-logo img{max-height:34px}
+.wks-p-home .wks-home-logo img.wks-home-logo-kaust{max-height:38px}
 
 /* Industries: the six tabs become a 2-column grid above the card (a sideways strip hid
    four of them off-canvas), the photo sits on top of the card instead of behind it (a

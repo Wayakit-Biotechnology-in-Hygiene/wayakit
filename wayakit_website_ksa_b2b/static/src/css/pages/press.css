@@ -30,7 +30,10 @@
 /* Card (selected article) + list of articles; the list is the tablist of ksa_b2b.js. */
 .wks-p-press .wks-press-split{display:flex;flex-wrap:wrap;align-items:flex-start;gap:24px}
 .wks-p-press .wks-press-card{flex:1 1 560px;min-width:0;padding:12px}
-.wks-p-press .wks-press-card-img{--refsz:26px;width:100%;aspect-ratio:16/9;border-radius:var(--wks-r-cap)}
+.wks-p-press .wks-press-card-img{width:100%;aspect-ratio:16/9;overflow:hidden;border-radius:var(--wks-r-cap)}
+/* Article photos come in any ratio (one is a portrait magazine cover): crop to the frame,
+   anchored at the top as on B2B MX so faces and cover titles stay visible. */
+.wks-p-press .wks-press-card-img img{display:block;width:100%;height:100%;object-fit:cover;object-position:center top}
 .wks-p-press .wks-press-card-body{display:flex;flex-direction:column;gap:10px;padding:20px 16px 14px}
 .wks-p-press .wks-press-desc{font-size:15px;line-height:1.6}
 .wks-p-press .wks-press-card-btn{margin-top:4px}

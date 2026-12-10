@@ -1,28 +1,37 @@
 # -*- coding: utf-8 -*-
-"""Odoo tests of wayakit_website_ksa_b2b: binding to "B2B KSA", the mail.mail form filter and
-the /website/form/mail.mail controller path (e-mail + CRM lead).
+"""Odoo tests of wayakit_website_ksa_b2b: binding to "B2B KSA", the mail.mail form filter, the
+/website/form/mail.mail controller path (e-mail + CRM lead + 1.0.1 new-lead notification to the
+users of lead_notify_users), and the 1.0.1 migration (20 page views reset to the arch with the
+real images and the SASO certificate number) with the rendered pages it produces.
 
 Run (local TEST DB only, never prod):
   cd odoo-17.0 && ~/miniconda3/envs/odoo17/bin/python odoo-bin -c ../odoo.conf \
       -d wayakit_maintest2 -u wayakit_website_ksa_b2b --test-enable \
       --test-tags /wayakit_website_ksa_b2b --stop-after-init --max-cron-threads=0
 
-Nothing is ever sent: mail.mail.send is patched (and Odoo skips SMTP in test mode anyway),
-reCAPTCHA is patched to "human". Every address, name and phone is an obviously fake value.
+Nothing is ever sent: mail.mail.send is patched or the mail gateway is mocked (MailCase), and
+Odoo skips SMTP in test mode anyway; reCAPTCHA is patched to "human". The notification tests
+create their throwaway users inside the test transaction. Every address, name and phone is an obviously fake value.
 Everything runs inside the test transaction and is rolled back.
 """
+import importlib.util
 import json
+import os
+import re
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from odoo import SUPERUSER_ID
 from odoo.exceptions import UserError
 from odoo.tests import HttpCase, TransactionCase, tagged
+from odoo.tests.common import new_test_user
 from odoo.tools.misc import hmac
 
+from odoo.addons.mail.tests.common import MailCase
+from odoo.addons.website.tools import MockRequest
 from odoo.addons.wayakit_website_ksa_b2b import uninstall_hook
 from odoo.addons.wayakit_website_ksa_b2b.controllers.form import (
-    LEAD_TAG_XMLID, LEAD_TEAM_PARAM, WkB2bKsaWebsiteForm,
+    LEAD_NOTIFY_PARAM, LEAD_TAG_XMLID, LEAD_TEAM_PARAM, WkB2bKsaWebsiteForm,
 )
 from odoo.addons.wayakit_website_ksa_b2b.models.mail_mail import RECIPIENTS_PARAM
 from odoo.addons.wayakit_website_ksa_b2b.models.website import (
@@ -41,6 +50,12 @@ DEST_PARAM = 'b2b.ksa.dest1@example.com, b2b.ksa.dest2@example.com'
 DEST_EMAIL_TO = 'b2b.ksa.dest1@example.com,b2b.ksa.dest2@example.com'
 COMPANY_FAKE_EMAIL = 'fake.ksa.company@example.com'
 
+# 1.0.1: real SASO Product Conformity Certificate (COC) number, public on the site.
+SASO_CERT_NO = '39186-098-26-2643785'
+NOTIFY_TITLE = 'New lead from the B2B KSA website'
+NOTIFY_USER_CTX = {'no_reset_password': True, 'mail_create_nosubscribe': True, 'mail_create_nolog': True}
+CRM_USER_GROUPS = 'base.group_user,sales_team.group_sale_salesman'
+
 EXPECTED_URLS = {
     '/home', '/products', '/science', '/certifications', '/about', '/contact', '/press',
     '/industries/transportation', '/industries/facilities-management', '/industries/industrial',
@@ -57,6 +72,35 @@ EXPECTED_URLS = {
 def _module_records(env, model):
     data = env['ir.model.data'].sudo().search([('module', '=', MODULE), ('model', '=', model)])
     return env[model].sudo().with_context(active_test=False).browse(data.mapped('res_id')).exists()
+
+
+def _notify_user(env, login, company, companies=None, **values):
+    """Throwaway user created INSIDE the test transaction (rolled back), fake login/e-mail."""
+    values.setdefault('name', 'QA notify %s (test)' % login.split('@')[0])
+    return new_test_user(
+        env, login=login, groups=values.pop('groups', CRM_USER_GROUPS), context=NOTIFY_USER_CTX,
+        company_id=company.id, company_ids=[(6, 0, (companies or company).ids)], **values)
+
+
+def _fail_notification(env, method='message_post'):
+    """Patch crm.lead.<method> to raise for the notification. message_post only raises for the
+    notification body: the lead's own creation also posts and must keep working. Patch
+    message_subscribe only around _wk_b2b_ksa_notify_lead (after the lead exists)."""
+    CrmLead = type(env['crm.lead'])
+    original = getattr(CrmLead, method)
+
+    def failing(self, *args, **kwargs):
+        if method == 'message_post' and NOTIFY_TITLE not in str(kwargs.get('body', '')):
+            return original(self, *args, **kwargs)
+        raise RuntimeError('forced notification failure (test)')
+    return patch.object(CrmLead, method, failing)
+
+
+def _comments(env, lead):
+    """Chatter messages of type comment on the lead (the creation log is a 'notification')."""
+    return env['mail.message'].sudo().search([
+        ('model', '=', 'crm.lead'), ('res_id', '=', lead.id), ('message_type', '=', 'comment'),
+    ])
 
 
 @tagged('post_install', '-at_install')
@@ -450,6 +494,243 @@ class TestKsaB2bLeadTeam(TransactionCase):
 
 
 @tagged('post_install', '-at_install')
+class TestKsaB2bLeadNotify(TransactionCase, MailCase):
+    """1.0.1 new-lead notification (controllers/form.py::_wk_b2b_ksa_notify_lead), with the
+    controller helpers called under a mocked request on B2B KSA and the mail gateway mocked
+    (nothing leaves). Every user is created here, inside the test transaction."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.b2b = cls.env['website']._wk_b2b_ksa_get_website()
+        cls.company = cls.b2b.company_id
+        cls.other_company = cls.env['res.company'].create({'name': 'QA Other Company (test)'})
+        cls.ICP = cls.env['ir.config_parameter'].sudo()
+        cls.ICP.set_param(LEAD_TEAM_PARAM, False)
+        cls.ICP.set_param(LEAD_NOTIFY_PARAM, False)
+        # A: e-mail notifications; B: Odoo inbox, login stored in mixed case.
+        cls.user_a = _notify_user(cls.env, 'qa.ksa.notify.a@example.com', cls.company,
+                                  notification_type='email')
+        cls.user_b = _notify_user(cls.env, 'QA.KSA.Notify.B@Example.com', cls.company,
+                                  notification_type='inbox', email='qa.ksa.notify.b@example.com')
+        cls.portal = _notify_user(cls.env, 'qa.ksa.notify.portal@example.com', cls.company,
+                                  groups='base.group_portal')
+        cls.foreign = _notify_user(cls.env, 'qa.ksa.notify.foreign@example.com', cls.other_company)
+        cls.multi = _notify_user(cls.env, 'qa.ksa.notify.multi@example.com', cls.other_company,
+                                 companies=cls.other_company | cls.company)
+        cls.inactive = _notify_user(cls.env, 'qa.ksa.notify.inactive@example.com', cls.company)
+        cls.inactive.active = False
+        cls.ctrl = WkB2bKsaWebsiteForm()
+        cls.public = cls.b2b.user_id or cls.env.ref('base.public_user')
+        cls.mt_comment = cls.env.ref('mail.mt_comment')
+
+    def _form(self, **extra):
+        form = {
+            'email_to': '', 'website_form_signature': 'fake-signature', 'subject': QUOTE, 'Page': 'Home',
+            'Company': 'B2B Test Co', 'Name': 'QA Tester', 'email_from': 'b2b.ksa.visitor@example.com',
+            'Phone': '+966500000000', 'Industry': 'Aviation', 'Message': 'qa visitor message',
+            'Privacy policy': 'Accepted',
+        }
+        form.update(extra)
+        return form
+
+    def _submit(self, form, param=None):
+        """What _handle_website_form does after Odoo accepted the form: lead, then notification."""
+        if param is not None:
+            self.ICP.set_param(LEAD_NOTIFY_PARAM, param)
+        with MockRequest(self.env(user=self.public), website=self.b2b):
+            lead = self.ctrl._wk_b2b_ksa_create_lead(form)
+            self.assertTrue(lead, 'lead not created')
+            self.ctrl._wk_b2b_ksa_notify_lead(lead, form)
+        self.env.invalidate_all()
+        return lead.with_env(self.env)
+
+    def _notified(self, message):
+        notifs = self.env['mail.notification'].sudo().search([('mail_message_id', '=', message.id)])
+        return {n.res_partner_id: n.notification_type for n in notifs}
+
+    def test_two_users_notified_others_ignored(self):
+        param = ('QA.KSA.Notify.A@example.com, qa.ksa.notify.b@example.com ; b2b.ksa.unknown@example.com,'
+                 'qa.ksa.notify.portal@example.com\nqa.ksa.notify.foreign@example.com,'
+                 'qa.ksa.notify.inactive@example.com, qa.ksa.notify._@example.com, qa.ksa.notify.%')
+        form = self._form()
+        with self.mock_mail_gateway(), self.assertLogs(FORM_LOGGER, 'INFO') as logs:
+            lead = self._submit(form, param)
+        partners = self.user_a.partner_id | self.user_b.partner_id
+        self.assertEqual(lead.message_partner_ids, partners, 'exactly the 2 valid users follow the lead')
+        comments = _comments(self.env, lead)
+        self.assertEqual(len(comments), 1, 'exactly one notification message')
+        message = comments
+        self.assertEqual(message.subtype_id, self.mt_comment)
+        self.assertEqual(message.partner_ids, partners)
+        self.assertEqual(message.author_id, self.company.partner_id, 'author = website company, never public')
+        self.assertNotEqual(message.author_id, self.public.partner_id)
+        self.assertIn(NOTIFY_TITLE + ': Quotation — B2B Test Co', message.body)
+        self.assertEqual(message.subject, NOTIFY_TITLE + ': Quotation — B2B Test Co',
+                         'subject = the title, not the bare lead name (not confused with the form e-mail)')
+        for line in ('Mode: Quotation', 'Company: B2B Test Co', 'Contact: QA Tester',
+                     'Email: b2b.ksa.visitor@example.com', 'Phone: +966500000000'):
+            self.assertIn('<li>%s</li>' % line, message.body)
+        self.assertNotIn('qa visitor message', message.body, 'only the summary lines are posted')
+        # Each user notified per their own preference; nobody else.
+        self.assertEqual(self._notified(message), {self.user_a.partner_id: 'email', self.user_b.partner_id: 'inbox'})
+        mails_a = self._new_mails.filtered(lambda m: m.mail_message_id == message)
+        self.assertEqual(mails_a.recipient_ids, self.user_a.partner_id, 'only A gets an e-mail (B: inbox)')
+        for mail in self._new_mails:
+            self.assertNotIn('b2b.ksa.visitor', (mail.email_to or '') + ','.join(mail.recipient_ids.mapped('email')),
+                             'the visitor must never receive the internal notification')
+        self.assertFalse(lead.partner_id, 'the lead gets no customer from the notification')
+        # One WARNING per ignored entry, by login only, no form data.
+        output = '\n'.join(logs.output)
+        warnings = [line for line in logs.output if line.startswith('WARNING')]
+        for login in ('b2b.ksa.unknown@example.com', 'qa.ksa.notify.portal@example.com',
+                      'qa.ksa.notify.foreign@example.com', 'qa.ksa.notify.inactive@example.com',
+                      'qa.ksa.notify._@example.com', 'qa.ksa.notify.%'):
+            self.assertEqual(len([w for w in warnings if login in w]), 1, login)
+        self.assertEqual(len(warnings), 6, warnings)
+        self.assertIn('lead %s notified to 2 user(s)' % lead.id, output)
+        for value in ('b2b.ksa.visitor', 'B2B Test Co', 'QA Tester', '+966500000000', 'qa visitor message'):
+            self.assertNotIn(value, output)
+
+    def test_wildcards_never_match(self):
+        # '=ilike' would read "_" / "%" as wildcards and notify A here.
+        for param in ('qa.ksa.notify._@example.com', 'qa.ksa.notify.%', '%', '_%'):
+            with self.assertLogs(FORM_LOGGER, 'WARNING'):
+                lead = self._submit(self._form(), param)
+            self.assertFalse(lead.message_partner_ids, param)
+            self.assertFalse(_comments(self.env, lead), param)
+
+    def test_user_with_ksa_among_other_companies_is_notified(self):
+        with self.assertNoLogs(FORM_LOGGER, 'WARNING'):
+            lead = self._submit(self._form(), 'qa.ksa.notify.multi@example.com')
+        self.assertEqual(lead.message_partner_ids, self.multi.partner_id)
+        self.assertEqual(_comments(self.env, lead).partner_ids, self.multi.partner_id)
+
+    def test_duplicates_notified_once(self):
+        param = 'qa.ksa.notify.a@example.com,QA.KSA.NOTIFY.A@EXAMPLE.COM; qa.ksa.notify.a@example.com '
+        with self.mock_mail_gateway(), self.assertNoLogs(FORM_LOGGER, 'WARNING'):
+            lead = self._submit(self._form(), param)
+        message = _comments(self.env, lead)
+        self.assertEqual(len(message), 1)
+        self.assertEqual(message.partner_ids, self.user_a.partner_id)
+        self.assertEqual(self._notified(message), {self.user_a.partner_id: 'email'})
+        self.assertEqual(len(self._new_mails.filtered(lambda m: m.mail_message_id == message)), 1)
+
+    def test_visitor_text_is_escaped(self):
+        form = self._form(Company='<b>QA Co</b>', Name='<script>alert(1)</script>',
+                          email_from='b2b.ksa.visitor+x@example.com', Phone='<i>+966500000001</i>')
+        lead = self._submit(form, 'qa.ksa.notify.a@example.com')
+        body = str(_comments(self.env, lead).body)
+        self.assertNotIn('<b>QA Co</b>', body)
+        self.assertNotIn('<script>', body)
+        self.assertNotIn('<i>', body)
+        self.assertIn('<li>Company: &lt;b&gt;QA Co&lt;/b&gt;</li>', body)
+        self.assertIn('<li>Contact: &lt;script&gt;alert(1)&lt;/script&gt;</li>', body)
+        self.assertIn(NOTIFY_TITLE + ': Quotation — &lt;b&gt;QA Co&lt;/b&gt;', body)
+        # Exactly one paragraph and one list: nothing the visitor typed opened a tag.
+        self.assertEqual(re.findall(r'<(/?[a-z]+)', body), ['p', '/p', 'ul'] + ['li', '/li'] * 5 + ['/ul'])
+
+    def test_empty_param_no_message_no_error(self):
+        for param in (False, '', '   ', ' , ; ,\n'):
+            with self.mock_mail_gateway(), self.assertNoLogs(FORM_LOGGER, 'WARNING'):
+                lead = self._submit(self._form(), param)
+            self.assertTrue(lead.exists(), repr(param))
+            self.assertFalse(lead.message_partner_ids, repr(param))
+            self.assertFalse(_comments(self.env, lead), repr(param))
+            self.assertFalse(self._new_mails, repr(param))
+
+    def test_only_ignored_entries_no_message(self):
+        with self.assertLogs(FORM_LOGGER, 'WARNING') as logs:
+            lead = self._submit(self._form(), 'b2b.ksa.unknown@example.com, qa.ksa.notify.portal@example.com')
+        self.assertEqual(len(logs.output), 2)
+        self.assertFalse(lead.message_partner_ids)
+        self.assertFalse(_comments(self.env, lead))
+
+    def test_notification_failure_keeps_lead(self):
+        form = self._form()
+        with _fail_notification(self.env), self.assertLogs(FORM_LOGGER, 'ERROR') as logs:
+            lead = self._submit(form, 'qa.ksa.notify.a@example.com, qa.ksa.notify.b@example.com')
+        self.assertTrue(lead.exists(), 'the lead survives a notification failure')
+        self.assertEqual(lead.name, 'Quotation — B2B Test Co')
+        self.assertEqual(lead.tag_ids, self.env.ref(LEAD_TAG_XMLID))
+        self.assertFalse(lead.message_partner_ids, 'the subscription is rolled back with its savepoint')
+        self.assertFalse(_comments(self.env, lead))
+        output = '\n'.join(logs.output)
+        self.assertIn('could not notify lead %s' % lead.id, output)
+        for value in ('b2b.ksa.visitor', 'B2B Test Co', 'QA Tester', '+966500000000', 'qa visitor message'):
+            self.assertNotIn(value, output)
+        # The cursor is still usable after the rolled-back savepoint.
+        self.assertEqual(self.env['crm.lead'].search_count([('id', '=', lead.id)]), 1)
+
+    def test_subscribe_failure_keeps_lead(self):
+        # Lead creation must not hit the patch: create it first, then notify under the patch.
+        self.ICP.set_param(LEAD_NOTIFY_PARAM, 'qa.ksa.notify.a@example.com')
+        form = self._form()
+        with MockRequest(self.env(user=self.public), website=self.b2b):
+            lead = self.ctrl._wk_b2b_ksa_create_lead(form)
+            with _fail_notification(self.env, 'message_subscribe'), self.assertLogs(FORM_LOGGER, 'ERROR'):
+                self.ctrl._wk_b2b_ksa_notify_lead(lead, form)
+        self.env.invalidate_all()
+        self.assertTrue(lead.exists())
+        self.assertFalse(_comments(self.env, lead))
+
+    def test_visitor_email_of_a_notified_user(self):
+        # An internal test with A's own address: A must not become the customer of the lead
+        # (crm _message_post_after_hook), but A still follows it and is still notified.
+        other = self.env['crm.lead'].create({
+            'name': 'QA older open lead (test)', 'email_from': 'qa.ksa.notify.a@example.com',
+            'company_id': self.company.id, 'user_id': False,
+        })
+        form = self._form(email_from='QA.KSA.Notify.A@Example.com')
+        with self.mock_mail_gateway():
+            lead = self._submit(form, 'qa.ksa.notify.a@example.com, qa.ksa.notify.b@example.com')
+        self.assertFalse(lead.partner_id, 'notified user set as customer of the lead')
+        self.assertFalse(other.partner_id, 'notified user set as customer of another open lead')
+        self.assertEqual(lead.message_partner_ids, self.user_a.partner_id | self.user_b.partner_id)
+        message = _comments(self.env, lead)
+        self.assertEqual(len(message), 1)
+        self.assertEqual(message.partner_ids, self.user_b.partner_id)
+        self.assertEqual(self._notified(message), {self.user_a.partner_id: 'email', self.user_b.partner_id: 'inbox'},
+                         'A is still notified as a follower')
+
+    def test_company_partner_not_made_follower(self):
+        # message_post subscribes the "real author": the request user is the public user (inactive),
+        # so Odoo falls back to author_id = the website company's partner. That partner has the
+        # company e-mail and no user: as a follower it would be e-mailed every later public message
+        # on the lead (e.g. a salesperson's reply to the customer).
+        lead = self._submit(self._form(), 'qa.ksa.notify.a@example.com')
+        company_partner = self.company.partner_id
+        followed = company_partner in lead.message_partner_ids
+        with self.mock_mail_gateway():
+            reply = lead.with_user(self.user_a).message_post(
+                body='QA later reply (test)', message_type='comment', subtype_xmlid='mail.mt_comment')
+        notifs = self.env['mail.notification'].sudo().search([('mail_message_id', '=', reply.id)])
+        emailed = company_partner in notifs.filtered(lambda n: n.notification_type == 'email').res_partner_id
+        self.assertEqual(
+            {'company partner follows the lead': followed, 'later reply e-mailed to the company partner': emailed},
+            {'company partner follows the lead': False, 'later reply e-mailed to the company partner': False})
+
+    def test_each_lead_gets_its_own_message(self):
+        param = 'qa.ksa.notify.a@example.com'
+        first = self._submit(self._form(subject=DEMO, Company='QA Co One'), param)
+        second = self._submit(self._form(subject=QUESTION, Company='QA Co Two'), param)
+        self.assertNotEqual(first, second)
+        self.assertIn('DEMO — QA Co One', _comments(self.env, first).body)
+        self.assertIn('Question — QA Co Two', _comments(self.env, second).body)
+        self.assertEqual(len(_comments(self.env, first)), 1)
+        self.assertEqual(len(_comments(self.env, second)), 1)
+
+    def test_no_notification_without_lead(self):
+        # _handle_website_form only notifies when _wk_b2b_ksa_create_lead returned a lead.
+        CrmLead = type(self.env['crm.lead'])
+        self.ICP.set_param(LEAD_NOTIFY_PARAM, 'qa.ksa.notify.a@example.com')
+        with patch.object(CrmLead, 'create', side_effect=RuntimeError('forced lead failure (test)')), \
+                self.assertLogs(FORM_LOGGER, 'ERROR'), \
+                MockRequest(self.env(user=self.public), website=self.b2b):
+            self.assertIsNone(self.ctrl._wk_b2b_ksa_create_lead(self._form()))
+
+
+@tagged('post_install', '-at_install')
 class TestKsaB2bFormController(HttpCase):
     """POST /website/form/mail.mail through the real HTTP stack, on B2B KSA and on another website.
 
@@ -472,9 +753,14 @@ class TestKsaB2bFormController(HttpCase):
         cls.ICP = cls.env['ir.config_parameter'].sudo()
         cls.ICP.set_param(RECIPIENTS_PARAM, DEST_PARAM)
         cls.ICP.set_param(LEAD_TEAM_PARAM, False)
+        cls.ICP.set_param(LEAD_NOTIFY_PARAM, False)
         cls.tag = cls.env.ref(LEAD_TAG_XMLID)
         cls.team = cls.env['crm.team'].create({'name': 'QA KSA team (test)', 'company_id': cls.company.id})
         cls.attachment = cls.env['ir.attachment'].create({'name': 'qa-secret-fake.txt', 'raw': b'fake'})
+        cls.notify_a = _notify_user(cls.env, 'qa.ksa.http.notify.a@example.com', cls.company,
+                                    notification_type='email')
+        cls.notify_b = _notify_user(cls.env, 'qa.ksa.http.notify.b@example.com', cls.company,
+                                    notification_type='inbox')
         cls.env.registry.clear_cache()
 
     def setUp(self):
@@ -634,6 +920,89 @@ class TestKsaB2bFormController(HttpCase):
         self.assertNotIn(self._email(), output)
         self.assertNotIn('B2B Test Co', output)
 
+    # ------------------------------------------------------------------ 1.0.1 lead notification
+
+    NOTIFY_PARAM_VALUE = 'qa.ksa.http.notify.a@example.com, QA.KSA.HTTP.NOTIFY.B@example.com, b2b.ksa.unknown@example.com'
+
+    def test_notification_end_to_end(self):
+        self.ICP.set_param(LEAD_NOTIFY_PARAM, self.NOTIFY_PARAM_VALUE)
+        before = self._mails()
+        with self.assertLogs(FORM_LOGGER, 'WARNING') as logs:
+            result = self._post(self._data(subject=DEMO))
+        self.assertTrue(result.get('id'), result)
+        # The form e-mail is unchanged: one, to the parameter recipients.
+        form_mail = self.env['mail.mail'].sudo().browse(result['id'])
+        self.assertEqual(form_mail.email_to, DEST_EMAIL_TO)
+        self.assertEqual(form_mail.subject, DEMO)
+        new = self._mails() - before
+        self.assertEqual(new - form_mail, new.filtered(lambda m: m.model == 'crm.lead'),
+                         'only the notification e-mail besides the form e-mail')
+        lead = self._leads()
+        self.assertEqual(len(lead), 1)
+        self.assertEqual(lead.name, 'DEMO — B2B Test Co')
+        self.assertEqual(lead.tag_ids, self.tag)
+        partners = self.notify_a.partner_id | self.notify_b.partner_id
+        self.assertEqual(lead.message_partner_ids, partners)
+        message = _comments(self.env, lead)
+        self.assertEqual(len(message), 1)
+        self.assertEqual(message.subtype_id, self.env.ref('mail.mt_comment'))
+        self.assertEqual(message.partner_ids, partners)
+        self.assertEqual(message.author_id, self.company.partner_id)
+        self.assertIn(NOTIFY_TITLE + ': DEMO — B2B Test Co', message.body)
+        self.assertEqual(message.subject, NOTIFY_TITLE + ': DEMO — B2B Test Co')
+        self.assertNotEqual(message.subject, form_mail.subject)
+        self.assertIn('<li>Email: %s</li>' % self._email(), message.body)
+        # A (e-mail preference) gets one notification e-mail, B (inbox) none, the visitor none.
+        notif_mails = new.filtered(lambda m: m.mail_message_id == message)
+        self.assertEqual(notif_mails.recipient_ids, self.notify_a.partner_id)
+        self.assertEqual(notif_mails.subject, NOTIFY_TITLE + ': DEMO — B2B Test Co')
+        self.assertFalse((new - form_mail).filtered(lambda m: self._email() in (m.email_to or '')))
+        self.assertFalse(lead.partner_id)
+        output = '\n'.join(logs.output)
+        self.assertIn('b2b.ksa.unknown@example.com', output)
+        self.assertNotIn(self._email(), output)
+
+    def test_notification_failure_keeps_mail_and_lead(self):
+        self.ICP.set_param(LEAD_NOTIFY_PARAM, self.NOTIFY_PARAM_VALUE)
+        before = self._mails()
+        with _fail_notification(self.env), self.assertLogs(FORM_LOGGER, 'ERROR') as logs:
+            result = self._post(self._data())
+        self.assertTrue(result.get('id'), 'visitor still gets success: %s' % result)
+        self.assertNotIn('error', result)
+        mail = self._mails() - before
+        self.assertEqual(len(mail), 1, 'the form e-mail survives a notification failure')
+        self.assertEqual(mail.email_to, DEST_EMAIL_TO)
+        lead = self._leads()
+        self.assertEqual(len(lead), 1, 'the lead survives a notification failure')
+        self.assertEqual(lead.tag_ids, self.tag)
+        self.assertFalse(_comments(self.env, lead))
+        self.assertFalse(lead.message_partner_ids)
+        output = '\n'.join(logs.output)
+        self.assertIn('could not notify lead %s' % lead.id, output)
+        self.assertNotIn(self._email(), output)
+        self.assertNotIn('B2B Test Co', output)
+
+    def test_lead_failure_sends_no_notification(self):
+        self.ICP.set_param(LEAD_NOTIFY_PARAM, self.NOTIFY_PARAM_VALUE)
+        CrmLead = type(self.env['crm.lead'])
+        messages_before = self.env['mail.message'].sudo().search([('body', 'ilike', NOTIFY_TITLE)])
+        with patch.object(CrmLead, 'create', side_effect=RuntimeError('forced lead failure (test)')), \
+                self.assertLogs(FORM_LOGGER, 'ERROR'):
+            result = self._post(self._data())
+        self.assertTrue(result.get('id'), result)
+        self.assertFalse(self._leads())
+        messages_after = self.env['mail.message'].sudo().search([('body', 'ilike', NOTIFY_TITLE)])
+        self.assertEqual(messages_after, messages_before, 'no notification without a lead')
+
+    def test_rejected_submission_sends_no_notification(self):
+        self.ICP.set_param(LEAD_NOTIFY_PARAM, self.NOTIFY_PARAM_VALUE)
+        messages_before = self.env['mail.message'].sudo().search([('body', 'ilike', NOTIFY_TITLE)])
+        result = self._post(self._data(email_cc='b2b.qa.cc@example.com'))
+        self.assertIn('error', result)
+        self.assertFalse(self._leads())
+        messages_after = self.env['mail.message'].sudo().search([('body', 'ilike', NOTIFY_TITLE)])
+        self.assertEqual(messages_after, messages_before)
+
     def test_posted_files_and_attachment_ids_not_attached(self):
         before = self._mails()
         attachments_before = self.env['ir.attachment'].sudo().search([('res_model', '=', 'mail.mail')])
@@ -731,3 +1100,239 @@ class TestKsaB2bFormController(HttpCase):
             other = self.url_open(path, headers={'Host': self.OTHER_HOST})
             self.assertNotIn('wks-header', other.text, path)
             self.assertNotIn('wks-p-', other.text, path)
+
+
+# ------------------------------------------------------------------------------ 1.0.1 migration
+
+MIGRATION_101 = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                             'migrations', '17.0.1.0.1', 'post-migrate.py')
+MIGRATION_LOGGER = 'wks_ksa_b2b_post_migrate_101'
+# One image per reset page that only exists since 1.0.1 (the 1.0.0 arch had a placeholder there).
+SASO_PAGES = (
+    'page_industry_transportation', 'page_industry_facilities', 'page_industry_industrial',
+    'page_sector_aviation', 'page_sector_hajj_umrah', 'page_sector_airports',
+    'page_sector_ground_transportation', 'page_sector_maritime', 'page_sector_facilities_management',
+    'page_sector_restaurants', 'page_sector_hotels', 'page_sector_spas', 'page_sector_sports',
+    'page_sector_defense', 'page_sector_industrial_facilities', 'page_science',
+)
+MIGRATED_MARKERS = {
+    'page_home': ('client-sgs.png', 'client-kaust.png', 'founder-luisa-javier.png', SASO_CERT_NO),
+    'page_press': ('press-arab-news-esg-leadership.jpg', 'press-lideres-mexicanos-369.jpg'),
+    'page_about': ('founder-luisa-javier.png', 'founder-sandra-medina.png'),
+    'page_certifications': ('seal-green-circle.png" alt="" width="76"',),
+}
+# The SASO certificate number (1.0.1) is the marker of /science and the 15 industry/sector pages.
+MIGRATED_MARKERS.update({name: (SASO_CERT_NO,) for name in SASO_PAGES})
+OLD_PLACEHOLDERS = ('wks-ref-label', '[Article image pending]', 'press-placeholder-molecules.jpg',
+                    'team-luisa-javier.jpg', 'team-sandra-medina.jpg')
+# 1.0.0 text of the certificate lines (design brackets).
+OLD_SASO = ('<b class="wks-regs-v">[to confirm]</b>', '[Certificate number', 'to confirm with Operations')
+IMG_PATH_RE = re.compile(r'/wayakit_website_ksa_b2b/static/src/img/[A-Za-z0-9_.\-]+')
+
+
+def _load_migration_101():
+    spec = importlib.util.spec_from_file_location(MIGRATION_LOGGER, MIGRATION_101)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@tagged('post_install', '-at_install')
+class TestKsaB2bMigration101(TransactionCase):
+    """migrations/17.0.1.0.1/post-migrate.py: reset_arch('hard') on the 4 pages whose placeholders
+    became real images and on the 16 pages that got the SASO number (20 views), nothing else."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.migration = _load_migration_101()
+        cls.page_views = {name: cls.env.ref('%s.%s' % (MODULE, name)) for name in MIGRATED_MARKERS}
+
+    def _arch_db(self, view):
+        self.env.flush_all()
+        self.env.cr.execute("SELECT arch_db FROM ir_ui_view WHERE id = %s", [view.id])
+        return self.env.cr.fetchone()[0]
+
+    def _break(self, name):
+        """Put a 1.0.0-like placeholder back in place of the 1.0.1 markers (an editor-style edit)."""
+        view = self.page_views[name]
+        arch = view.arch
+        for marker in MIGRATED_MARKERS[name]:
+            arch = arch.replace(marker.split('"')[0], 'press-placeholder-molecules.jpg')
+        view.write({'arch': arch})
+        self.assertIn('press-placeholder-molecules.jpg', view.arch)
+        return view
+
+    def _migrate(self):
+        self.env.flush_all()
+        self.migration.migrate(self.env.cr, '17.0.1.0.0')
+        self.env.invalidate_all()
+
+    def test_migration_declares_the_changed_pages(self):
+        self.assertEqual(len(MIGRATED_MARKERS), 20)
+        self.assertEqual(set(self.migration.CHANGED_PAGES), set(MIGRATED_MARKERS))
+        self.assertEqual(len(self.migration.CHANGED_PAGES), 20, 'duplicate in CHANGED_PAGES')
+        # Every page view of the module except /products and /contact.
+        pages = _module_records(self.env, 'website.page')
+        names = {view.get_external_id()[view.id].split('.', 1)[1] for view in pages.view_id}
+        self.assertEqual(names - set(self.migration.CHANGED_PAGES), {'page_products', 'page_contact'})
+        for view in self.page_views.values():
+            self.assertTrue(view.arch_fs, '%s has no arch_fs: reset_arch("hard") would do nothing' % view.key)
+
+    def test_upgraded_pages_have_the_101_arch(self):
+        # The pages are noupdate: on a DB upgraded from 1.0.0 only the migration can bring these in.
+        for name, view in self.page_views.items():
+            arch = view.arch
+            for marker in MIGRATED_MARKERS[name]:
+                self.assertIn(marker, arch, '%s: %s missing (migration not run?)' % (name, marker))
+            for old in OLD_PLACEHOLDERS + OLD_SASO:
+                self.assertNotIn(old, arch, '%s still has %s' % (name, old))
+        self.assertNotIn('[SGS]', self.page_views['page_home'].arch)
+        self.assertIn('Product Conformity Certificate (COC) No. %s' % SASO_CERT_NO, self.page_views['page_science'].arch)
+
+    def _add_translated_copy(self, view, lang='fr_BE'):
+        """A translated copy of the current (broken) arch, as editor edits in another language leave."""
+        self.env.flush_all()
+        self.env.cr.execute(
+            "UPDATE ir_ui_view SET arch_db = arch_db || jsonb_build_object(%s, arch_db->'en_US') WHERE id = %s",
+            [lang, view.id])
+        self.assertIn(lang, self._arch_db(view))
+
+    def test_migration_restores_pages_in_every_language(self):
+        for name in MIGRATED_MARKERS:
+            self._break(name)
+        home = self.page_views['page_home']
+        self._add_translated_copy(home)
+        products = self.env.ref('%s.page_products' % MODULE)
+        products.write({'arch': products.arch.replace('wks-p-products', 'wks-p-products qa-editor-edit', 1)})
+        self.assertIn('qa-editor-edit', products.arch)
+
+        with self.assertLogs(MIGRATION_LOGGER, 'INFO') as logs:
+            self._migrate()
+        self.assertIn('20 page views reset to the 1.0.1 arch', '\n'.join(logs.output))
+
+        for name, view in self.page_views.items():
+            for lang, arch in self._arch_db(view).items():
+                self.assertNotIn('press-placeholder-molecules.jpg', arch, '%s [%s]' % (name, lang))
+                for marker in MIGRATED_MARKERS[name]:
+                    self.assertIn(marker, arch, '%s [%s]' % (name, lang))
+            self.assertFalse(view.arch_updated, name)
+        self.assertIn('qa-editor-edit', products.arch, 'a page outside the 1.0.1 list was reset')
+        # Still bound to B2B KSA (reset_arch keeps website_id / key).
+        b2b = self.env['website']._wk_b2b_ksa_get_website()
+        for view in self.page_views.values():
+            self.assertEqual(view.website_id, b2b)
+
+    def test_migration_restores_saso_number_over_the_100_text(self):
+        # The real 1.0.0 content: "Certificate No. [to confirm]" and the /science bracket line.
+        old_science = '[Certificate number — to confirm with Operations]'
+        science_line = 'Product Conformity Certificate (COC) No. %s · Technical Regulation for Detergents.' % SASO_CERT_NO
+        for name in ('page_home',) + SASO_PAGES:
+            view = self.page_views[name]
+            if name == 'page_science':
+                arch = view.arch.replace(science_line, old_science)
+            else:
+                arch = view.arch.replace(SASO_CERT_NO, '[to confirm]')
+            self.assertNotEqual(arch, view.arch, name)
+            view.write({'arch': arch})
+            self.assertNotIn(SASO_CERT_NO, view.arch, name)
+        self._migrate()
+        for name in ('page_home',) + SASO_PAGES:
+            arch = self.page_views[name].arch
+            self.assertEqual(arch.count(SASO_CERT_NO), 1, name)
+            for old in OLD_SASO:
+                self.assertNotIn(old, arch, '%s still has %s' % (name, old))
+            self.assertFalse(self.page_views[name].arch_updated, name)
+        self.assertIn(science_line, self.page_views['page_science'].arch)
+
+    def test_migration_keeps_only_the_en_us_arch(self):
+        # post-migrate.py says it keeps only en_US ("UPDATE ir_ui_view SET arch_db = {'en_US': ...}").
+        home = self._break('page_home')
+        self._add_translated_copy(home)
+        self._migrate()
+        self.assertEqual(list(self._arch_db(home)), ['en_US'],
+                         'translated copies survive: the raw UPDATE runs before the ORM flushes reset_arch')
+
+    def test_migration_is_idempotent(self):
+        self._migrate()
+        first = {name: view.arch for name, view in self.page_views.items()}
+        self._migrate()
+        self.assertEqual({name: view.arch for name, view in self.page_views.items()}, first)
+
+    def test_missing_view_is_skipped_with_a_warning(self):
+        self._break('page_home')
+        self._break('page_about')
+        self.env['ir.model.data'].search([('module', '=', MODULE), ('name', '=', 'page_about')]).unlink()
+        with self.assertLogs(MIGRATION_LOGGER, 'INFO') as logs:
+            self._migrate()
+        output = '\n'.join(logs.output)
+        self.assertIn('view page_about not found, not reset', output)
+        self.assertIn('19 page views reset to the 1.0.1 arch', output)
+        self.assertIn('client-sgs.png', self.page_views['page_home'].arch)
+        self.assertIn('press-placeholder-molecules.jpg', self.page_views['page_about'].arch,
+                      'a view whose xmlid is gone must not be touched')
+
+    def test_no_view_at_all_does_nothing(self):
+        self.env['ir.model.data'].search([('module', '=', MODULE), ('name', 'in', list(MIGRATED_MARKERS))]).unlink()
+        with self.assertLogs(MIGRATION_LOGGER, 'WARNING') as logs:
+            self._migrate()
+        self.assertEqual(len(logs.output), 20)
+        self.assertNotIn('reset to the 1.0.1 arch', '\n'.join(logs.output))
+
+
+@tagged('post_install', '-at_install')
+class TestKsaB2bPagesHttp(HttpCase):
+    """The pages changed in 1.0.1, rendered on B2B KSA: real images, SASO number, no placeholder, no 404."""
+    B2B_HOST = 'b2b-ksa-pages-qa.example.com'
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.b2b = cls.env['website']._wk_b2b_ksa_get_website()
+        cls.b2b.domain = 'https://' + cls.B2B_HOST
+        cls.env.registry.clear_cache()
+
+    def _get(self, path):
+        response = self.url_open(path, headers={'Host': self.B2B_HOST})
+        self.assertEqual(response.status_code, 200, path)
+        self.assertIn('wks-p-', response.text, '%s not served by B2B KSA' % path)
+        return response.text
+
+    def test_saso_number_rendered(self):
+        # /home, /science and every industry/sector page show the real certificate number.
+        paths = ['/home', '/science'] + sorted(u for u in EXPECTED_URLS if u.startswith('/industries/'))
+        self.assertEqual(len(paths), 17)
+        for path in paths:
+            html = self._get(path)
+            self.assertEqual(html.count(SASO_CERT_NO), 1, path)
+            self.assertNotIn('to confirm]', html, path)
+            self.assertNotIn('[Certificate number', html, path)
+        self.assertRegex(self._get('/home'),
+                         r'Certificate No\.</span>\s*<b class="wks-regs-v">%s</b>' % re.escape(SASO_CERT_NO))
+        self.assertIn('Product Conformity Certificate (COC) No. %s · Technical Regulation for Detergents.'
+                      % SASO_CERT_NO, self._get('/science'))
+        # Pages outside the list do not carry it (nothing invented elsewhere).
+        for path in ('/products', '/contact', '/about'):
+            self.assertNotIn(SASO_CERT_NO, self._get(path), path)
+
+    def test_pages_show_real_images_and_no_placeholder(self):
+        expected = {
+            '/home': ['client-%s.png' % c for c in ('sgs', 'swissport', 'saudia', 'petco', 'kaust')]
+                     + ['founder-luisa-javier.png', 'founder-sandra-medina.png', 'seal-platinum-circle.png'],
+            '/press': ['press-arab-news-esg-leadership.jpg', 'press-revista-contacto-uniandes.jpg'],
+            '/about': ['founder-luisa-javier.png', 'founder-sandra-medina.png'],
+            '/certifications': ['seal-%s-circle.png' % t for t in ('green', 'blue', 'bronze', 'silver', 'gold', 'platinum')],
+        }
+        checked = set()
+        for path, files in expected.items():
+            html = self._get(path)
+            for file in files:
+                self.assertIn('/wayakit_website_ksa_b2b/static/src/img/' + file, html, path)
+            for old in OLD_PLACEHOLDERS + ('[SGS]', '[KAUST]'):
+                self.assertNotIn(old, html, '%s still shows %s' % (path, old))
+            checked |= set(IMG_PATH_RE.findall(html))
+        self.assertGreater(len(checked), 30)
+        for url in sorted(checked):
+            response = self.url_open(url, headers={'Host': self.B2B_HOST})
+            self.assertEqual(response.status_code, 200, url)
+            self.assertTrue(response.headers.get('Content-Type', '').startswith('image/'), url)

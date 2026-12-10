@@ -35,6 +35,12 @@ _PHONE_PREFIX_ONLY = re.compile(r'^\+\d{0,4}$')
 MAX_VALUE_LEN = 4000
 MAX_NAME_LEN = 120
 
+# Chatter notification of a new lead to the users of the lead_notify_users parameter.
+NOTIFY_TITLE = 'New lead from the B2B KSA website'
+# Separators accepted in a list parameter: commas as documented, plus ; and newlines that a
+# hand-typed value may contain. Never whitespace: it is not a separator in a login.
+_LIST_SEPARATORS = re.compile(r'[,;\n\r]+')
+
 # First path segment -> header section highlighted in the menu. Industry and sector pages
 # all live under /industries/.
 SECTIONS = {
@@ -121,6 +127,37 @@ def lead_values(form):
         'phone': clean_phone(form.get('Phone')) or False,
         'description': lead_description(form),
     }
+
+
+def parse_logins(value):
+    """Logins of a comma separated system parameter: stripped, lower-cased, de-duplicated.
+
+    First occurrence order is kept; empty entries are dropped; [] for an empty or non-text value.
+    """
+    if not isinstance(value, str):
+        return []
+    logins = []
+    for entry in _LIST_SEPARATORS.split(value):
+        login = entry.strip().lower()
+        if login and login not in logins:
+            logins.append(login)
+    return logins
+
+
+def lead_notification(form):
+    """(title, [(label, text)]) of the chatter message announcing the lead of a submission.
+
+    title = "New lead from the B2B KSA website: <lead name>"; lines = Mode, then Company,
+    Contact, Email and Phone when filled in. Plain text: the caller escapes it into HTML.
+    """
+    form = form or {}
+    values = lead_values(form)
+    lines = [('Mode', lead_kind(clean_subject(form.get('subject'))))]
+    for label, key in (('Company', 'partner_name'), ('Contact', 'contact_name'),
+                       ('Email', 'email_from'), ('Phone', 'phone')):
+        if values[key]:
+            lines.append((label, values[key]))
+    return '%s: %s' % (NOTIFY_TITLE, values['name']), lines
 
 
 def parse_id(value):
