@@ -3,7 +3,8 @@
 /website/form/mail.mail controller path (e-mail + CRM lead + 1.0.1 new-lead notification to the
 users of lead_notify_users), the 1.0.1 migration (20 page views reset to the arch with the
 real images and the SASO certificate number), the 1.0.2 migration (/home and /certifications reset:
-seals renamed seal-circle-<tier>.png, "CERTIFIED COMPANIES" removed) and the rendered pages they produce.
+seals renamed seal-circle-<tier>.png, "CERTIFIED COMPANIES" removed), the 1.0.3 migration (/science
+renamed "Science & proof": view name, meta title and eyebrow) and the rendered pages they produce.
 
 Run (local TEST DB only, never prod):
   cd odoo-17.0 && ~/miniconda3/envs/odoo17/bin/python odoo-bin -c ../odoo.conf \
@@ -15,6 +16,7 @@ Odoo skips SMTP in test mode anyway; reCAPTCHA is patched to "human". The notifi
 create their throwaway users inside the test transaction. Every address, name and phone is an obviously fake value.
 Everything runs inside the test transaction and is rolled back.
 """
+import html as html_lib
 import importlib.util
 import json
 import os
@@ -58,6 +60,11 @@ SEAL_TIERS = ('green', 'blue', 'bronze', 'silver', 'gold', 'platinum')
 SEAL_FILES = tuple('seal-circle-%s.png' % t for t in SEAL_TIERS)
 OLD_SEAL_FILES = tuple('seal-%s-circle.png' % t for t in SEAL_TIERS)
 COMPANIES_GONE = ('CERTIFIED COMPANIES', '[Logo]', 'wks-certifications-companies', 'wks-certifications-logo')
+# 1.0.3: the /science section label (the old one sat next to "Certifications" in the menu).
+SCIENCE_LABEL = 'Science & proof'
+# QWeb writes the static "&amp;" of layout.xml as a bare "&" (valid HTML5): match both spellings.
+SCIENCE_LABEL_RE = re.compile(r'Science (?:&|&amp;) proof')
+OLD_SCIENCE_LABEL_RE = re.compile(r'science\s*(?:&|&amp;|and)\s*certifications', re.I)
 NOTIFY_TITLE = 'New lead from the B2B KSA website'
 NOTIFY_USER_CTX = {'no_reset_password': True, 'mail_create_nosubscribe': True, 'mail_create_nolog': True}
 CRM_USER_GROUPS = 'base.group_user,sales_team.group_sale_salesman'
@@ -1370,6 +1377,44 @@ class TestKsaB2bPagesHttp(HttpCase):
             self.assertEqual(response.status_code, 200, file)
             self.assertEqual(response.headers.get('Content-Type'), 'image/png', file)
 
+    @staticmethod
+    def _links(html, start, end):
+        """[(href, class, text)] of the <a> between the first `start` and the next `end` in html."""
+        i = html.index(start) + len(start)
+        block = html[i:html.index(end, i)]
+        out = []
+        for attrs, text in re.findall(r'<a\b([^>]*)>([^<]*)</a>', block):
+            href = re.search(r'href="([^"]*)"', attrs)
+            cls = re.search(r'class="([^"]*)"', attrs)
+            out.append((href and href.group(1), (cls.group(1) if cls else '').split(), html_lib.unescape(text)))
+        return out
+
+    def test_science_label_103_rendered(self):
+        # Header menu and footer: "Science & proof" then "Certifications", on every page; the old
+        # label nowhere (header, footer, page body, <title>, meta tags).
+        menu_labels = [('/products', 'Products'), ('/science', SCIENCE_LABEL),
+                       ('/certifications', 'Certifications'), ('/about', 'About us'), ('/contact', 'Contact')]
+        footer_labels = [('/products', 'Products'), ('/science', SCIENCE_LABEL),
+                         ('/certifications', 'Certifications'), ('/press', 'Press'), ('/about', 'About us'),
+                         ('#', 'Work with us')]
+        for path in sorted(EXPECTED_URLS):
+            html = self._get(path)
+            self.assertFalse(OLD_SCIENCE_LABEL_RE.findall(html), '%s still shows the old label' % path)
+            menu = [link for link in self._links(html, 'id="wks-menu"', '</ul>') if 'wks-menu-link' in link[1]]
+            self.assertEqual([(href, text) for href, _cls, text in menu], menu_labels, '%s: header menu' % path)
+            for href, cls, _text in menu:
+                self.assertEqual('is-active' in cls, href == path, '%s: is-active on %s' % (path, href))
+            footer = self._links(html, '<div class="wks-footer-title">Company</div>', '</div>')
+            self.assertEqual([(href, text) for href, _cls, text in footer], footer_labels, '%s: footer' % path)
+            if path != '/science':
+                self.assertEqual(len(SCIENCE_LABEL_RE.findall(html)), 2, '%s: header + footer only' % path)
+        science = self._get('/science')
+        self.assertRegex(science, r'<title>Science (?:&|&amp;) proof · WAYAKIT Saudi Arabia</title>')
+        self.assertRegex(science, r'<div class="wks-eyebrow">SCIENCE (?:&|&amp;) PROOF</div>')
+        self.assertNotRegex(science, r'SCIENCE (?:&|&amp;) CERTIFICATIONS')
+        # /certifications keeps its own title and page.
+        self.assertIn('<title>Certifications · WAYAKIT Saudi Arabia</title>', self._get('/certifications'))
+
 
 # ------------------------------------------------------------------------------ 1.0.2 migration
 
@@ -1516,3 +1561,193 @@ class TestKsaB2bMigration102(TransactionCase):
             self._migrate()
         self.assertEqual(len(logs.output), 2)
         self.assertNotIn('reset to the 1.0.2 arch', '\n'.join(logs.output))
+
+
+# ------------------------------------------------------------------------------ 1.0.3 migration
+
+MIGRATION_103 = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                             'migrations', '17.0.1.0.3', 'post-migrate.py')
+MIGRATION_103_LOGGER = 'wks_ksa_b2b_post_migrate_103'
+SCIENCE_VIEW_NAME = 'WAYAKIT B2B KSA · Science & proof'
+SCIENCE_META_TITLE = 'Science & proof · WAYAKIT Saudi Arabia'
+OLD_SCIENCE_VIEW_NAME = 'WAYAKIT B2B KSA · Science & certifications'
+OLD_SCIENCE_META_TITLE = 'Science & certifications · WAYAKIT Saudi Arabia'
+SCIENCE_EYEBROW = '<div class="wks-eyebrow">SCIENCE &amp; PROOF</div>'
+OLD_SCIENCE_EYEBROW = '<div class="wks-eyebrow">SCIENCE &amp; CERTIFICATIONS</div>'
+
+
+def _load_migration_103():
+    spec = importlib.util.spec_from_file_location(MIGRATION_103_LOGGER, MIGRATION_103)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@tagged('post_install', '-at_install')
+class TestKsaB2bMigration103(TransactionCase):
+    """migrations/17.0.1.0.3/post-migrate.py: writes the "Science & proof" view name and meta title on the
+    noupdate /science records and reset_arch('hard') on page_science only; every other page keeps its edits."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.migration = _load_migration_103()
+        cls.view = cls.env.ref('%s.page_science' % MODULE)
+        cls.page = cls.env.ref('%s.page_science_page' % MODULE)
+
+    def _arch_db(self, view):
+        self.env.flush_all()
+        self.env.cr.execute("SELECT arch_db FROM ir_ui_view WHERE id = %s", [view.id])
+        return self.env.cr.fetchone()[0]
+
+    def _meta_title_db(self):
+        self.env.flush_all()
+        self.env.cr.execute("SELECT website_meta_title FROM ir_ui_view WHERE id = %s", [self.view.id])
+        return self.env.cr.fetchone()[0]
+
+    def _put_back_102(self, meta_title=OLD_SCIENCE_META_TITLE):
+        """The 1.0.2 state of /science: old eyebrow (as an editor edit), view name and meta title."""
+        arch = self.view.arch
+        self.assertEqual(arch.count(SCIENCE_EYEBROW), 1)
+        self.view.write({'arch': arch.replace(SCIENCE_EYEBROW, OLD_SCIENCE_EYEBROW), 'name': OLD_SCIENCE_VIEW_NAME})
+        self.page.with_context(lang='en_US').write({'website_meta_title': meta_title})
+        self.assertIn(OLD_SCIENCE_EYEBROW, self.view.arch)
+        self.assertTrue(self.view.arch_updated)
+        self.assertEqual(self.page.name, OLD_SCIENCE_VIEW_NAME)
+        self.assertEqual(self.page.website_meta_title, meta_title)
+
+    def _add_translated_copy(self, view, lang='fr_BE'):
+        self.env.flush_all()
+        self.env.cr.execute(
+            "UPDATE ir_ui_view SET arch_db = arch_db || jsonb_build_object(%s, arch_db->'en_US') WHERE id = %s",
+            [lang, view.id])
+        self.assertIn(lang, self._arch_db(view))
+
+    def _migrate(self):
+        self.env.flush_all()
+        self.migration.migrate(self.env.cr, '17.0.1.0.2')
+        self.env.invalidate_all()
+
+    def _assert_103(self):
+        self.assertEqual(self.view.name, SCIENCE_VIEW_NAME)
+        self.assertEqual(self.page.name, SCIENCE_VIEW_NAME)
+        self.assertEqual(self.page.website_meta_title, SCIENCE_META_TITLE)
+        self.assertEqual(self._meta_title_db()['en_US'], SCIENCE_META_TITLE)
+        self.assertIn(SCIENCE_EYEBROW, self.view.arch)
+        self.assertNotIn(OLD_SCIENCE_EYEBROW, self.view.arch)
+        self.assertFalse(OLD_SCIENCE_LABEL_RE.findall(self.view.arch))
+        self.assertFalse(self.view.arch_updated)
+        # Same record, same URL, same key, still published and bound to B2B KSA.
+        self.assertEqual(self.page.url, '/science')
+        self.assertEqual(self.view.key, '%s.page_science' % MODULE, 'view key changed (page.write on name?)')
+        self.assertTrue(self.page.is_published)
+        b2b = self.env['website']._wk_b2b_ksa_get_website()
+        self.assertEqual(self.view.website_id, b2b)
+        self.assertEqual(self.page.website_id, b2b)
+
+    def test_migration_declares_only_science(self):
+        self.assertEqual(tuple(self.migration.CHANGED_PAGES), ('page_science',))
+        self.assertEqual(self.view.arch_fs, '%s/views/page_science.xml' % MODULE)
+        self.assertEqual(self.page.view_id, self.view)
+        self.assertEqual(self.migration.SCIENCE_VIEW_NAME, SCIENCE_VIEW_NAME)
+        self.assertEqual(self.migration.SCIENCE_META_TITLE, SCIENCE_META_TITLE)
+
+    def test_upgraded_db_has_the_103_values(self):
+        # On this DB (upgraded from 1.0.2) only the migration can have brought these in (noupdate records).
+        self._assert_103()
+        self.assertEqual(list(self._arch_db(self.view)), ['en_US'])
+
+    def test_migration_renames_and_resets_science_only(self):
+        self._put_back_102()
+        self._add_translated_copy(self.view)
+        others = {}
+        for name in ('page_certifications', 'page_home', 'page_products'):
+            view = self.env.ref('%s.%s' % (MODULE, name))
+            view.write({'arch': view.arch.replace('wks-p-', 'qa-editor-edit wks-p-', 1)})
+            others[name] = (view, view.name, view.website_meta_title)
+        with self.assertLogs(MIGRATION_103_LOGGER, 'INFO') as logs:
+            self._migrate()
+        output = '\n'.join(logs.output)
+        self.assertIn('1 page views reset to the 1.0.3 arch', output)
+        self.assertFalse([line for line in logs.output if line.startswith(('WARNING', 'ERROR'))], output)
+        self._assert_103()
+        self.assertEqual(list(self._arch_db(self.view)), ['en_US'], 'translated copy survived')
+        for name, (view, view_name, title) in others.items():
+            self.assertIn('qa-editor-edit', view.arch, '%s was reset by 1.0.3' % name)
+            self.assertEqual((view.name, view.website_meta_title), (view_name, title), name)
+        self.assertEqual(others['page_certifications'][0].website_meta_title, 'Certifications · WAYAKIT Saudi Arabia')
+
+    def test_custom_meta_title_replaced_with_a_warning(self):
+        # A title set by hand in the SEO dialog is overwritten (like the arch), but logged.
+        self._put_back_102(meta_title='QA custom title (fake)')
+        with self.assertLogs(MIGRATION_103_LOGGER, 'INFO') as logs:
+            self._migrate()
+        warnings = [line for line in logs.output if line.startswith('WARNING')]
+        self.assertEqual(len(warnings), 1, logs.output)
+        self.assertIn("'QA custom title (fake)' replaced", warnings[0])
+        self._assert_103()
+
+    def test_migration_is_idempotent(self):
+        self._put_back_102()
+        self._migrate()
+        first = (self.view.arch, self.view.name, self.page.website_meta_title)
+        with self.assertLogs(MIGRATION_103_LOGGER, 'INFO') as logs:
+            self._migrate()
+        self.assertFalse([line for line in logs.output if line.startswith('WARNING')], logs.output)
+        self.assertEqual((self.view.arch, self.view.name, self.page.website_meta_title), first)
+        self._assert_103()
+
+    def test_missing_view_xmlid_is_skipped_with_a_warning(self):
+        self._put_back_102()
+        self.env['ir.model.data'].search([('module', '=', MODULE), ('name', '=', 'page_science')]).unlink()
+        with self.assertLogs(MIGRATION_103_LOGGER, 'INFO') as logs:
+            self._migrate()
+        output = '\n'.join(logs.output)
+        self.assertIn('view page_science not found, not renamed', output)
+        self.assertIn('view page_science not found, not reset', output)
+        self.assertNotIn('reset to the 1.0.3 arch', output)
+        self.assertIn(OLD_SCIENCE_EYEBROW, self.view.arch, 'a view whose xmlid is gone must not be reset')
+        self.assertEqual(self.view.name, OLD_SCIENCE_VIEW_NAME)
+        # The page record still has its xmlid: its meta title is written.
+        self.assertEqual(self.page.website_meta_title, SCIENCE_META_TITLE)
+
+    def test_missing_page_xmlid_is_skipped_with_a_warning(self):
+        self._put_back_102()
+        self.env['ir.model.data'].search([('module', '=', MODULE), ('name', '=', 'page_science_page')]).unlink()
+        with self.assertLogs(MIGRATION_103_LOGGER, 'INFO') as logs:
+            self._migrate()
+        output = '\n'.join(logs.output)
+        self.assertIn('page page_science_page not found, meta title not set', output)
+        self.assertIn('1 page views reset to the 1.0.3 arch', output)
+        self.assertEqual(self.page.website_meta_title, OLD_SCIENCE_META_TITLE)
+        self.assertEqual(self.view.name, SCIENCE_VIEW_NAME)
+        self.assertIn(SCIENCE_EYEBROW, self.view.arch)
+
+    def test_view_without_arch_fs_is_skipped_with_a_warning(self):
+        self._put_back_102()
+        self._add_translated_copy(self.view)
+        self.view.arch_fs = False
+        with self.assertLogs(MIGRATION_103_LOGGER, 'INFO') as logs:
+            self._migrate()
+        output = '\n'.join(logs.output)
+        self.assertIn('has no arch_fs, not reset', output)
+        self.assertNotIn('reset to the 1.0.3 arch', output)
+        self.assertIn(OLD_SCIENCE_EYEBROW, self.view.arch, 'view without arch_fs must not be touched')
+        self.assertIn('fr_BE', self._arch_db(self.view), 'its translations must not be stripped')
+        # Name and meta title are still written (they do not need the file).
+        self.assertEqual(self.view.name, SCIENCE_VIEW_NAME)
+        self.assertEqual(self.page.website_meta_title, SCIENCE_META_TITLE)
+
+    def test_no_record_at_all_does_nothing(self):
+        self.env['ir.model.data'].search([('module', '=', MODULE),
+                                          ('name', 'in', ['page_science', 'page_science_page'])]).unlink()
+        with self.assertLogs(MIGRATION_103_LOGGER, 'WARNING') as logs:
+            self._migrate()
+        self.assertEqual(len(logs.output), 3, logs.output)
+        self.assertNotIn('reset to the 1.0.3 arch', '\n'.join(logs.output))
+
+    def test_layout_view_has_the_new_label(self):
+        # layout.xml is not noupdate: -u alone brings the new label (no migration needed).
+        layout = self.env.ref(LAYOUT_XMLID)
+        self.assertEqual(layout.arch.count('Science &amp; proof</a>'), 2, 'header + footer')
+        self.assertFalse(OLD_SCIENCE_LABEL_RE.findall(layout.arch))

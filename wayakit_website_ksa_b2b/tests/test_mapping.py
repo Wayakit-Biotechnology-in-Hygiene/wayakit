@@ -13,6 +13,9 @@ founders byte-identical to the B2B MX ones of the same article / person).
 1.0.2: the seals are seal-circle-<tier>.png (renamed, same bytes, so browsers drop the cached design
 seals), "CERTIFIED COMPANIES" is gone from /certifications, and the 1.0.2 migration resets only
 page_home and page_certifications.
+1.0.3: the /science section is called "Science & proof" (was "Science & certifications", next to
+"Certifications" in the menu): header/footer labels, eyebrow, view name and meta title; the 1.0.3
+migration resets only page_science; the /science URL and the /certifications page are unchanged.
 """
 import ast
 import hashlib
@@ -630,8 +633,13 @@ class TestPageAssets(unittest.TestCase):
 
     def test_manifest_version_and_migration_file(self):
         manifest = ast.literal_eval(_read(os.path.join(MODULE_DIR, '__manifest__.py')))
-        self.assertEqual(manifest['version'], '17.0.1.0.2')
-        # The 1.0.1 migration stays (DBs still on 1.0.0 run both, in order).
+        self.assertEqual(manifest['version'], '17.0.1.0.3')
+        # The 1.0.1 and 1.0.2 migrations stay (DBs still on 1.0.0 run all three, in order).
+        for version in ('17.0.1.0.1', '17.0.1.0.2', '17.0.1.0.3'):
+            path = os.path.join(MODULE_DIR, 'migrations', version, 'post-migrate.py')
+            self.assertTrue(os.path.isfile(path), path)
+        self.assertEqual(sorted(os.listdir(os.path.join(MODULE_DIR, 'migrations'))),
+                         ['17.0.1.0.1', '17.0.1.0.2', '17.0.1.0.3'])
         script = os.path.join(MODULE_DIR, 'migrations', '17.0.1.0.1', 'post-migrate.py')
         self.assertTrue(os.path.isfile(script), script)
         tree = ast.parse(_read(script))
@@ -937,7 +945,7 @@ class TestRelease102(unittest.TestCase):
     def test_migrations_flush_before_the_raw_update(self):
         # reset_arch only writes the ORM cache: without the flush BEFORE the UPDATE, the later
         # invalidate flushes reset_arch over the UPDATE and the translated copies come back.
-        for version in ('17.0.1.0.1', '17.0.1.0.2'):
+        for version in ('17.0.1.0.1', '17.0.1.0.2', '17.0.1.0.3'):
             _path, text = _migration(version)
             reset = text.index("views.reset_arch('hard')")  # the call, not the comment
             flush = text.index('views.flush_recordset()')
@@ -1035,6 +1043,165 @@ class TestRelease102(unittest.TestCase):
             expected = expected.replace(OLD_SEAL_FILE % tier, SEAL_FILE % tier)
         self.assertEqual(expected, _read(os.path.join(MODULE_DIR, 'views', 'page_home.xml')))
 
+# 1.0.3: the /science section label. The old one sat next to "Certifications" in the menu.
+SCIENCE_LABEL = 'Science & proof'
+OLD_SCIENCE_LABEL_RE = re.compile(r'science\s*(?:&|&amp;|and)\s*certifications', re.I)
+SCIENCE_VIEW_NAME = 'WAYAKIT B2B KSA · Science & proof'
+SCIENCE_META_TITLE = 'Science & proof · WAYAKIT Saudi Arabia'
+OLD_SCIENCE_VIEW_NAME = 'WAYAKIT B2B KSA · Science & certifications'
+OLD_SCIENCE_META_TITLE = 'Science & certifications · WAYAKIT Saudi Arabia'
+SCIENCE_RENAME_BASE = 'b055a99'  # mainTest commit of 1.0.2: the files before the rename
+# Exactly the lines 1.0.3 changes in each file, as (old, new) source text.
+RENAME_103 = {
+    'views/layout.xml': [
+        ("is-active' if wks_active == 'science' else ''}\">Science &amp; certifications</a>",
+         "is-active' if wks_active == 'science' else ''}\">Science &amp; proof</a>"),
+        ('<a href="/science">Science &amp; certifications</a>', '<a href="/science">Science &amp; proof</a>'),
+    ],
+    'views/page_science.xml': [
+        ('name="WAYAKIT B2B KSA · Science &amp; certifications"', 'name="WAYAKIT B2B KSA · Science &amp; proof"'),
+        ('<div class="wks-eyebrow">SCIENCE &amp; CERTIFICATIONS</div>', '<div class="wks-eyebrow">SCIENCE &amp; PROOF</div>'),
+        ('<field name="website_meta_title">Science &amp; certifications · WAYAKIT Saudi Arabia</field>',
+         '<field name="website_meta_title">Science &amp; proof · WAYAKIT Saudi Arabia</field>'),
+    ],
+    'static/src/css/pages/science.css': [
+        ('/* WAYAKIT B2B KSA · Science & certifications (/science).', '/* WAYAKIT B2B KSA · Science & proof (/science).'),
+    ],
+    'static/src/js/pages/science.js': [
+        ('/* WAYAKIT B2B KSA · Science & certifications (/science).', '/* WAYAKIT B2B KSA · Science & proof (/science).'),
+    ],
+}
+
+
+def _migration_constants(version):
+    """{name: value} of the module-level constant assignments of a migration file."""
+    _path, text = _migration(version)
+    out = {}
+    for node in ast.parse(text).body:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            try:
+                out[node.targets[0].id] = ast.literal_eval(node.value)
+            except ValueError:
+                pass
+    return out
+
+
+def _layout_parts():
+    """(header menu <a> list, footer "Company" column <a> list) of views/layout.xml."""
+    root = _view('layout')
+    menu = [el for el in root.iter('ul') if el.get('id') == 'wks-menu']
+    footer = [el for el in root.iter('footer') if 'wks-footer' in _classes(el)]
+    assert len(menu) == 1 and len(footer) == 1
+    cols = [div for div in footer[0].iter('div') if 'wks-footer-col' in _classes(div)
+            and any('wks-footer-title' in _classes(t) and t.text == 'Company' for t in div)]
+    assert len(cols) == 1
+    links = [a for li in menu[0] for a in li if a.tag == 'a']
+    return links, [a for a in cols[0] if a.tag == 'a']
+
+
+class TestRelease103(unittest.TestCase):
+    """1.0.3: /science renamed "Science & proof" (labels, eyebrow, view name, meta title), migration on page_science only."""
+
+    def test_header_menu_labels_and_links(self):
+        menu, _footer = _layout_parts()
+        self.assertEqual([(a.get('href'), ''.join(a.itertext())) for a in menu], [
+            ('/products', 'Products'), ('/science', SCIENCE_LABEL), ('/certifications', 'Certifications'),
+            ('/about', 'About us'), ('/contact', 'Contact'),
+        ])
+        science = menu[1]
+        # The active-section logic is kept as it was.
+        self.assertEqual(science.get('t-attf-class'), "wks-menu-link #{'is-active' if wks_active == 'science' else ''}")
+        self.assertEqual(menu[2].get('t-attf-class'),
+                         "wks-menu-link #{'is-active' if wks_active == 'certifications' else ''}")
+
+    def test_footer_company_column(self):
+        _menu, footer = _layout_parts()
+        self.assertEqual([(a.get('href'), ''.join(a.itertext())) for a in footer], [
+            ('/products', 'Products'), ('/science', SCIENCE_LABEL), ('/certifications', 'Certifications'),
+            ('/press', 'Press'), ('/about', 'About us'), ('#', 'Work with us'),
+        ])
+
+    def test_science_page_eyebrow_name_and_meta_title(self):
+        root = _view('page_science')
+        template = root.find('.//template')
+        self.assertEqual(template.get('id'), 'page_science')
+        self.assertEqual(template.get('name'), SCIENCE_VIEW_NAME)
+        eyebrows = [''.join(el.itertext()) for el in root.iter('div') if 'wks-eyebrow' in _classes(el)]
+        self.assertEqual(eyebrows[0], 'SCIENCE & PROOF', 'hero eyebrow')
+        self.assertNotIn('SCIENCE & CERTIFICATIONS', eyebrows)
+        # The sub-section "REGISTRATIONS & CERTIFICATIONS" is a different heading and stays.
+        self.assertIn('REGISTRATIONS & CERTIFICATIONS', eyebrows)
+        pages = [r for r in root.iter('record') if r.get('model') == 'website.page']
+        self.assertEqual([r.get('id') for r in pages], ['page_science_page'])
+        fields = {f.get('name'): f for f in pages[0].iter('field')}
+        self.assertEqual(fields['website_meta_title'].text, SCIENCE_META_TITLE)
+        self.assertEqual(fields['url'].text, '/science', 'the URL must not change')
+        self.assertEqual(fields['view_id'].get('ref'), 'page_science')
+        self.assertNotIn('name', fields, 'website.page takes its name from the view (_inherits)')
+
+    def test_certifications_page_kept(self):
+        root = _view('page_certifications')
+        pages = [r for r in root.iter('record') if r.get('model') == 'website.page']
+        self.assertEqual(len(pages), 1)
+        fields = {f.get('name'): f.text for f in pages[0].iter('field')}
+        self.assertEqual(fields['url'], '/certifications')
+        self.assertEqual(fields['website_meta_title'], 'Certifications · WAYAKIT Saudi Arabia')
+
+    def test_old_label_gone_everywhere(self):
+        sources = (_files('views', ('.xml',)) + _files('data', ('.xml',)) + _files('models', ('.py',))
+                   + _files('controllers', ('.py',)) + _files('static/src', ('.css', '.scss', '.js', '.xml'))
+                   + _files('claude-docs/gen', ('.py',))  # out of git: only where it exists
+                   + [os.path.join(MODULE_DIR, '__manifest__.py')])
+        self.assertTrue(sources)
+        for path in sources:
+            self.assertFalse(OLD_SCIENCE_LABEL_RE.findall(_read(path)), os.path.relpath(path, MODULE_DIR))
+
+    def test_only_the_label_lines_changed(self):
+        # Against 1.0.2: applying exactly the listed replacements gives the current files.
+        for relpath, pairs in RENAME_103.items():
+            before = _git_blob(SCIENCE_RENAME_BASE, relpath)
+            if before is None:
+                self.skipTest('git or commit %s not available' % SCIENCE_RENAME_BASE)
+            expected = before.decode('utf-8')
+            for old, new in pairs:
+                self.assertEqual(expected.count(old), 1, '%s: %s' % (relpath, old))
+                expected = expected.replace(old, new)
+            self.assertEqual(expected, _read(os.path.join(MODULE_DIR, relpath)), relpath)
+
+    def test_migration_103_declares_only_science(self):
+        path, text = _migration('17.0.1.0.3')
+        tree = ast.parse(text)
+        constants = _migration_constants('17.0.1.0.3')
+        self.assertEqual(tuple(constants['CHANGED_PAGES']), ('page_science',), path)
+        self.assertIn('migrate', [n.name for n in tree.body if isinstance(n, ast.FunctionDef)])
+        self.assertIn("reset_arch('hard')", text)
+        self.assertIn('page views reset to the 1.0.3 arch', text)
+        for old in ('1.0.1 arch', '1.0.2 arch'):
+            self.assertNotIn(old, text, 'log line copied without the new version')
+        # The values it writes on the noupdate records match the XML (unescaped).
+        self.assertEqual(constants['SCIENCE_VIEW_NAME'], SCIENCE_VIEW_NAME)
+        self.assertEqual(constants['SCIENCE_META_TITLE'], SCIENCE_META_TITLE)
+        self.assertEqual(constants['OLD_SCIENCE_META_TITLE'], OLD_SCIENCE_META_TITLE)
+        self.assertIn("'wayakit_website_ksa_b2b.page_science'", text)
+        self.assertIn("'wayakit_website_ksa_b2b.page_science_page'", text)
+        # The view name is written on the view: website.page.write({'name'}) would also rewrite the
+        # view key (website_page.py: get_unique_key), breaking the xmlid's key.
+        self.assertIn("view.write({'name': SCIENCE_VIEW_NAME})", text)
+        self.assertNotIn("page.write({'name'", text)
+        # The rename runs before the reset (both on the same view).
+        self.assertLess(text.index('_rename_science(env)'), text.index("views.reset_arch('hard')"))
+
+    def test_old_value_only_in_the_103_migration(self):
+        # The old label may only survive where it is needed: the migration's OLD_* constant and docs.
+        hits = []
+        for path in _files('', ('.py', '.xml', '.css', '.js', '.scss')):
+            rel = os.path.relpath(path, MODULE_DIR)
+            if rel.startswith('tests' + os.sep) or '__pycache__' in rel:
+                continue
+            if OLD_SCIENCE_LABEL_RE.search(_read(path)):
+                hits.append(rel)
+        self.assertEqual(hits, [os.path.join('migrations', '17.0.1.0.3', 'post-migrate.py')])
+
 
 class TestCrossChecks(unittest.TestCase):
     """The helpers above decide what "same article" means: pin their behaviour."""
@@ -1095,6 +1262,10 @@ TESTS = {
                      'test_old_seal_names_gone_everywhere', 'test_renamed_seals_keep_the_101_bytes',
                      'test_certified_companies_section_removed', 'test_certifications_value_section_then_cta',
                      'test_other_certifications_sections_untouched', 'test_home_only_seal_paths_changed'],
+    TestRelease103: ['test_header_menu_labels_and_links', 'test_footer_company_column',
+                     'test_science_page_eyebrow_name_and_meta_title', 'test_certifications_page_kept',
+                     'test_old_label_gone_everywhere', 'test_only_the_label_lines_changed',
+                     'test_migration_103_declares_only_science', 'test_old_value_only_in_the_103_migration'],
     TestCrossChecks: ['test_same_article'],
 }
 

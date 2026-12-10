@@ -7,14 +7,14 @@
          must not overwrite what was edited in the UI. website_id is set by
          website._wk_b2b_ksa_bind (data/website_bind.xml), never here. -->
     <data noupdate="1">
-        <template id="page_science" name="WAYAKIT B2B KSA · Science &amp; certifications">
+        <template id="page_science" name="WAYAKIT B2B KSA · Science &amp; proof">
             <t t-call="website.layout">
                 <div id="wrap" class="oe_structure wks wks-p-science">
                     <!-- Hero -->
                     <section class="wks-section wks-section--md wks-light">
                         <div class="wks-container wks-science-hero">
                             <div class="wks-stack wks-gap-18 wks-science-hero-text">
-                                <div class="wks-eyebrow">SCIENCE &amp; CERTIFICATIONS</div>
+                                <div class="wks-eyebrow">SCIENCE &amp; PROOF</div>
                                 <h1 class="wks-h1">Where science solves hygiene.</h1>
                                 <p class="wks-lead wks-science-hero-lead">We turn biotechnology into cleaner, safer and more sustainable operations. Formulated by biotechnology scientists at KAUST University.</p>
                             </div>
@@ -206,7 +206,7 @@
             <field name="url">/science</field>
             <field name="view_id" ref="page_science"/>
             <field name="is_published" eval="True"/>
-            <field name="website_meta_title">Science &amp; certifications · WAYAKIT Saudi Arabia</field>
+            <field name="website_meta_title">Science &amp; proof · WAYAKIT Saudi Arabia</field>
             <field name="website_meta_description">We turn biotechnology into cleaner, safer and more sustainable operations. Formulated by biotechnology scientists at KAUST University.</field>
         </record>
     </data>
