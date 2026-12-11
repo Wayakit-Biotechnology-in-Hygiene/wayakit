@@ -3,6 +3,9 @@
 from odoo import models, fields, api
 from odoo.exceptions import ValidationError
 from markupsafe import Markup
+import base64
+import csv
+import io
 import logging
 import re
 
@@ -449,70 +452,92 @@ class ProductMaster(models.Model):
                     record.other_costs
             )
 
-    def _get_sibling_record(self, target_vol):
-        """The family's sibling of size target_vol (same generic type and subindustry).
+    def _family_domain(self):
+        """Domain of the other SKUs of self's family: the same Type of Product, without self.
 
-        When several match (a family has inactive base records, refills and other types that
-        share the generic type, e.g. kitchen degreaser and oven cleaner), the best one wins:
-        active, then the same Type of Product, then one with a price suggestion, then a normal
-        SKU before a refill, then the oldest. Before, the oldest match won, which was often an
-        inactive base record without a suggestion, so the whole family failed the gatekeeper.
+        A family (all sizes, scents and refills of one product) shares its Type of Product.
+        Generic type + subindustry is not enough: several products share them, e.g. Home
+        "Disinfectant and cleaner" covers the vegetable sanitizer (H3) and the surface
+        disinfectant (H8), so the 4 L surface disinfectant used to be anchored on the
+        vegetable sanitizer's 700 mL. None when self has no generic type (no family, as before).
         """
         self.ensure_one()
-        if not self.generic_product_type:
+        if not self.generic_product_type or not self.type_of_product_id:
             return None
+        domain = [('type_of_product_id', '=', self.type_of_product_id.id)]
+        if self._origin.id:
+            domain.append(('id', '!=', self._origin.id))
+        return domain
 
-        # Tolerancia para búsqueda de volumen (float)
-        domain = [
-            ('generic_product_type', '=', self.generic_product_type),
-            ('volume_liters', '>=', target_vol - 0.05),
-            ('volume_liters', '<=', target_vol + 0.05),
-            # Asegurar que buscamos en la misma subindustria para evitar cruces raros
-            ('type_of_product_id', '!=', False)
-        ]
+    def _family_rank_key(self, candidates):
+        """Sort key that orders family candidates: one with a price suggestion first, then active,
+        then a normal SKU before a refill, then the oldest.
 
-        # CORRECCIÓN NEWID: Solo excluir self.id si es un entero real (ya guardado en DB)
-        if self.id and isinstance(self.id, int):
-            domain.append(('id', '!=', self.id))
+        It looks at whether a suggestion exists, not whether it is accepted: when the normal
+        0.7 L has a suggestion out of range or under 30 % margin, it stays the anchor and the
+        family goes to cost-plus (a valid refill does not hide it).
+        """
+        product_ids = [r.product_id for r in candidates if r.product_id]
+        suggested = set(self.env['product.price.suggestion'].search(
+            [('product_id_str', 'in', product_ids)]).mapped('product_id_str')) if product_ids else set()
+        return lambda r: (r.product_id not in suggested, r.status != 'active', r.type == 'refill',
+                          r._origin.id or float('inf'))
 
-        # Si la clasificación es importante, filtrar también por subindustria si aplica
-        if self.type_of_product_id.subindustry_id:
-            domain.append(('type_of_product_id.subindustry_id', '=', self.type_of_product_id.subindustry_id.id))
+    def _get_sibling_record(self, target_vol):
+        """The family's SKU of size target_vol (±0.05 L), same Type of Product, without self.
 
-        siblings = self.search(domain, order='id')
+        Used for the 0.7 L gatekeeper and for the 4 L sibling of a 20 L. When several match
+        (scents, refills, inactive base records), `_family_rank_key` picks one.
+        """
+        domain = self._family_domain()
+        if domain is None:
+            return None
+        siblings = self.search(domain + [('volume_liters', '>=', target_vol - 0.05),
+                                         ('volume_liters', '<=', target_vol + 0.05)], order='id')
         if len(siblings) <= 1:
             return siblings
-        suggested = set(self.env['product.price.suggestion'].search(
-            [('product_id_str', 'in', [p for p in siblings.mapped('product_id') if p])]
-        ).mapped('product_id_str'))
-        return min(siblings, key=lambda r: (r.status != 'active',
-                                            r.type_of_product_id != self.type_of_product_id,
-                                            r.product_id not in suggested,
-                                            r.type == 'refill',
-                                            r.id))
+        return min(siblings, key=self._family_rank_key(siblings))
 
-    def _get_family_records(self):
-        """Sized siblings of the same family (same generic type and subindustry), without self."""
+    def _get_generic_sibling_record(self, target_vol):
+        """The SKU of size target_vol (±0.05 L) found by the rule before v17.0.1.4.1: any SKU of
+        the same generic type and subindustry (it may be another Type of Product), the oldest
+        one, exactly as before. Ranking by suggestion (as v17.0.1.4.0 did) was tried in staging
+        and anchored Healthcare 4 L / 20 L on 0.7 L prices so high that the derived price hit
+        the 99 % cap (cost x 100).
+
+        Only a fallback when the family's own SKU of that size has no valid AI price: the 0.7 L
+        anchor and the 4 L a 20 L is derived from (see `_compute_pricing_list`).
+        """
         self.ensure_one()
         if not self.generic_product_type:
             return self.browse()
         domain = [
             ('generic_product_type', '=', self.generic_product_type),
-            ('volume_liters', '>', 0),
+            ('volume_liters', '>=', target_vol - 0.05),
+            ('volume_liters', '<=', target_vol + 0.05),
             ('type_of_product_id', '!=', False),
         ]
+        if self._origin.id:
+            domain.append(('id', '!=', self._origin.id))
         if self.type_of_product_id.subindustry_id:
-            domain.append(('type_of_product_id.subindustry_id', '=', self.type_of_product_id.subindustry_id.id))
-        origin_id = self._origin.id
-        return self.search(domain, order='id').filtered(lambda r: r.id != origin_id)
+            domain.append(('type_of_product_id.subindustry_id', '=',
+                           self.type_of_product_id.subindustry_id.id))
+        return self.search(domain, order='id', limit=1)
+
+    def _get_family_records(self):
+        """Sized SKUs of the same family (same Type of Product), without self."""
+        domain = self._family_domain()
+        if domain is None:
+            return self.browse()
+        return self.search(domain + [('volume_liters', '>', 0)], order='id')
 
     def _get_anchor_record(self):
         """The family's gatekeeper (anchor) and whether it is self.
 
-        The 0.7 L SKU when the family has one (self when self is 0.7 L; else the 0.7 L sibling,
-        as before). A family without a 0.7 L SKU (Sports 300/500 mL, baby bottle foam wash
-        500 mL/4 L) is anchored on the SKU whose size is closest to 0.7 L, a normal one before
-        a refill, the smaller size on a tie.
+        The 0.7 L SKU when the family has one (self when self is 0.7 L; else the 0.7 L sibling).
+        A family without a 0.7 L SKU (Sports 300/500 mL, baby bottle foam wash 500 mL/4 L) is
+        anchored on the SKU whose size is closest to 0.7 L (the smaller size on a tie in
+        distance); among SKUs of that size, the order of `_family_rank_key`.
         """
         self.ensure_one()
         vol = self.volume_liters or 0.0
@@ -524,8 +549,9 @@ class ProductMaster(models.Model):
         candidates = ([self] if vol > 0 else []) + list(self._get_family_records())
         if not candidates:
             return None, False
-        anchor = min(candidates, key=lambda r: (abs(r.volume_liters - 0.7), r.type == 'refill',
-                                                r.volume_liters))
+        rank = self._family_rank_key(candidates)
+        anchor = min(candidates, key=lambda r: (round(abs(r.volume_liters - 0.7), 3),
+                                                r.volume_liters, rank(r)))
         return anchor, anchor is self
 
     def _get_ai_suggestion(self, volume_liters):
@@ -619,11 +645,26 @@ class ProductMaster(models.Model):
                 # Checa existencia, rango de mercado y margen >= 30%
                 price_ai_07, has_valid_ai_07 = rec_07._get_ai_suggestion(rec_07.volume_liters)
 
+            # Respaldo (regla anterior a v17.0.1.4.1): si el 0.7L de la propia familia no tiene
+            # IA válida (sin sugerencia, o rechazada por rango de mercado o margen), se usa el
+            # 0.7L del mismo tipo genérico y subindustria (el más antiguo; puede ser de otro
+            # Type of Product). Si ese tampoco es válido, la familia queda en cost-plus.
+            anchor_borrowed = False
+            if not has_valid_ai_07 and not is_anchor and anchor_is_07:
+                generic_07 = record._get_generic_sibling_record(0.7)
+                if generic_07:
+                    p_generic, valid_generic = generic_07._get_ai_suggestion(generic_07.volume_liters)
+                    if valid_generic:
+                        rec_07, price_ai_07, has_valid_ai_07 = generic_07, p_generic, True
+                        anchor_borrowed = True
+
+            # Galón, caja o bidón con IA propia válida
+            is_big = (3.5 <= vol <= 5.0) or (8.0 <= vol <= 9.0) or vol >= 18.0
+            own_ai_valid = is_big and record._get_ai_suggestion(vol)[1]
+
             # DECISIÓN GLOBAL: ¿Modo Inteligente o Tradicional?
-            if has_valid_ai_07:
-                use_smart_mode = True
-            else:
-                use_smart_mode = False
+            # Un 4L / 20L / caja con IA propia válida usa su precio aunque el 0.7L no tenga IA
+            use_smart_mode = has_valid_ai_07 or own_ai_valid
 
             record.is_ai_pricing_active = use_smart_mode
 
@@ -633,6 +674,109 @@ class ProductMaster(models.Model):
 
             tier1_price = 0.0
             tier1_margin = 0.0
+
+            # --- CÁLCULO DEL TIER 1 (MODO INTELIGENTE) ---
+            # Un precio derivado (4L / 20L sin IA propia) cuyo margen llega al tope de 99 %
+            # (precio = costo x 100) no se usa: ese tamaño queda en cost-plus.
+            derived_capped = False
+            if use_smart_mode:
+                # Aquí calculamos el Tier 1 (Spark) primero y bajamos
+
+                # --- A. CALCULO DEL TIER 1 SEGÚN ENVASE ---
+
+                # 1. Caso ancla (0.7L, o el tamaño más cercano si la familia no tiene 0.7L):
+                #    ya validado y obtenido en el Gatekeeper
+                if is_anchor:
+                    tier1_price = price_ai_07
+
+                # 2. Caso 8.4L (La Caja) -> Copia x12 del 0.7L (de su familia con IA válida;
+                #    con un 0.7L prestado, primero su propia IA)
+                elif (8.0 <= vol <= 9.0 and anchor_is_07 and has_valid_ai_07
+                      and not (anchor_borrowed and own_ai_valid)):
+                    # Usamos el precio unitario del 0.7L (Tier 1) * 12
+                    tier1_price = price_ai_07 * 12.0
+
+                # 3. Caso 4L (Galón)
+                elif 3.5 <= vol <= 5.0:
+                    p_ai, valid_ai = record._get_ai_suggestion(vol)
+                    if valid_ai:
+                        # Prioridad 1: IA Propia
+                        tier1_price = p_ai
+                    else:
+                        # Fallback: Margen 0.7L + Varianza 4L
+                        # Margen real del 0.7L (Tier 1 AI)
+                        m_07 = 1.0 - (rec_07.unit_cost_sar / price_ai_07)
+                        variance = record.type_of_product_id.variance_4l if record.type_of_product_id else 0.15
+                        target_m = m_07 + variance
+                        if target_m >= 0.99:
+                            derived_capped = True
+                        else:
+                            tier1_price = cost / (1.0 - target_m)
+
+                # 4. Caso 20L (Bidón)
+                elif vol >= 18.0:
+                    p_ai, valid_ai = record._get_ai_suggestion(vol)
+
+                    if valid_ai:
+                        # Prioridad 1: IA Propia
+                        tier1_price = p_ai
+                    else:
+                        # Buscar hermano de 4L para Prioridad 2
+                        rec_4l = record._get_sibling_record(4.0)
+
+                        # Validar si el hermano de 4L tiene IA válida (llamando a la funcion, NO asumiendo)
+                        # Ojo: aquí _get_ai_suggestion ya valida rango y margen del 4L
+                        p_ai_4l, valid_ai_4l = 0.0, False
+                        if rec_4l:
+                            p_ai_4l, valid_ai_4l = rec_4l._get_ai_suggestion(4.0)
+                        if not valid_ai_4l:
+                            # Respaldo (regla anterior a v17.0.1.4.1): el 4L del mismo tipo
+                            # genérico y subindustria (el más antiguo)
+                            generic_4l = record._get_generic_sibling_record(4.0)
+                            if generic_4l:
+                                p_generic_4l, valid_generic_4l = generic_4l._get_ai_suggestion(4.0)
+                                if valid_generic_4l:
+                                    rec_4l, p_ai_4l, valid_ai_4l = generic_4l, p_generic_4l, True
+
+                        if valid_ai_4l:
+                            # Prioridad 2: Derivar de 4L
+                            # Margen efectivo del 4L (usando su IA)
+                            m_4l = 1.0 - (rec_4l.unit_cost_sar / p_ai_4l)
+
+                            # Calcular el "salto" de varianza.
+                            v_4l = record.type_of_product_id.variance_4l
+                            v_20l = record.type_of_product_id.variance_20l
+                            delta_variance = v_20l - v_4l
+
+                            target_m = m_4l + delta_variance
+                            if target_m >= 0.99:
+                                derived_capped = True
+                            else:
+                                tier1_price = cost / (1.0 - target_m)
+                        else:
+                            # Prioridad 3: Derivar de 0.7L (Fallback final)
+                            m_07 = 1.0 - (rec_07.unit_cost_sar / price_ai_07)
+                            variance = record.type_of_product_id.variance_20l if record.type_of_product_id else 0.20
+                            target_m = m_07 + variance
+                            if target_m >= 0.99:
+                                derived_capped = True
+                            else:
+                                tier1_price = cost / (1.0 - target_m)
+
+                # Default (otros tamaños: 20 mL, 300 mL, 500 mL...). Cada producto usa su propia
+                # IA si es válida (rango de mercado y margen >= 30%), tenga o no la familia un
+                # 0.7L; si no es válida, costo + margen base (como antes)
+                else:
+                    p_ai, valid_ai = record._get_ai_suggestion(vol)
+                    if valid_ai:
+                        tier1_price = p_ai
+                    else:
+                        base = record.type_of_product_id.base_margin_07 or 0.30
+                        tier1_price = cost / (1.0 - base)
+
+                if derived_capped:
+                    use_smart_mode = False
+                    record.is_ai_pricing_active = False
 
             # --- RAMA A: MODO TRADICIONAL (COST PLUS) ---
             # (Se usa si falla la IA del 0.7L o su margen es < 30%)
@@ -673,84 +817,6 @@ class ProductMaster(models.Model):
 
             # --- RAMA B: MODO INTELIGENTE (TARGET PRICING) ---
             else:
-                # Aquí calculamos el Tier 1 (Spark) primero y bajamos
-
-                # --- A. CALCULO DEL TIER 1 SEGÚN ENVASE ---
-
-                # 1. Caso ancla (0.7L, o el tamaño más cercano si la familia no tiene 0.7L):
-                #    ya validado y obtenido en el Gatekeeper
-                if is_anchor:
-                    tier1_price = price_ai_07
-
-                # 2. Caso 8.4L (La Caja) -> Copia x12 del 0.7L
-                elif 8.0 <= vol <= 9.0 and anchor_is_07:
-                    # Usamos el precio unitario del 0.7L (Tier 1) * 12
-                    tier1_price = price_ai_07 * 12.0
-
-                # 3. Caso 4L (Galón)
-                elif 3.5 <= vol <= 5.0:
-                    p_ai, valid_ai = record._get_ai_suggestion(vol)
-                    if valid_ai:
-                        # Prioridad 1: IA Propia
-                        tier1_price = p_ai
-                    else:
-                        # Fallback: Margen 0.7L + Varianza 4L
-                        # Margen real del 0.7L (Tier 1 AI)
-                        m_07 = 1.0 - (rec_07.unit_cost_sar / price_ai_07)
-                        variance = record.type_of_product_id.variance_4l if record.type_of_product_id else 0.15
-                        target_m = m_07 + variance
-                        if target_m >= 0.99: target_m = 0.99
-                        tier1_price = cost / (1.0 - target_m)
-
-                # 4. Caso 20L (Bidón)
-                elif vol >= 18.0:
-                    p_ai, valid_ai = record._get_ai_suggestion(vol)
-
-                    if valid_ai:
-                        # Prioridad 1: IA Propia
-                        tier1_price = p_ai
-                    else:
-                        # Buscar hermano de 4L para Prioridad 2
-                        rec_4l = record._get_sibling_record(4.0)
-
-                        # Validar si el hermano de 4L tiene IA válida (llamando a la funcion, NO asumiendo)
-                        # Ojo: aquí _get_ai_suggestion ya valida rango y margen del 4L
-                        p_ai_4l, valid_ai_4l = 0.0, False
-                        if rec_4l:
-                            p_ai_4l, valid_ai_4l = rec_4l._get_ai_suggestion(4.0)
-
-                        if valid_ai_4l:
-                            # Prioridad 2: Derivar de 4L
-                            # Margen efectivo del 4L (usando su IA)
-                            m_4l = 1.0 - (rec_4l.unit_cost_sar / p_ai_4l)
-
-                            # Calcular el "salto" de varianza.
-                            v_4l = record.type_of_product_id.variance_4l
-                            v_20l = record.type_of_product_id.variance_20l
-                            delta_variance = v_20l - v_4l
-
-                            target_m = m_4l + delta_variance
-                            if target_m >= 0.99: target_m = 0.99
-                            tier1_price = cost / (1.0 - target_m)
-                        else:
-                            # Prioridad 3: Derivar de 0.7L (Fallback final)
-                            m_07 = 1.0 - (rec_07.unit_cost_sar / price_ai_07)
-                            variance = record.type_of_product_id.variance_20l if record.type_of_product_id else 0.20
-                            target_m = m_07 + variance
-                            if target_m >= 0.99: target_m = 0.99
-                            tier1_price = cost / (1.0 - target_m)
-
-                # Default (otros tamaños: 20 mL, 300 mL, 500 mL...). Cada producto usa su propia
-                # IA si es válida (rango de mercado y margen >= 30%), tenga o no la familia un
-                # 0.7L; si no es válida, costo + margen base (como antes)
-                else:
-                    p_ai, valid_ai = record._get_ai_suggestion(vol)
-                    if valid_ai:
-                        tier1_price = p_ai
-                    else:
-                        base = record.type_of_product_id.base_margin_07 or 0.30
-                        tier1_price = cost / (1.0 - base)
-
                 # --- B. ASIGNACIÓN DE TIER 1 Y BAJADA (TARGET PRICING) ---
 
                 # Asignar Tier 1 (Spark)
@@ -937,3 +1003,74 @@ class ProductMaster(models.Model):
                 rec.diluted_price_cycle = 0.0
                 rec.diluted_price_stream = 0.0
                 rec.diluted_price_source = 0.0
+
+    # --- Full recompute with a before/after report (used by the migrations) ---
+
+    _RECOMPUTE_READ_FIELDS = ['product_id', 'product_name', 'status', 'volume_liters',
+                              'is_ai_pricing_active', 'price_tier_spark']
+
+    @api.model
+    def _recompute_report_rows(self, before, after):
+        """Records whose AI flag or Spark price changed, the biggest Spark change (%) first."""
+        rows = []
+        for rec_id, old in before.items():
+            new = after[rec_id]
+            old_spark, new_spark = old['price_tier_spark'] or 0.0, new['price_tier_spark'] or 0.0
+            if (old['is_ai_pricing_active'] == new['is_ai_pricing_active']
+                    and abs(new_spark - old_spark) < 0.005):
+                continue
+            pct = (new_spark - old_spark) / old_spark * 100.0 if old_spark else None
+            rows.append({
+                'id': rec_id, 'product_id': old['product_id'], 'product_name': old['product_name'],
+                'status': old['status'], 'volume_liters': old['volume_liters'],
+                'ai_before': old['is_ai_pricing_active'], 'ai_after': new['is_ai_pricing_active'],
+                'spark_before': round(old_spark, 2), 'spark_after': round(new_spark, 2),
+                'change_pct': round(pct, 1) if pct is not None else '',
+            })
+        # A Spark that was 0 before has no %, it goes first
+        rows.sort(key=lambda r: -(abs(r['change_pct']) if r['change_pct'] != '' else float('inf')))
+        return rows
+
+    @api.model
+    def _recompute_all_pricing(self, version):
+        """Recompute the stored pricing of every product.master and report what changed.
+
+        `_compute_pricing_list` does not depend on the siblings, so stored prices only change
+        when something touches each record. The diluted prices (`_compute_dilution_data`) go
+        too: a value set inside a compute does not trigger the fields that depend on it.
+        The report goes to the server log (top 20) and to the attachment
+        `price_intelligence_recompute_<version>.csv` (Settings > Technical > Attachments).
+        """
+        records = self.with_context(active_test=False).search([])
+        before = {r['id']: r for r in records.read(self._RECOMPUTE_READ_FIELDS)}
+        for field in self._fields.values():
+            if field.compute in ('_compute_pricing_list', '_compute_dilution_data'):
+                self.env.add_to_compute(field, records)
+        self.env.flush_all()
+        records.invalidate_recordset()
+        after = {r['id']: r for r in records.read(self._RECOMPUTE_READ_FIELDS)}
+
+        rows = self._recompute_report_rows(before, after)
+        output = io.StringIO()
+        writer = csv.DictWriter(output, fieldnames=['id', 'product_id', 'product_name', 'status',
+                                                    'volume_liters', 'ai_before', 'ai_after',
+                                                    'spark_before', 'spark_after', 'change_pct'])
+        writer.writeheader()
+        writer.writerows(rows)
+        report_name = 'price_intelligence_recompute_%s.csv' % version
+        self.env['ir.attachment'].create({
+            'name': report_name,
+            'type': 'binary',
+            'mimetype': 'text/csv',
+            'datas': base64.b64encode(output.getvalue().encode('utf-8')),
+        })
+        top = '\n'.join('%(product_id)s %(product_name)s: AI %(ai_before)s -> %(ai_after)s, '
+                        'Spark %(spark_before)s -> %(spark_after)s (%(change_pct)s %%)' % r
+                        for r in rows[:20])
+        _logger.info('price_intelligence %s: recomputed %s product.master, %s changed '
+                     '(%s now AI, %s now cost-plus); full report in attachment %s. Top 20:\n%s',
+                     version, len(records), len(rows),
+                     sum(1 for r in rows if r['ai_after'] and not r['ai_before']),
+                     sum(1 for r in rows if r['ai_before'] and not r['ai_after']),
+                     report_name, top)
+        return rows
