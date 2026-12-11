@@ -225,7 +225,7 @@ class TestPricingAnchor(TransactionCase):
         self.assertAlmostEqual(gallon.price_tier_spark, 65.0)
         self.assertAlmostEqual(gallon.diluted_price_spark, 65.0 / 200.0)
 
-    # --- Own 0.7 L without any suggestion: the rule before v17.0.1.4.1 as fallback (v17.0.1.4.2) ---
+    # --- Own 0.7 L without a valid AI price: the rule before v17.0.1.4.1 as fallback (v17.0.1.4.2) ---
 
     def test_a_family_whose_07_has_no_suggestion_borrows_the_generic_07(self):
         # Prod case: Faith mildew remover 4 L (FP-FAI-01101), its own 700 mL has no suggestion
@@ -240,15 +240,17 @@ class TestPricingAnchor(TransactionCase):
         margin = (1.0 - 4.816 / 16.80) + 0.15
         self.assertAlmostEqual(gallon.price_tier_spark, 16.16 / (1.0 - margin))
 
-    def test_an_own_07_with_a_rejected_suggestion_does_not_borrow(self):
+    def test_an_own_07_with_a_rejected_suggestion_borrows_too(self):
         other, own = self._two_products_sharing_the_generic_type()
         other_07 = self._master(other, 0.7, 4.816)
         self._suggest(other_07, 16.80)
         own_07, gallon = self._master(own, 0.7, 5.0), self._master(own, 4.0, 16.16)
         self._suggest(own_07, 60.0, market_max=50.0)  # above the market max: rejected
         self._price(other_07 | own_07 | gallon)
-        self.assertFalse(gallon.is_ai_pricing_active)
-        self.assertAlmostEqual(gallon.price_tier_spark, 16.16 / (1.0 - 0.53))
+        self.assertFalse(own_07.is_ai_pricing_active)
+        self.assertTrue(gallon.is_ai_pricing_active)
+        margin = (1.0 - 4.816 / 16.80) + 0.15
+        self.assertAlmostEqual(gallon.price_tier_spark, 16.16 / (1.0 - margin))
 
     def test_big_sizes_use_their_own_price_when_the_07_has_no_ai(self):
         cls = self._classification('PA hvac cleaner')
@@ -277,16 +279,16 @@ class TestPricingAnchor(TransactionCase):
         self.assertAlmostEqual(priced_box.price_tier_spark, 245.27)
         self.assertAlmostEqual(plain_box.price_tier_spark, 16.80 * 12)
 
-    def test_the_borrowed_07_skips_older_ones_without_a_suggestion(self):
+    def test_the_borrowed_07_is_the_oldest_one_as_before(self):
         other, own = self._two_products_sharing_the_generic_type()
         placeholder = self._master(other, 0.7, 4.816)  # oldest, no suggestion
         own_07 = self._master(own, 0.7, 4.816)  # no suggestion either
         other_07 = self._master(other, 0.7, 4.816)
         self._suggest(other_07, 16.80)
         gallon = self._master(own, 4.0, 16.16)
-        self.assertEqual(gallon._get_generic_07_record(), other_07)
+        self.assertEqual(gallon._get_generic_07_record(), placeholder)
         self._price(placeholder | own_07 | other_07 | gallon)
-        self.assertTrue(gallon.is_ai_pricing_active)
+        self.assertFalse(gallon.is_ai_pricing_active)  # as before: cost-plus
 
     def test_a_07_of_another_subindustry_is_not_borrowed(self):
         other, own = self._two_products_sharing_the_generic_type()

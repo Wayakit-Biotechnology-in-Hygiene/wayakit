@@ -500,11 +500,11 @@ class ProductMaster(models.Model):
 
     def _get_generic_07_record(self):
         """The 0.7 L found by the rule before v17.0.1.4.1: any SKU of the same generic type and
-        subindustry (it may be another Type of Product), in the order of `_family_rank_key`
-        (one with a suggestion first, as main v17.0.1.4.0 did: prod has older 0.7 L placeholders
-        and inactive base records without one).
+        subindustry (it may be another Type of Product), the oldest one, exactly as before.
+        Ranking by suggestion (as v17.0.1.4.0 did) was tried in staging and anchored Healthcare
+        4 L / 20 L on 0.7 L prices so high that the derived price hit the 99 % cap (cost x 100).
 
-        Only a fallback for a family whose own 0.7 L has no suggestion at all (see
+        Only a fallback for a family whose own 0.7 L has no valid AI price (see
         `_compute_pricing_list`); the family's anchor is still `_get_anchor_record`.
         """
         self.ensure_one()
@@ -521,10 +521,7 @@ class ProductMaster(models.Model):
         if self.type_of_product_id.subindustry_id:
             domain.append(('type_of_product_id.subindustry_id', '=',
                            self.type_of_product_id.subindustry_id.id))
-        candidates = self.search(domain, order='id')
-        if len(candidates) <= 1:
-            return candidates
-        return min(candidates, key=self._family_rank_key(candidates))
+        return self.search(domain, order='id', limit=1)
 
     def _get_family_records(self):
         """Sized SKUs of the same family (same Type of Product), without self."""
@@ -648,13 +645,11 @@ class ProductMaster(models.Model):
                 price_ai_07, has_valid_ai_07 = rec_07._get_ai_suggestion(rec_07.volume_liters)
 
             # Respaldo (regla anterior a v17.0.1.4.1): si el 0.7L de la propia familia no tiene
-            # ninguna sugerencia, se usa el 0.7L del mismo tipo genérico y subindustria (puede ser
-            # de otro Type of Product). Si su 0.7L tiene sugerencia pero no es válida, no hay
-            # respaldo: la familia queda en cost-plus.
+            # IA válida (sin sugerencia, o rechazada por rango de mercado o margen), se usa el
+            # 0.7L del mismo tipo genérico y subindustria (el más antiguo; puede ser de otro
+            # Type of Product). Si ese tampoco es válido, la familia queda en cost-plus.
             anchor_borrowed = False
-            if (not has_valid_ai_07 and not is_anchor and anchor_is_07 and not (
-                    rec_07.product_id and self.env['product.price.suggestion'].search_count(
-                        [('product_id_str', '=', rec_07.product_id)], limit=1))):
+            if not has_valid_ai_07 and not is_anchor and anchor_is_07:
                 generic_07 = record._get_generic_07_record()
                 if generic_07:
                     p_generic, valid_generic = generic_07._get_ai_suggestion(generic_07.volume_liters)
