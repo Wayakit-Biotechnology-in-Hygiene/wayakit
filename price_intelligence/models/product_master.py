@@ -498,22 +498,23 @@ class ProductMaster(models.Model):
             return siblings
         return min(siblings, key=self._family_rank_key(siblings))
 
-    def _get_generic_07_record(self):
-        """The 0.7 L found by the rule before v17.0.1.4.1: any SKU of the same generic type and
-        subindustry (it may be another Type of Product), the oldest one, exactly as before.
-        Ranking by suggestion (as v17.0.1.4.0 did) was tried in staging and anchored Healthcare
-        4 L / 20 L on 0.7 L prices so high that the derived price hit the 99 % cap (cost x 100).
+    def _get_generic_sibling_record(self, target_vol):
+        """The SKU of size target_vol (±0.05 L) found by the rule before v17.0.1.4.1: any SKU of
+        the same generic type and subindustry (it may be another Type of Product), the oldest
+        one, exactly as before. Ranking by suggestion (as v17.0.1.4.0 did) was tried in staging
+        and anchored Healthcare 4 L / 20 L on 0.7 L prices so high that the derived price hit
+        the 99 % cap (cost x 100).
 
-        Only a fallback for a family whose own 0.7 L has no valid AI price (see
-        `_compute_pricing_list`); the family's anchor is still `_get_anchor_record`.
+        Only a fallback when the family's own SKU of that size has no valid AI price: the 0.7 L
+        anchor and the 4 L a 20 L is derived from (see `_compute_pricing_list`).
         """
         self.ensure_one()
         if not self.generic_product_type:
             return self.browse()
         domain = [
             ('generic_product_type', '=', self.generic_product_type),
-            ('volume_liters', '>=', 0.65),
-            ('volume_liters', '<=', 0.75),
+            ('volume_liters', '>=', target_vol - 0.05),
+            ('volume_liters', '<=', target_vol + 0.05),
             ('type_of_product_id', '!=', False),
         ]
         if self._origin.id:
@@ -650,7 +651,7 @@ class ProductMaster(models.Model):
             # Type of Product). Si ese tampoco es válido, la familia queda en cost-plus.
             anchor_borrowed = False
             if not has_valid_ai_07 and not is_anchor and anchor_is_07:
-                generic_07 = record._get_generic_07_record()
+                generic_07 = record._get_generic_sibling_record(0.7)
                 if generic_07:
                     p_generic, valid_generic = generic_07._get_ai_suggestion(generic_07.volume_liters)
                     if valid_generic:
@@ -673,6 +674,109 @@ class ProductMaster(models.Model):
 
             tier1_price = 0.0
             tier1_margin = 0.0
+
+            # --- CÁLCULO DEL TIER 1 (MODO INTELIGENTE) ---
+            # Un precio derivado (4L / 20L sin IA propia) cuyo margen llega al tope de 99 %
+            # (precio = costo x 100) no se usa: ese tamaño queda en cost-plus.
+            derived_capped = False
+            if use_smart_mode:
+                # Aquí calculamos el Tier 1 (Spark) primero y bajamos
+
+                # --- A. CALCULO DEL TIER 1 SEGÚN ENVASE ---
+
+                # 1. Caso ancla (0.7L, o el tamaño más cercano si la familia no tiene 0.7L):
+                #    ya validado y obtenido en el Gatekeeper
+                if is_anchor:
+                    tier1_price = price_ai_07
+
+                # 2. Caso 8.4L (La Caja) -> Copia x12 del 0.7L (de su familia con IA válida;
+                #    con un 0.7L prestado, primero su propia IA)
+                elif (8.0 <= vol <= 9.0 and anchor_is_07 and has_valid_ai_07
+                      and not (anchor_borrowed and own_ai_valid)):
+                    # Usamos el precio unitario del 0.7L (Tier 1) * 12
+                    tier1_price = price_ai_07 * 12.0
+
+                # 3. Caso 4L (Galón)
+                elif 3.5 <= vol <= 5.0:
+                    p_ai, valid_ai = record._get_ai_suggestion(vol)
+                    if valid_ai:
+                        # Prioridad 1: IA Propia
+                        tier1_price = p_ai
+                    else:
+                        # Fallback: Margen 0.7L + Varianza 4L
+                        # Margen real del 0.7L (Tier 1 AI)
+                        m_07 = 1.0 - (rec_07.unit_cost_sar / price_ai_07)
+                        variance = record.type_of_product_id.variance_4l if record.type_of_product_id else 0.15
+                        target_m = m_07 + variance
+                        if target_m >= 0.99:
+                            derived_capped = True
+                        else:
+                            tier1_price = cost / (1.0 - target_m)
+
+                # 4. Caso 20L (Bidón)
+                elif vol >= 18.0:
+                    p_ai, valid_ai = record._get_ai_suggestion(vol)
+
+                    if valid_ai:
+                        # Prioridad 1: IA Propia
+                        tier1_price = p_ai
+                    else:
+                        # Buscar hermano de 4L para Prioridad 2
+                        rec_4l = record._get_sibling_record(4.0)
+
+                        # Validar si el hermano de 4L tiene IA válida (llamando a la funcion, NO asumiendo)
+                        # Ojo: aquí _get_ai_suggestion ya valida rango y margen del 4L
+                        p_ai_4l, valid_ai_4l = 0.0, False
+                        if rec_4l:
+                            p_ai_4l, valid_ai_4l = rec_4l._get_ai_suggestion(4.0)
+                        if not valid_ai_4l:
+                            # Respaldo (regla anterior a v17.0.1.4.1): el 4L del mismo tipo
+                            # genérico y subindustria (el más antiguo)
+                            generic_4l = record._get_generic_sibling_record(4.0)
+                            if generic_4l:
+                                p_generic_4l, valid_generic_4l = generic_4l._get_ai_suggestion(4.0)
+                                if valid_generic_4l:
+                                    rec_4l, p_ai_4l, valid_ai_4l = generic_4l, p_generic_4l, True
+
+                        if valid_ai_4l:
+                            # Prioridad 2: Derivar de 4L
+                            # Margen efectivo del 4L (usando su IA)
+                            m_4l = 1.0 - (rec_4l.unit_cost_sar / p_ai_4l)
+
+                            # Calcular el "salto" de varianza.
+                            v_4l = record.type_of_product_id.variance_4l
+                            v_20l = record.type_of_product_id.variance_20l
+                            delta_variance = v_20l - v_4l
+
+                            target_m = m_4l + delta_variance
+                            if target_m >= 0.99:
+                                derived_capped = True
+                            else:
+                                tier1_price = cost / (1.0 - target_m)
+                        else:
+                            # Prioridad 3: Derivar de 0.7L (Fallback final)
+                            m_07 = 1.0 - (rec_07.unit_cost_sar / price_ai_07)
+                            variance = record.type_of_product_id.variance_20l if record.type_of_product_id else 0.20
+                            target_m = m_07 + variance
+                            if target_m >= 0.99:
+                                derived_capped = True
+                            else:
+                                tier1_price = cost / (1.0 - target_m)
+
+                # Default (otros tamaños: 20 mL, 300 mL, 500 mL...). Cada producto usa su propia
+                # IA si es válida (rango de mercado y margen >= 30%), tenga o no la familia un
+                # 0.7L; si no es válida, costo + margen base (como antes)
+                else:
+                    p_ai, valid_ai = record._get_ai_suggestion(vol)
+                    if valid_ai:
+                        tier1_price = p_ai
+                    else:
+                        base = record.type_of_product_id.base_margin_07 or 0.30
+                        tier1_price = cost / (1.0 - base)
+
+                if derived_capped:
+                    use_smart_mode = False
+                    record.is_ai_pricing_active = False
 
             # --- RAMA A: MODO TRADICIONAL (COST PLUS) ---
             # (Se usa si falla la IA del 0.7L o su margen es < 30%)
@@ -713,86 +817,6 @@ class ProductMaster(models.Model):
 
             # --- RAMA B: MODO INTELIGENTE (TARGET PRICING) ---
             else:
-                # Aquí calculamos el Tier 1 (Spark) primero y bajamos
-
-                # --- A. CALCULO DEL TIER 1 SEGÚN ENVASE ---
-
-                # 1. Caso ancla (0.7L, o el tamaño más cercano si la familia no tiene 0.7L):
-                #    ya validado y obtenido en el Gatekeeper
-                if is_anchor:
-                    tier1_price = price_ai_07
-
-                # 2. Caso 8.4L (La Caja) -> Copia x12 del 0.7L (de su familia con IA válida;
-                #    con un 0.7L prestado, primero su propia IA)
-                elif (8.0 <= vol <= 9.0 and anchor_is_07 and has_valid_ai_07
-                      and not (anchor_borrowed and own_ai_valid)):
-                    # Usamos el precio unitario del 0.7L (Tier 1) * 12
-                    tier1_price = price_ai_07 * 12.0
-
-                # 3. Caso 4L (Galón)
-                elif 3.5 <= vol <= 5.0:
-                    p_ai, valid_ai = record._get_ai_suggestion(vol)
-                    if valid_ai:
-                        # Prioridad 1: IA Propia
-                        tier1_price = p_ai
-                    else:
-                        # Fallback: Margen 0.7L + Varianza 4L
-                        # Margen real del 0.7L (Tier 1 AI)
-                        m_07 = 1.0 - (rec_07.unit_cost_sar / price_ai_07)
-                        variance = record.type_of_product_id.variance_4l if record.type_of_product_id else 0.15
-                        target_m = m_07 + variance
-                        if target_m >= 0.99: target_m = 0.99
-                        tier1_price = cost / (1.0 - target_m)
-
-                # 4. Caso 20L (Bidón)
-                elif vol >= 18.0:
-                    p_ai, valid_ai = record._get_ai_suggestion(vol)
-
-                    if valid_ai:
-                        # Prioridad 1: IA Propia
-                        tier1_price = p_ai
-                    else:
-                        # Buscar hermano de 4L para Prioridad 2
-                        rec_4l = record._get_sibling_record(4.0)
-
-                        # Validar si el hermano de 4L tiene IA válida (llamando a la funcion, NO asumiendo)
-                        # Ojo: aquí _get_ai_suggestion ya valida rango y margen del 4L
-                        p_ai_4l, valid_ai_4l = 0.0, False
-                        if rec_4l:
-                            p_ai_4l, valid_ai_4l = rec_4l._get_ai_suggestion(4.0)
-
-                        if valid_ai_4l:
-                            # Prioridad 2: Derivar de 4L
-                            # Margen efectivo del 4L (usando su IA)
-                            m_4l = 1.0 - (rec_4l.unit_cost_sar / p_ai_4l)
-
-                            # Calcular el "salto" de varianza.
-                            v_4l = record.type_of_product_id.variance_4l
-                            v_20l = record.type_of_product_id.variance_20l
-                            delta_variance = v_20l - v_4l
-
-                            target_m = m_4l + delta_variance
-                            if target_m >= 0.99: target_m = 0.99
-                            tier1_price = cost / (1.0 - target_m)
-                        else:
-                            # Prioridad 3: Derivar de 0.7L (Fallback final)
-                            m_07 = 1.0 - (rec_07.unit_cost_sar / price_ai_07)
-                            variance = record.type_of_product_id.variance_20l if record.type_of_product_id else 0.20
-                            target_m = m_07 + variance
-                            if target_m >= 0.99: target_m = 0.99
-                            tier1_price = cost / (1.0 - target_m)
-
-                # Default (otros tamaños: 20 mL, 300 mL, 500 mL...). Cada producto usa su propia
-                # IA si es válida (rango de mercado y margen >= 30%), tenga o no la familia un
-                # 0.7L; si no es válida, costo + margen base (como antes)
-                else:
-                    p_ai, valid_ai = record._get_ai_suggestion(vol)
-                    if valid_ai:
-                        tier1_price = p_ai
-                    else:
-                        base = record.type_of_product_id.base_margin_07 or 0.30
-                        tier1_price = cost / (1.0 - base)
-
                 # --- B. ASIGNACIÓN DE TIER 1 Y BAJADA (TARGET PRICING) ---
 
                 # Asignar Tier 1 (Spark)

@@ -286,7 +286,7 @@ class TestPricingAnchor(TransactionCase):
         other_07 = self._master(other, 0.7, 4.816)
         self._suggest(other_07, 16.80)
         gallon = self._master(own, 4.0, 16.16)
-        self.assertEqual(gallon._get_generic_07_record(), placeholder)
+        self.assertEqual(gallon._get_generic_sibling_record(0.7), placeholder)
         self._price(placeholder | own_07 | other_07 | gallon)
         self.assertFalse(gallon.is_ai_pricing_active)  # as before: cost-plus
 
@@ -298,7 +298,7 @@ class TestPricingAnchor(TransactionCase):
         other_07 = self._master(other, 0.7, 4.816)
         self._suggest(other_07, 16.80)
         own_07, gallon = self._master(own, 0.7, 4.816), self._master(own, 4.0, 16.16)
-        self.assertNotEqual(gallon._get_generic_07_record(), other_07)
+        self.assertNotEqual(gallon._get_generic_sibling_record(0.7), other_07)
         self._price(other_07 | own_07 | gallon)
         self.assertFalse(gallon.is_ai_pricing_active)
 
@@ -319,3 +319,29 @@ class TestPricingAnchor(TransactionCase):
         self.assertTrue(drum.is_ai_pricing_active)
         margin = (1.0 - 4.816 / 16.80) + drum.type_of_product_id.variance_20l
         self.assertAlmostEqual(drum.price_tier_spark, 45.44 / (1.0 - min(margin, 0.99)))
+
+    def test_a_20l_borrows_the_generic_4l_when_its_own_4l_has_no_ai(self):
+        # Prod case: FP-RES-02302 hand sanitizer 20 L was 338.52, derived from an older 4 L
+        other, own = self._two_products_sharing_the_generic_type()
+        other_4l = self._master(other, 4.0, 16.16)
+        self._suggest(other_4l, 65.0)
+        own_07, own_4l = self._master(own, 0.7, 4.816), self._master(own, 4.0, 16.16)
+        self._suggest(own_07, 16.80)
+        drum = self._master(own, 20.0, 45.44)
+        self._price(other_4l | own_07 | own_4l | drum)
+        self.assertTrue(drum.is_ai_pricing_active)
+        cls = drum.type_of_product_id
+        margin = (1.0 - 16.16 / 65.0) + (cls.variance_20l - cls.variance_4l)
+        self.assertAlmostEqual(drum.price_tier_spark, 45.44 / (1.0 - margin))
+
+    def test_a_derived_price_at_the_99_cap_goes_cost_plus(self):
+        # Prod case: FP-RES-02301 hand sanitizer 4 L was 5564 = cost x 100
+        cls = self._classification('PA hand sanitizer')
+        main = self._master(cls, 0.7, 1.0)
+        gallon, drum = self._master(cls, 4.0, 16.16), self._master(cls, 20.0, 45.44)
+        self._suggest(main, 100.0)  # margin 99 %: 4 L and 20 L derived margins pass 99 %
+        self._price(main | gallon | drum)
+        self.assertTrue(main.is_ai_pricing_active)
+        self.assertFalse(gallon.is_ai_pricing_active or drum.is_ai_pricing_active)
+        self.assertAlmostEqual(gallon.price_tier_spark, 16.16 / (1.0 - 0.53))
+        self.assertAlmostEqual(drum.price_tier_spark, 45.44 / (1.0 - (0.30 + cls.variance_20l + 0.04)))
