@@ -175,7 +175,7 @@ class TestPricingAnchor(TransactionCase):
         refill, gallon = self._master(cls, 0.7, 2.0, packaging='refill'), self._master(cls, 4.0, 16.16)
         self._suggest(normal, 60.0, market_max=50.0)  # above the market max: rejected
         self._suggest(refill, 12.0)  # valid
-        self._suggest(gallon, 65.0)
+        # (no own suggestion for the 4 L: with a valid one it would use it, v17.0.1.4.2)
         self.assertEqual(gallon._get_anchor_record(), (normal, False))
         self._price(normal | refill | gallon)
         self.assertFalse(gallon.is_ai_pricing_active)
@@ -224,3 +224,96 @@ class TestPricingAnchor(TransactionCase):
         self._price(main | gallon)
         self.assertAlmostEqual(gallon.price_tier_spark, 65.0)
         self.assertAlmostEqual(gallon.diluted_price_spark, 65.0 / 200.0)
+
+    # --- Own 0.7 L without any suggestion: the rule before v17.0.1.4.1 as fallback (v17.0.1.4.2) ---
+
+    def test_a_family_whose_07_has_no_suggestion_borrows_the_generic_07(self):
+        # Prod case: Faith mildew remover 4 L (FP-FAI-01101), its own 700 mL has no suggestion
+        other, own = self._two_products_sharing_the_generic_type()
+        other_07 = self._master(other, 0.7, 4.816)
+        self._suggest(other_07, 16.80)
+        own_07, gallon = self._master(own, 0.7, 4.816), self._master(own, 4.0, 16.16)
+        self._price(other_07 | own_07 | gallon)
+        self.assertFalse(own_07.is_ai_pricing_active)  # a 0.7 L is always its own anchor
+        self.assertTrue(gallon.is_ai_pricing_active)
+        # 4 L without its own price: margin of the borrowed 0.7 L + 4 L variance 15 %
+        margin = (1.0 - 4.816 / 16.80) + 0.15
+        self.assertAlmostEqual(gallon.price_tier_spark, 16.16 / (1.0 - margin))
+
+    def test_an_own_07_with_a_rejected_suggestion_does_not_borrow(self):
+        other, own = self._two_products_sharing_the_generic_type()
+        other_07 = self._master(other, 0.7, 4.816)
+        self._suggest(other_07, 16.80)
+        own_07, gallon = self._master(own, 0.7, 5.0), self._master(own, 4.0, 16.16)
+        self._suggest(own_07, 60.0, market_max=50.0)  # above the market max: rejected
+        self._price(other_07 | own_07 | gallon)
+        self.assertFalse(gallon.is_ai_pricing_active)
+        self.assertAlmostEqual(gallon.price_tier_spark, 16.16 / (1.0 - 0.53))
+
+    def test_big_sizes_use_their_own_price_when_the_07_has_no_ai(self):
+        cls = self._classification('PA hvac cleaner')
+        main = self._master(cls, 0.7, 5.0)  # no suggestion, nothing to borrow
+        gallon, drum, box = (self._master(cls, 4.0, 16.16), self._master(cls, 20.0, 45.44),
+                             self._master(cls, 8.4, 57.79))
+        self._suggest(gallon, 97.64)
+        self._suggest(drum, 442.34)
+        self._suggest(box, 245.27)
+        self._price(main | gallon | drum | box)
+        self.assertFalse(main.is_ai_pricing_active)
+        self.assertTrue(gallon.is_ai_pricing_active and drum.is_ai_pricing_active
+                        and box.is_ai_pricing_active)
+        self.assertAlmostEqual(gallon.price_tier_spark, 97.64)
+        self.assertAlmostEqual(drum.price_tier_spark, 442.34)
+        self.assertAlmostEqual(box.price_tier_spark, 245.27)
+
+    def test_a_box_with_a_borrowed_07_uses_its_own_price_first(self):
+        other, own = self._two_products_sharing_the_generic_type()
+        other_07 = self._master(other, 0.7, 4.816)
+        self._suggest(other_07, 16.80)
+        own_07 = self._master(own, 0.7, 4.816)
+        priced_box, plain_box = self._master(own, 8.4, 57.79), self._master(own, 8.5, 57.79)
+        self._suggest(priced_box, 245.27)
+        self._price(other_07 | own_07 | priced_box | plain_box)
+        self.assertAlmostEqual(priced_box.price_tier_spark, 245.27)
+        self.assertAlmostEqual(plain_box.price_tier_spark, 16.80 * 12)
+
+    def test_the_borrowed_07_skips_older_ones_without_a_suggestion(self):
+        other, own = self._two_products_sharing_the_generic_type()
+        placeholder = self._master(other, 0.7, 4.816)  # oldest, no suggestion
+        own_07 = self._master(own, 0.7, 4.816)  # no suggestion either
+        other_07 = self._master(other, 0.7, 4.816)
+        self._suggest(other_07, 16.80)
+        gallon = self._master(own, 4.0, 16.16)
+        self.assertEqual(gallon._get_generic_07_record(), other_07)
+        self._price(placeholder | own_07 | other_07 | gallon)
+        self.assertTrue(gallon.is_ai_pricing_active)
+
+    def test_a_07_of_another_subindustry_is_not_borrowed(self):
+        other, own = self._two_products_sharing_the_generic_type()
+        industry = self.env['product.industry'].create({'name': 'PA other industry'})
+        other.subindustry_id = self.env['product.subindustry'].create(
+            {'name': 'PA other subindustry', 'industry_id': industry.id})
+        other_07 = self._master(other, 0.7, 4.816)
+        self._suggest(other_07, 16.80)
+        own_07, gallon = self._master(own, 0.7, 4.816), self._master(own, 4.0, 16.16)
+        self.assertNotEqual(gallon._get_generic_07_record(), other_07)
+        self._price(other_07 | own_07 | gallon)
+        self.assertFalse(gallon.is_ai_pricing_active)
+
+    def test_a_box_with_a_valid_own_07_stays_12_times_the_07(self):
+        cls = self._classification('PA window cleaner')
+        main, box = self._master(cls, 0.7, 4.816), self._master(cls, 8.4, 57.79)
+        self._suggest(main, 16.80)
+        self._suggest(box, 245.27)
+        self._price(main | box)
+        self.assertAlmostEqual(box.price_tier_spark, 16.80 * 12)
+
+    def test_a_20l_with_a_borrowed_07_derives_from_the_borrowed_margin(self):
+        other, own = self._two_products_sharing_the_generic_type()
+        other_07 = self._master(other, 0.7, 4.816)
+        self._suggest(other_07, 16.80)
+        own_07, drum = self._master(own, 0.7, 4.816), self._master(own, 20.0, 45.44)
+        self._price(other_07 | own_07 | drum)
+        self.assertTrue(drum.is_ai_pricing_active)
+        margin = (1.0 - 4.816 / 16.80) + drum.type_of_product_id.variance_20l
+        self.assertAlmostEqual(drum.price_tier_spark, 45.44 / (1.0 - min(margin, 0.99)))

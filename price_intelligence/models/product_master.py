@@ -3,6 +3,9 @@
 from odoo import models, fields, api
 from odoo.exceptions import ValidationError
 from markupsafe import Markup
+import base64
+import csv
+import io
 import logging
 import re
 
@@ -495,6 +498,34 @@ class ProductMaster(models.Model):
             return siblings
         return min(siblings, key=self._family_rank_key(siblings))
 
+    def _get_generic_07_record(self):
+        """The 0.7 L found by the rule before v17.0.1.4.1: any SKU of the same generic type and
+        subindustry (it may be another Type of Product), in the order of `_family_rank_key`
+        (one with a suggestion first, as main v17.0.1.4.0 did: prod has older 0.7 L placeholders
+        and inactive base records without one).
+
+        Only a fallback for a family whose own 0.7 L has no suggestion at all (see
+        `_compute_pricing_list`); the family's anchor is still `_get_anchor_record`.
+        """
+        self.ensure_one()
+        if not self.generic_product_type:
+            return self.browse()
+        domain = [
+            ('generic_product_type', '=', self.generic_product_type),
+            ('volume_liters', '>=', 0.65),
+            ('volume_liters', '<=', 0.75),
+            ('type_of_product_id', '!=', False),
+        ]
+        if self._origin.id:
+            domain.append(('id', '!=', self._origin.id))
+        if self.type_of_product_id.subindustry_id:
+            domain.append(('type_of_product_id.subindustry_id', '=',
+                           self.type_of_product_id.subindustry_id.id))
+        candidates = self.search(domain, order='id')
+        if len(candidates) <= 1:
+            return candidates
+        return min(candidates, key=self._family_rank_key(candidates))
+
     def _get_family_records(self):
         """Sized SKUs of the same family (same Type of Product), without self."""
         domain = self._family_domain()
@@ -616,11 +647,28 @@ class ProductMaster(models.Model):
                 # Checa existencia, rango de mercado y margen >= 30%
                 price_ai_07, has_valid_ai_07 = rec_07._get_ai_suggestion(rec_07.volume_liters)
 
+            # Respaldo (regla anterior a v17.0.1.4.1): si el 0.7L de la propia familia no tiene
+            # ninguna sugerencia, se usa el 0.7L del mismo tipo genérico y subindustria (puede ser
+            # de otro Type of Product). Si su 0.7L tiene sugerencia pero no es válida, no hay
+            # respaldo: la familia queda en cost-plus.
+            anchor_borrowed = False
+            if (not has_valid_ai_07 and not is_anchor and anchor_is_07 and not (
+                    rec_07.product_id and self.env['product.price.suggestion'].search_count(
+                        [('product_id_str', '=', rec_07.product_id)], limit=1))):
+                generic_07 = record._get_generic_07_record()
+                if generic_07:
+                    p_generic, valid_generic = generic_07._get_ai_suggestion(generic_07.volume_liters)
+                    if valid_generic:
+                        rec_07, price_ai_07, has_valid_ai_07 = generic_07, p_generic, True
+                        anchor_borrowed = True
+
+            # Galón, caja o bidón con IA propia válida
+            is_big = (3.5 <= vol <= 5.0) or (8.0 <= vol <= 9.0) or vol >= 18.0
+            own_ai_valid = is_big and record._get_ai_suggestion(vol)[1]
+
             # DECISIÓN GLOBAL: ¿Modo Inteligente o Tradicional?
-            if has_valid_ai_07:
-                use_smart_mode = True
-            else:
-                use_smart_mode = False
+            # Un 4L / 20L / caja con IA propia válida usa su precio aunque el 0.7L no tenga IA
+            use_smart_mode = has_valid_ai_07 or own_ai_valid
 
             record.is_ai_pricing_active = use_smart_mode
 
@@ -679,8 +727,10 @@ class ProductMaster(models.Model):
                 if is_anchor:
                     tier1_price = price_ai_07
 
-                # 2. Caso 8.4L (La Caja) -> Copia x12 del 0.7L
-                elif 8.0 <= vol <= 9.0 and anchor_is_07:
+                # 2. Caso 8.4L (La Caja) -> Copia x12 del 0.7L (de su familia con IA válida;
+                #    con un 0.7L prestado, primero su propia IA)
+                elif (8.0 <= vol <= 9.0 and anchor_is_07 and has_valid_ai_07
+                      and not (anchor_borrowed and own_ai_valid)):
                     # Usamos el precio unitario del 0.7L (Tier 1) * 12
                     tier1_price = price_ai_07 * 12.0
 
@@ -934,3 +984,74 @@ class ProductMaster(models.Model):
                 rec.diluted_price_cycle = 0.0
                 rec.diluted_price_stream = 0.0
                 rec.diluted_price_source = 0.0
+
+    # --- Full recompute with a before/after report (used by the migrations) ---
+
+    _RECOMPUTE_READ_FIELDS = ['product_id', 'product_name', 'status', 'volume_liters',
+                              'is_ai_pricing_active', 'price_tier_spark']
+
+    @api.model
+    def _recompute_report_rows(self, before, after):
+        """Records whose AI flag or Spark price changed, the biggest Spark change (%) first."""
+        rows = []
+        for rec_id, old in before.items():
+            new = after[rec_id]
+            old_spark, new_spark = old['price_tier_spark'] or 0.0, new['price_tier_spark'] or 0.0
+            if (old['is_ai_pricing_active'] == new['is_ai_pricing_active']
+                    and abs(new_spark - old_spark) < 0.005):
+                continue
+            pct = (new_spark - old_spark) / old_spark * 100.0 if old_spark else None
+            rows.append({
+                'id': rec_id, 'product_id': old['product_id'], 'product_name': old['product_name'],
+                'status': old['status'], 'volume_liters': old['volume_liters'],
+                'ai_before': old['is_ai_pricing_active'], 'ai_after': new['is_ai_pricing_active'],
+                'spark_before': round(old_spark, 2), 'spark_after': round(new_spark, 2),
+                'change_pct': round(pct, 1) if pct is not None else '',
+            })
+        # A Spark that was 0 before has no %, it goes first
+        rows.sort(key=lambda r: -(abs(r['change_pct']) if r['change_pct'] != '' else float('inf')))
+        return rows
+
+    @api.model
+    def _recompute_all_pricing(self, version):
+        """Recompute the stored pricing of every product.master and report what changed.
+
+        `_compute_pricing_list` does not depend on the siblings, so stored prices only change
+        when something touches each record. The diluted prices (`_compute_dilution_data`) go
+        too: a value set inside a compute does not trigger the fields that depend on it.
+        The report goes to the server log (top 20) and to the attachment
+        `price_intelligence_recompute_<version>.csv` (Settings > Technical > Attachments).
+        """
+        records = self.with_context(active_test=False).search([])
+        before = {r['id']: r for r in records.read(self._RECOMPUTE_READ_FIELDS)}
+        for field in self._fields.values():
+            if field.compute in ('_compute_pricing_list', '_compute_dilution_data'):
+                self.env.add_to_compute(field, records)
+        self.env.flush_all()
+        records.invalidate_recordset()
+        after = {r['id']: r for r in records.read(self._RECOMPUTE_READ_FIELDS)}
+
+        rows = self._recompute_report_rows(before, after)
+        output = io.StringIO()
+        writer = csv.DictWriter(output, fieldnames=['id', 'product_id', 'product_name', 'status',
+                                                    'volume_liters', 'ai_before', 'ai_after',
+                                                    'spark_before', 'spark_after', 'change_pct'])
+        writer.writeheader()
+        writer.writerows(rows)
+        report_name = 'price_intelligence_recompute_%s.csv' % version
+        self.env['ir.attachment'].create({
+            'name': report_name,
+            'type': 'binary',
+            'mimetype': 'text/csv',
+            'datas': base64.b64encode(output.getvalue().encode('utf-8')),
+        })
+        top = '\n'.join('%(product_id)s %(product_name)s: AI %(ai_before)s -> %(ai_after)s, '
+                        'Spark %(spark_before)s -> %(spark_after)s (%(change_pct)s %%)' % r
+                        for r in rows[:20])
+        _logger.info('price_intelligence %s: recomputed %s product.master, %s changed '
+                     '(%s now AI, %s now cost-plus); full report in attachment %s. Top 20:\n%s',
+                     version, len(records), len(rows),
+                     sum(1 for r in rows if r['ai_after'] and not r['ai_before']),
+                     sum(1 for r in rows if r['ai_before'] and not r['ai_after']),
+                     report_name, top)
+        return rows
