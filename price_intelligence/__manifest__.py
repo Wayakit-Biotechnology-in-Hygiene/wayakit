@@ -11,7 +11,7 @@
     'author': "Wayakit",
     'website': "https://www.yourcompany.com",
     'category': 'Sales',
-    'version': '17.0.1.3.0',
+    'version': '17.0.1.4.1',
     'license': 'LGPL-3',
     'depends': ['base', 'sales_team', 'helpdesk'],
     'data': [

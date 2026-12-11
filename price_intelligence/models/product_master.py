@@ -449,53 +449,66 @@ class ProductMaster(models.Model):
                     record.other_costs
             )
 
-    def _get_sibling_record(self, target_vol):
-        """Ayuda a encontrar el registro hermano (mismo tipo) con otro volumen."""
+    def _family_domain(self):
+        """Domain of the other SKUs of self's family: the same Type of Product, without self.
+
+        A family (all sizes, scents and refills of one product) shares its Type of Product.
+        Generic type + subindustry is not enough: several products share them, e.g. Home
+        "Disinfectant and cleaner" covers the vegetable sanitizer (H3) and the surface
+        disinfectant (H8), so the 4 L surface disinfectant used to be anchored on the
+        vegetable sanitizer's 700 mL. None when self has no generic type (no family, as before).
+        """
         self.ensure_one()
-        if not self.generic_product_type:
+        if not self.generic_product_type or not self.type_of_product_id:
             return None
+        domain = [('type_of_product_id', '=', self.type_of_product_id.id)]
+        if self._origin.id:
+            domain.append(('id', '!=', self._origin.id))
+        return domain
 
-        # Tolerancia para búsqueda de volumen (float)
-        domain = [
-            ('generic_product_type', '=', self.generic_product_type),
-            ('volume_liters', '>=', target_vol - 0.05),
-            ('volume_liters', '<=', target_vol + 0.05),
-            # Asegurar que buscamos en la misma subindustria para evitar cruces raros
-            ('type_of_product_id', '!=', False)
-        ]
+    def _family_rank_key(self, candidates):
+        """Sort key that orders family candidates: one with a price suggestion first, then active,
+        then a normal SKU before a refill, then the oldest.
 
-        # CORRECCIÓN NEWID: Solo excluir self.id si es un entero real (ya guardado en DB)
-        if self.id and isinstance(self.id, int):
-            domain.append(('id', '!=', self.id))
+        It looks at whether a suggestion exists, not whether it is accepted: when the normal
+        0.7 L has a suggestion out of range or under 30 % margin, it stays the anchor and the
+        family goes to cost-plus (a valid refill does not hide it).
+        """
+        product_ids = [r.product_id for r in candidates if r.product_id]
+        suggested = set(self.env['product.price.suggestion'].search(
+            [('product_id_str', 'in', product_ids)]).mapped('product_id_str')) if product_ids else set()
+        return lambda r: (r.product_id not in suggested, r.status != 'active', r.type == 'refill',
+                          r._origin.id or float('inf'))
 
-        # Si la clasificación es importante, filtrar también por subindustria si aplica
-        if self.type_of_product_id.subindustry_id:
-            domain.append(('type_of_product_id.subindustry_id', '=', self.type_of_product_id.subindustry_id.id))
+    def _get_sibling_record(self, target_vol):
+        """The family's SKU of size target_vol (±0.05 L), same Type of Product, without self.
 
-        return self.search(domain, limit=1)
+        Used for the 0.7 L gatekeeper and for the 4 L sibling of a 20 L. When several match
+        (scents, refills, inactive base records), `_family_rank_key` picks one.
+        """
+        domain = self._family_domain()
+        if domain is None:
+            return None
+        siblings = self.search(domain + [('volume_liters', '>=', target_vol - 0.05),
+                                         ('volume_liters', '<=', target_vol + 0.05)], order='id')
+        if len(siblings) <= 1:
+            return siblings
+        return min(siblings, key=self._family_rank_key(siblings))
 
     def _get_family_records(self):
-        """Sized siblings of the same family (same generic type and subindustry), without self."""
-        self.ensure_one()
-        if not self.generic_product_type:
+        """Sized SKUs of the same family (same Type of Product), without self."""
+        domain = self._family_domain()
+        if domain is None:
             return self.browse()
-        domain = [
-            ('generic_product_type', '=', self.generic_product_type),
-            ('volume_liters', '>', 0),
-            ('type_of_product_id', '!=', False),
-        ]
-        if self.type_of_product_id.subindustry_id:
-            domain.append(('type_of_product_id.subindustry_id', '=', self.type_of_product_id.subindustry_id.id))
-        origin_id = self._origin.id
-        return self.search(domain, order='id').filtered(lambda r: r.id != origin_id)
+        return self.search(domain + [('volume_liters', '>', 0)], order='id')
 
     def _get_anchor_record(self):
         """The family's gatekeeper (anchor) and whether it is self.
 
-        The 0.7 L SKU when the family has one (self when self is 0.7 L; else the 0.7 L sibling,
-        as before). A family without a 0.7 L SKU (Sports 300/500 mL, baby bottle foam wash
-        500 mL/4 L) is anchored on the SKU whose size is closest to 0.7 L, a normal one before
-        a refill, the smaller size on a tie.
+        The 0.7 L SKU when the family has one (self when self is 0.7 L; else the 0.7 L sibling).
+        A family without a 0.7 L SKU (Sports 300/500 mL, baby bottle foam wash 500 mL/4 L) is
+        anchored on the SKU whose size is closest to 0.7 L (the smaller size on a tie in
+        distance); among SKUs of that size, the order of `_family_rank_key`.
         """
         self.ensure_one()
         vol = self.volume_liters or 0.0
@@ -507,8 +520,9 @@ class ProductMaster(models.Model):
         candidates = ([self] if vol > 0 else []) + list(self._get_family_records())
         if not candidates:
             return None, False
-        anchor = min(candidates, key=lambda r: (abs(r.volume_liters - 0.7), r.type == 'refill',
-                                                r.volume_liters))
+        rank = self._family_rank_key(candidates)
+        anchor = min(candidates, key=lambda r: (round(abs(r.volume_liters - 0.7), 3),
+                                                r.volume_liters, rank(r)))
         return anchor, anchor is self
 
     def _get_ai_suggestion(self, volume_liters):
@@ -723,13 +737,11 @@ class ProductMaster(models.Model):
                             if target_m >= 0.99: target_m = 0.99
                             tier1_price = cost / (1.0 - target_m)
 
-                # Default (otros tamaños: 20 mL, 300 mL, 500 mL...). En una familia SIN 0.7L
-                # cada producto usa su propia IA si es válida (rango de mercado y margen >= 30%);
-                # en una familia con 0.7L, y si no es válida, costo + margen base (como antes)
+                # Default (otros tamaños: 20 mL, 300 mL, 500 mL...). Cada producto usa su propia
+                # IA si es válida (rango de mercado y margen >= 30%), tenga o no la familia un
+                # 0.7L; si no es válida, costo + margen base (como antes)
                 else:
-                    p_ai, valid_ai = 0.0, False
-                    if not anchor_is_07:
-                        p_ai, valid_ai = record._get_ai_suggestion(vol)
+                    p_ai, valid_ai = record._get_ai_suggestion(vol)
                     if valid_ai:
                         tier1_price = p_ai
                     else:

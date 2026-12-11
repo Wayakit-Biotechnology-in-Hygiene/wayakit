@@ -10,7 +10,7 @@ REQUIRED_COSTS = ('bottle_cost', 'label_cost', 'microfibers_cost', 'plastic_bag_
 
 @tagged('post_install', '-at_install')
 class TestPricingAnchor(TransactionCase):
-    """The family's gatekeeper (anchor) when the family has no 0.7 L SKU."""
+    """The family's gatekeeper (anchor) and the siblings it is derived from."""
 
     @classmethod
     def setUpClass(cls):
@@ -28,12 +28,13 @@ class TestPricingAnchor(TransactionCase):
             'subindustry_id': self.subindustry.id, 'generic_product_type': generic,
             'base_margin_07': 0.30})
 
-    def _master(self, classification, volume, cost, packaging='new'):
+    def _master(self, classification, volume, cost, packaging='new', status='active'):
         type(self).counter += 1
         code = 'PA-%03d' % self.counter
         return self.Master.create({
             'product_id': code, 'product_name': code, 'label_product_name': code,
             'type_of_product_id': classification.id, 'volume_liters': volume, 'type': packaging,
+            'status': status,
             # liquid_cost is computed (formula), so the whole unit cost goes in bottle_cost.
             **{name: 0.0 for name in REQUIRED_COSTS}, 'bottle_cost': cost,
         })
@@ -68,18 +69,63 @@ class TestPricingAnchor(TransactionCase):
         self.assertFalse(small.is_ai_pricing_active or mid.is_ai_pricing_active)
         self.assertAlmostEqual(small.price_tier_spark, 4.0 / (1.0 - 0.34))
 
-    def test_families_with_07_are_unchanged(self):
+    def test_families_with_07_small_sizes_use_their_own_price(self):
         cls = self._classification('PA disinfectant')
         main, small = self._master(cls, 0.7, 5.0), self._master(cls, 0.3, 3.0)
         gallon, box = self._master(cls, 4.0, 15.0), self._master(cls, 8.4, 60.0)
         self._suggest(main, 15.0)
-        self._suggest(small, 9.0)  # valid, but a 300 mL next to a 0.7 L stays cost-plus as before
+        self._suggest(small, 9.0)  # valid: inside the market range, margin 1 - 3/9 >= 30 %
         self.assertEqual(gallon._get_anchor_record(), (main, False))
         self._price(main | small | gallon | box)
         self.assertTrue(small.is_ai_pricing_active and box.is_ai_pricing_active)
         self.assertAlmostEqual(main.price_tier_spark, 15.0)
-        self.assertAlmostEqual(small.price_tier_spark, 3.0 / (1.0 - 0.30))
+        self.assertAlmostEqual(small.price_tier_spark, 9.0)
         self.assertAlmostEqual(box.price_tier_spark, 180.0)
+
+    def test_a_small_size_with_a_rejected_price_stays_cost_plus(self):
+        cls = self._classification('PA baby spray')
+        main, small, tiny = (self._master(cls, 0.7, 5.0), self._master(cls, 0.3, 3.0),
+                             self._master(cls, 0.02, 3.0))
+        self._suggest(main, 15.0)
+        self._suggest(small, 60.0, market_max=50.0)  # above the market max
+        self._suggest(tiny, 4.0)  # margin 1 - 3/4 < 30 %
+        self._price(main | small | tiny)
+        self.assertTrue(small.is_ai_pricing_active and tiny.is_ai_pricing_active)
+        self.assertAlmostEqual(small.price_tier_spark, 3.0 / (1.0 - 0.30))
+        self.assertAlmostEqual(tiny.price_tier_spark, 3.0 / (1.0 - 0.30))
+
+    def test_an_inactive_07_base_record_does_not_block_the_family(self):
+        cls = self._classification('PA all purpose')
+        # The oldest 0.7 L is an inactive base record without a suggestion (FP-HOM-00100 in prod)
+        base = self._master(cls, 0.7, 5.0, packaging='not_applicable', status='inactive')
+        main, gallon = self._master(cls, 0.7, 5.0), self._master(cls, 4.0, 10.0)
+        self._suggest(main, 12.0)
+        self._suggest(gallon, 50.0, market_min=24.0, market_max=300.0)
+        self.assertEqual(gallon._get_sibling_record(0.7), main)
+        self.assertEqual(base._get_sibling_record(0.7), main)
+        self._price(base | main | gallon)
+        self.assertTrue(gallon.is_ai_pricing_active)
+        self.assertAlmostEqual(gallon.price_tier_spark, 50.0)
+
+    def test_the_07_sibling_is_taken_from_the_same_type_of_product(self):
+        # Two types share the generic type (kitchen degreaser and oven cleaner in prod)
+        oven, kitchen = self._classification('PA oven cleaner'), self._classification('PA kitchen')
+        kitchen.generic_product_type = oven.generic_product_type = 'PA degreaser'
+        oven_07 = self._master(oven, 0.7, 5.0)
+        kitchen_07, kitchen_4l = self._master(kitchen, 0.7, 5.0), self._master(kitchen, 4.0, 10.0)
+        self._suggest(oven_07, 50.0)
+        self._suggest(kitchen_07, 15.0)
+        self.assertEqual(kitchen_4l._get_sibling_record(0.7), kitchen_07)
+
+    def test_the_07_sibling_prefers_a_suggestion_then_a_normal_sku(self):
+        cls = self._classification('PA glass cleaner')
+        no_suggestion = self._master(cls, 0.7, 5.0)
+        refill, normal = self._master(cls, 0.7, 2.0, packaging='refill'), self._master(cls, 0.7, 5.0)
+        gallon = self._master(cls, 4.0, 10.0)
+        self._suggest(refill, 9.0)
+        self._suggest(normal, 12.0)
+        self.assertEqual(gallon._get_sibling_record(0.7), normal)
+        self.assertNotEqual(gallon._get_sibling_record(0.7), no_suggestion)
 
     def test_a_family_box_without_07_uses_its_own_price(self):
         cls = self._classification('PA odor spray')
@@ -88,3 +134,93 @@ class TestPricingAnchor(TransactionCase):
         self._suggest(box, 150.0)
         self._price(mid | box)
         self.assertAlmostEqual(box.price_tier_spark, 150.0)
+
+    # --- The family is the Type of Product, not generic type + subindustry (v17.0.1.4.1) ---
+
+    def _two_products_sharing_the_generic_type(self):
+        """Prod case: Home "Disinfectant and cleaner" covers the vegetable sanitizer (H3) and the
+        surface disinfectant (H8); the vegetable sanitizer's 700 mL is older and has no suggestion."""
+        sanitizer = self._classification('PA vegetable sanitizer')
+        surface = self._classification('PA surface disinfectant')
+        sanitizer.generic_product_type = surface.generic_product_type = 'PA disinfectant and cleaner'
+        return sanitizer, surface
+
+    def test_the_07_anchor_is_the_own_product_not_an_older_one_of_the_generic_type(self):
+        sanitizer, surface = self._two_products_sharing_the_generic_type()
+        sanitizer_07 = self._master(sanitizer, 0.7, 4.816)  # lower id, no suggestion
+        surface_07, surface_4l = self._master(surface, 0.7, 4.816), self._master(surface, 4.0, 16.16)
+        self._suggest(surface_07, 16.80, market_min=3.73, market_max=152.16)
+        self._suggest(surface_4l, 65.0)
+        self.assertEqual(surface_4l._get_anchor_record(), (surface_07, False))
+        self._price(sanitizer_07 | surface_07 | surface_4l)
+        self.assertFalse(sanitizer_07.is_ai_pricing_active)
+        self.assertTrue(surface_07.is_ai_pricing_active and surface_4l.is_ai_pricing_active)
+        self.assertAlmostEqual(surface_4l.price_tier_spark, 65.0)
+
+    def test_an_older_placeholder_07_of_the_same_type_does_not_block_the_family(self):
+        cls = self._classification('PA surface spray')
+        # FP-HOM-02000 in prod: same type, older, packaging type empty, no suggestion
+        placeholder = self._master(cls, 0.7, 4.816, packaging=False)
+        main, gallon = self._master(cls, 0.7, 4.816), self._master(cls, 4.0, 16.16)
+        self._suggest(main, 16.80, market_min=3.73, market_max=152.16)
+        self._suggest(gallon, 65.0)
+        self.assertEqual(gallon._get_sibling_record(0.7), main)
+        self._price(placeholder | main | gallon)
+        self.assertTrue(gallon.is_ai_pricing_active)
+        self.assertAlmostEqual(gallon.price_tier_spark, 65.0)
+
+    def test_an_invalid_normal_07_is_not_hidden_by_a_valid_refill(self):
+        cls = self._classification('PA floor cleaner')
+        normal = self._master(cls, 0.7, 5.0)
+        refill, gallon = self._master(cls, 0.7, 2.0, packaging='refill'), self._master(cls, 4.0, 16.16)
+        self._suggest(normal, 60.0, market_max=50.0)  # above the market max: rejected
+        self._suggest(refill, 12.0)  # valid
+        self._suggest(gallon, 65.0)
+        self.assertEqual(gallon._get_anchor_record(), (normal, False))
+        self._price(normal | refill | gallon)
+        self.assertFalse(gallon.is_ai_pricing_active)
+        # cost-plus 4 L: base 30 % + 4 L variance 15 % + Spark extra 8 %
+        self.assertAlmostEqual(gallon.price_tier_spark, 16.16 / (1.0 - 0.53))
+
+    def test_the_4l_sibling_of_a_20l_is_of_the_same_type(self):
+        sanitizer, surface = self._two_products_sharing_the_generic_type()
+        other_4l = self._master(sanitizer, 4.0, 16.16)
+        own_4l, drum = self._master(surface, 4.0, 16.16), self._master(surface, 20.0, 45.44)
+        self._suggest(other_4l, 65.0)
+        self.assertEqual(drum._get_sibling_record(4.0), own_4l)
+
+    def test_a_family_without_07_only_looks_at_its_own_type(self):
+        sanitizer, surface = self._two_products_sharing_the_generic_type()
+        other_mid = self._master(sanitizer, 0.5, 6.0)
+        small, gallon = self._master(surface, 0.3, 4.0), self._master(surface, 4.0, 16.16)
+        self.assertEqual(gallon._get_family_records(), small)
+        self.assertEqual(gallon._get_anchor_record(), (small, False))
+        self.assertNotIn(other_mid, gallon._get_family_records())
+
+    def test_a_valid_07_of_another_type_does_not_anchor_a_family_without_07(self):
+        sanitizer, surface = self._two_products_sharing_the_generic_type()
+        other_07 = self._master(sanitizer, 0.7, 4.816)
+        self._suggest(other_07, 16.80)  # valid, but another Type of Product
+        mid, gallon = self._master(surface, 0.5, 4.0), self._master(surface, 4.0, 16.16)
+        self.assertFalse(gallon._get_sibling_record(0.7))
+        self.assertEqual(gallon._get_anchor_record(), (mid, False))
+        self._price(other_07 | mid | gallon)
+        self.assertFalse(gallon.is_ai_pricing_active)  # its own 0.5 L has no suggestion
+
+    def test_an_inactive_own_07_wins_over_an_older_active_07_of_another_type(self):
+        sanitizer, surface = self._two_products_sharing_the_generic_type()
+        other_07 = self._master(sanitizer, 0.7, 4.816)  # lower id, active
+        self._suggest(other_07, 16.80)
+        own_07 = self._master(surface, 0.7, 4.816, status='inactive')
+        gallon = self._master(surface, 4.0, 16.16)
+        self.assertEqual(gallon._get_anchor_record(), (own_07, False))
+
+    def test_the_diluted_prices_follow_the_tier_prices(self):
+        cls = self._classification('PA concentrate')
+        main, gallon = self._master(cls, 0.7, 4.816), self._master(cls, 4.0, 16.16)
+        self._suggest(main, 16.80)
+        self._suggest(gallon, 65.0)
+        gallon.dilution_rate_ml = 20.0  # 50 L of solution per litre: 200 L per 4 L
+        self._price(main | gallon)
+        self.assertAlmostEqual(gallon.price_tier_spark, 65.0)
+        self.assertAlmostEqual(gallon.diluted_price_spark, 65.0 / 200.0)
