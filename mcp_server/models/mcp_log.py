@@ -235,27 +235,6 @@ class MCPLog(models.Model):
         _logger.info(f"Cleaned up {count} MCP log entries older than {days} days")
         return count
 
-    @api.model
-    def _register_hook(self):
-        """Register cleanup cron job on module installation."""
-        super()._register_hook()
-        # Create or update the cron job for log cleanup
-        cron_vals = {
-            "name": "MCP Log Cleanup",
-            "model_id": self.env["ir.model"].search([("model", "=", "mcp.log")]).id,
-            "state": "code",
-            "code": "model.cleanup_old_logs()",
-            "interval_type": "days",
-            "interval_number": 1,
-            "numbercall": -1,
-            "active": True,
-        }
-        cron = self.env["ir.cron"].search([("name", "=", "MCP Log Cleanup")])
-        if cron:
-            # Delete and recreate to avoid field mismatch issues
-            cron.unlink()
-        self.env["ir.cron"].create(cron_vals)
-
     def get_summary(self):
         """Get a summary of the log entry for display."""
         self.ensure_one()

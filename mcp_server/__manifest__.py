@@ -1,6 +1,6 @@
 {
     "name": "MCP Server",
-    "version": "17.0.1.0.6",
+    "version": "17.0.1.0.7",
     "summary": "Connect AI assistants to your Odoo instance via Model Context Protocol",
     "description": """
 MCP Server for Odoo
@@ -31,6 +31,7 @@ Requirements: Odoo 17.0 and mcp-server-odoo client package
     "data": [
         "security/security.xml",
         "security/ir.model.access.csv",
+        "data/ir_cron_data.xml",
         "wizard/mcp_model_selection_wizard_views.xml",
         "views/mcp_enabled_models_views.xml",
         "views/mcp_log_views.xml",
