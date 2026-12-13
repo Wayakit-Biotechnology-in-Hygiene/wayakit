@@ -7,7 +7,6 @@
     "license": "LGPL-3",
     "depends": ["website_sale"],
     "data": [],
-    "post_init_hook": "post_init_hook",
     "application": False,
     "installable": True,
 }

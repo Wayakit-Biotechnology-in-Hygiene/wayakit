@@ -3,8 +3,7 @@
 
 Done in _pre_dispatch and not by overriding WebsiteSale routes: with the
 products unpublished, base ir.http._pre_dispatch already 404s
-/shop/<product> on the record rule before any controller runs, and
-website_onepage_checkout overrides checkout() without calling super, so a
+/shop/<product> on the record rule before any controller runs, and a
 controller override would depend on MRO order.
 """
 from werkzeug.exceptions import abort
