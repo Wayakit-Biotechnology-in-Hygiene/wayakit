@@ -21,6 +21,10 @@ its largest rendered width; only the image paths and 7 width/height attributes c
 and CSS (checked against git a1fc7ea, the last 1.0.3 commit); the 1.0.4 migration resets the 22
 page views. WebP headers (VP8 / VP8L / VP8X) are read with the standard library; the optional
 quality check (PSNR against the 1.0.3 original) needs Pillow and is skipped without it.
+1.0.5: the 3 "privacy policy" links (footer + consent checkbox label of the /home and /contact forms) open
+the WAYAKIT Saudi Arabia store policy on wayakit.sa in a new tab (target _blank, rel noopener); "Terms of
+service" and "Work with us" stay "#"; only those 3 lines (and the version) changed against git 35da5be
+(the 1.0.4 commit); the 1.0.5 migration resets page_home and page_contact with the 1.0.2 logic.
 """
 import ast
 import hashlib
@@ -512,6 +516,8 @@ SASO_CERT_LINE = ('<span class="wks-regs-k">Certificate No.</span> <b class="wks
                   % SASO_CERT_NO)
 SCIENCE_SASO_TEXT = ('Product Conformity Certificate (COC) No. %s · Technical Regulation for Detergents.'
                      % SASO_CERT_NO)
+# Every migration folder, in order (DBs still on 1.0.0 run all of them).
+MIGRATION_VERSIONS = ('17.0.1.0.1', '17.0.1.0.2', '17.0.1.0.3', '17.0.1.0.4', '17.0.1.0.5')
 # press-*.jpg images that are NOT B2B MX article photos (design pictures used before 1.0.1).
 PRESS_NOT_FROM_MX = {'press-aircraft-cabin.webp'}
 
@@ -686,13 +692,12 @@ class TestPageAssets(unittest.TestCase):
 
     def test_manifest_version_and_migration_file(self):
         manifest = ast.literal_eval(_read(os.path.join(MODULE_DIR, '__manifest__.py')))
-        self.assertEqual(manifest['version'], '17.0.1.0.4')
+        self.assertEqual(manifest['version'], '17.0.1.0.5')
         # The earlier migrations stay (DBs still on 1.0.0 run all of them, in order).
-        for version in ('17.0.1.0.1', '17.0.1.0.2', '17.0.1.0.3', '17.0.1.0.4'):
+        for version in MIGRATION_VERSIONS:
             path = os.path.join(MODULE_DIR, 'migrations', version, 'post-migrate.py')
             self.assertTrue(os.path.isfile(path), path)
-        self.assertEqual(sorted(os.listdir(os.path.join(MODULE_DIR, 'migrations'))),
-                         ['17.0.1.0.1', '17.0.1.0.2', '17.0.1.0.3', '17.0.1.0.4'])
+        self.assertEqual(sorted(os.listdir(os.path.join(MODULE_DIR, 'migrations'))), list(MIGRATION_VERSIONS))
         script = os.path.join(MODULE_DIR, 'migrations', '17.0.1.0.1', 'post-migrate.py')
         self.assertTrue(os.path.isfile(script), script)
         tree = ast.parse(_read(script))
@@ -1080,7 +1085,7 @@ class TestRelease102(unittest.TestCase):
     def test_migrations_flush_before_the_raw_update(self):
         # reset_arch only writes the ORM cache: without the flush BEFORE the UPDATE, the later
         # invalidate flushes reset_arch over the UPDATE and the translated copies come back.
-        for version in ('17.0.1.0.1', '17.0.1.0.2', '17.0.1.0.3', '17.0.1.0.4'):
+        for version in MIGRATION_VERSIONS:
             _path, text = _migration(version)
             reset = text.index("views.reset_arch('hard')")  # the call, not the comment
             flush = text.index('views.flush_recordset()')
@@ -1180,8 +1185,9 @@ class TestRelease102(unittest.TestCase):
         expected = before.decode('utf-8')
         for tier in TIERS:
             expected = expected.replace(OLD_SEAL_FILE % tier, SEAL_FILE_102 % tier)
-        # + the 1.0.4 WebP paths and resized press photo attributes (and nothing else).
-        self.assertEqual(_to_104(expected), _read(os.path.join(MODULE_DIR, 'views', 'page_home.xml')))
+        # + the 1.0.4 WebP paths and resized press photo attributes, + the 1.0.5 privacy link (and nothing else).
+        self.assertEqual(_to_105('views/page_home.xml', _to_104(expected)),
+                         _read(os.path.join(MODULE_DIR, 'views', 'page_home.xml')))
 
 # 1.0.3: the /science section label. The old one sat next to "Certifications" in the menu.
 SCIENCE_LABEL = 'Science & proof'
@@ -1258,7 +1264,7 @@ class TestRelease103(unittest.TestCase):
         _menu, footer = _layout_parts()
         self.assertEqual([(a.get('href'), ''.join(a.itertext())) for a in footer], [
             ('/products', 'Products'), ('/science', SCIENCE_LABEL), ('/certifications', 'Certifications'),
-            ('/press', 'Press'), ('/about', 'About us'), ('#', 'Work with us'),
+            ('/press', 'Press'), ('/about', 'About us'), ('/jobs', 'Work with us'),  # 1.0.5: careers page
         ])
 
     def test_science_page_eyebrow_name_and_meta_title(self):
@@ -1306,8 +1312,8 @@ class TestRelease103(unittest.TestCase):
             for old, new in pairs:
                 self.assertEqual(expected.count(old), 1, '%s: %s' % (relpath, old))
                 expected = expected.replace(old, new)
-            # + the 1.0.4 WebP paths (layout.xml logos and menu icons).
-            self.assertEqual(_to_104(expected), _read(os.path.join(MODULE_DIR, relpath)), relpath)
+            # + the 1.0.4 WebP paths (layout.xml logos and menu icons), + the 1.0.5 footer privacy link.
+            self.assertEqual(_to_105(relpath, _to_104(expected)), _read(os.path.join(MODULE_DIR, relpath)), relpath)
 
     def test_migration_103_declares_only_science(self):
         path, text = _migration('17.0.1.0.3')
@@ -1502,9 +1508,10 @@ class TestRelease104(unittest.TestCase):
             before = self._need_git(_git_blob(WEBP_BASE, rel)).decode('utf-8')
             current = _read(os.path.join(MODULE_DIR, rel))
             if rel == '__manifest__.py':
-                self.assertEqual(before.replace("'17.0.1.0.3'", "'17.0.1.0.4'"), current, rel)
+                # 1.0.3 -> 1.0.4, then 1.0.4 -> 1.0.5 (version only).
+                self.assertEqual(before.replace("'17.0.1.0.3'", "'17.0.1.0.5'"), current, rel)
                 continue
-            self.assertEqual(_to_104(before), current, rel)
+            self.assertEqual(_to_105(rel, _to_104(before)), current, rel)
             if before != current:
                 changed.append(rel)
         self.assertEqual(sorted(changed), sorted(
@@ -1658,6 +1665,265 @@ class TestRelease104(unittest.TestCase):
             self.assertNotIn('mail.template', _read(path), '%s: a mail template would need a non-WebP image' % path)
 
 
+# ------------------------------------------------------------------------------ 1.0.5 privacy links
+
+# The WAYAKIT Saudi Arabia store policy (wayakit.sa, Salla), chosen by Mafer 2026-12-10.
+PRIVACY_URL = 'https://wayakit.sa/en/privacy-policy/page-1969989750'
+PRIVACY_A = '<a href="%s" target="_blank" rel="noopener">' % PRIVACY_URL
+# Same release, Mafer 2026-12-13: the store Terms of Use, and "Work with us" -> Odoo's /jobs on this site.
+TERMS_URL = 'https://wayakit.sa/en/terms-of-use/page-1827816291'
+TERMS_A = '<a href="%s" target="_blank" rel="noopener">' % TERMS_URL
+JOBS_URL = '/jobs'
+PRIVACY_BASE = '35da5be'  # mainTest commit of 1.0.4: the files before the privacy links
+CHANGED_PAGES_105 = ('page_home', 'page_contact')
+_IND_FOOTER = '\n' + ' ' * 28
+_IND_FORM = '\n' + ' ' * 36
+_IND_FOOTER_COL = '\n' + ' ' * 32
+_HOME_LABEL = ('<label class="wks-check wks-field--full" for="wks-home-privacy"><input id="wks-home-privacy" '
+               'type="checkbox" name="Privacy policy" value="Accepted" required="required"/><span>I accept the '
+               '%sprivacy policy</a> *</span></label>')
+_CONTACT_LABEL = ('<label class="wks-check wks-field--full" for="wks-contact-privacy"><input id="wks-contact-privacy" '
+                  'type="checkbox" name="Privacy policy" value="Accepted" required="required"/><span>I accept the '
+                  '%sprivacy policy</a></span></label>')
+_FORM_PENDING = '<!-- Pending: privacy policy URL (design #privacy). -->'
+# Exactly the source text 1.0.5 changes in each file, as (old, new): the link and its "Pending" comment.
+PRIVACY_105 = {
+    'views/layout.xml': [(
+        '<!-- Pending: careers page (design anchor #careers). -->'
+        + _IND_FOOTER_COL + '<a href="#">Work with us</a>',
+        '<a href="%s">Work with us</a>' % JOBS_URL,
+    ), (
+        '<!-- Pending: privacy policy and terms of service URLs (design anchors #privacy, #terms). -->'
+        + _IND_FOOTER + '<span class="wks-footer-legal"><a href="#">Privacy policy</a><a href="#">Terms of service</a></span>',
+        '<!-- Privacy policy and terms: the WAYAKIT Saudi Arabia store pages (Mafer 2026-12-10/13). -->'
+        + _IND_FOOTER + '<span class="wks-footer-legal">%sPrivacy policy</a>%sTerms of service</a></span>'
+        % (PRIVACY_A, TERMS_A),
+    )],
+    'views/page_home.xml': [(_HOME_LABEL % '<a href="#">' + _IND_FORM + _FORM_PENDING, _HOME_LABEL % PRIVACY_A)],
+    'views/page_contact.xml': [(_CONTACT_LABEL % '<a href="#">' + _IND_FORM + _FORM_PENDING, _CONTACT_LABEL % PRIVACY_A)],
+}
+PRIVACY_TEXT_RE = re.compile(r'privacy', re.I)
+
+
+def _to_105(relpath, text):
+    """`text` (a 1.0.4 file) with exactly the 1.0.5 changes of `relpath` (other files unchanged)."""
+    for old, new in PRIVACY_105.get(relpath, ()):
+        if text.count(old) != 1:
+            raise AssertionError('%s: 1.0.5 source text found %s times: %s' % (relpath, text.count(old), old[:90]))
+        text = text.replace(old, new)
+    return text
+
+
+def _links_of(el):
+    """[(href, text, target, rel)] of the <a> under `el`, in order."""
+    return [(a.get('href'), ''.join(a.itertext()).strip(), a.get('target'), a.get('rel')) for a in el.iter('a')]
+
+
+def _consent_label(page):
+    """(form, label, checkbox) of the single privacy consent checkbox of a page."""
+    root = _view(page)
+    found = []
+    for form in root.iter('form'):
+        for label in form.iter('label'):
+            if 'wks-check' in _classes(label):
+                found.append((form, label))
+    assert len(found) == 1, '%s: %s consent labels' % (page, len(found))
+    form, label = found[0]
+    inputs = list(label.iter('input'))
+    assert len(inputs) == 1, page
+    return form, label, inputs[0]
+
+
+class TestRelease105(unittest.TestCase):
+    """1.0.5: the 3 "privacy policy" links and "Terms of service" open the wayakit.sa store pages in a new
+    tab; "Work with us" goes to /jobs (website_hr_recruitment) in the same tab; no "#" left in the layout;
+    nothing else changed; the migration resets page_home and page_contact (the footer is updated by -u)."""
+
+    def test_privacy_url(self):
+        from urllib.parse import urlsplit
+        url = urlsplit(PRIVACY_URL)
+        self.assertEqual((url.scheme, url.netloc), ('https', 'wayakit.sa'))
+        self.assertTrue(url.path.startswith('/en/'), 'the B2B KSA site is English only')
+        self.assertIn('privacy-policy', url.path)
+        self.assertEqual((url.query, url.fragment), ('', ''))
+
+    def test_footer_legal_links(self):
+        spans = [s for s in _view('layout').iter('span') if 'wks-footer-legal' in _classes(s)]
+        self.assertEqual(len(spans), 1)
+        self.assertEqual(_links_of(spans[0]), [
+            (PRIVACY_URL, 'Privacy policy', '_blank', 'noopener'),
+            (TERMS_URL, 'Terms of service', '_blank', 'noopener'),  # Mafer 2026-12-13
+        ])
+
+    def test_terms_url(self):
+        from urllib.parse import urlsplit
+        url = urlsplit(TERMS_URL)
+        self.assertEqual((url.scheme, url.netloc), ('https', 'wayakit.sa'))
+        self.assertTrue(url.path.startswith('/en/'), 'the B2B KSA site is English only')
+        self.assertIn('terms-of-use', url.path)
+        self.assertEqual((url.query, url.fragment), ('', ''))
+        self.assertNotEqual(TERMS_URL, PRIVACY_URL)
+
+    def test_work_with_us_goes_to_jobs(self):
+        # Internal page of the same website: same tab, no target/rel; exactly one such link.
+        _menu, footer = _layout_parts()
+        work = [(a.get('href'), a.get('target'), a.get('rel')) for a in footer if ''.join(a.itertext()) == 'Work with us']
+        self.assertEqual(work, [(JOBS_URL, None, None)])
+        hits = [a for a in _view('layout').iter('a') if ''.join(a.itertext()).strip() == 'Work with us'
+                or a.get('href') == JOBS_URL]
+        self.assertEqual(len(hits), 1, 'one /jobs link, in the footer Company column')
+        # Relative URL (no domain): Odoo serves it on the B2B KSA website itself.
+        self.assertTrue(JOBS_URL.startswith('/') and not JOBS_URL.startswith('//'))
+
+    def test_jobs_is_not_a_header_section(self):
+        # /jobs and its sub-pages highlight no header entry (website._wk_b2b_ksa_active_section -> mapping).
+        for path in ('/jobs', '/jobs/', '/jobs/detail/sales-executive-3', '/jobs/apply/3', '/ar/jobs',
+                     '/ar_SA/jobs', '/JOBS', '/jobs/country/saudi-arabia-192'):
+            self.assertEqual(mapping.active_section(path), '', path)
+        self.assertNotIn('jobs', mapping.SECTIONS)
+        self.assertFalse(mapping._LANG_SEGMENT.match('jobs'), 'jobs must not be read as a language prefix')
+        # The header has no entry that could be marked active for 'jobs' either.
+        menu, _footer = _layout_parts()
+        self.assertNotIn(JOBS_URL, [a.get('href') for a in menu])
+        for a in menu:
+            self.assertNotIn("'jobs'", a.get('t-attf-class') or '')
+
+    def test_no_hash_link_left_in_the_layout(self):
+        # Every design placeholder link of the header/footer is resolved in 1.0.5.
+        hrefs = [a.get('href') for a in _view('layout').iter('a')]
+        self.assertTrue(hrefs)
+        self.assertNotIn('#', hrefs)
+        layout = _read(os.path.join(MODULE_DIR, 'views', 'layout.xml'))
+        self.assertNotIn('href="#"', layout)
+        self.assertNotIn('Pending', layout)
+        for anchor in ('#careers', '#terms', '#privacy'):
+            self.assertNotIn(anchor, layout)
+
+    def test_consent_link_inside_the_required_checkbox_label(self):
+        for page, ident, text in (('page_home', 'wks-home-privacy', 'I accept the privacy policy *'),
+                                  ('page_contact', 'wks-contact-privacy', 'I accept the privacy policy')):
+            form, label, box = _consent_label(page)
+            self.assertEqual(form.get('data-model_name'), 'mail.mail', page)
+            self.assertEqual(label.get('for'), ident, page)
+            self.assertEqual((box.get('id'), box.get('type'), box.get('name'), box.get('value'), box.get('required')),
+                             (ident, 'checkbox', 'Privacy policy', 'Accepted', 'required'), page)
+            # The id is unique on the page, so the label's "for" targets that checkbox only.
+            self.assertEqual(sum(1 for el in _view(page).iter() if el.get('id') == ident), 1, page)
+            self.assertEqual(_links_of(label), [(PRIVACY_URL, 'privacy policy', '_blank', 'noopener')], page)
+            # The checkbox is not inside the link (a click on the link must not be a click on the box).
+            self.assertFalse(list(next(label.iter('a')).iter('input')), page)
+            self.assertEqual(' '.join(''.join(label.itertext()).split()), text, page)
+
+    def test_every_privacy_link_points_to_the_policy(self):
+        # Exactly 3 links mention privacy in the module's views (footer + 2 forms), all to the policy.
+        hits = []
+        for path in _files('views', ('.xml',)):
+            for a in ET.parse(path).getroot().iter('a'):
+                if PRIVACY_TEXT_RE.search(''.join(a.itertext()) + (a.get('href') or '')):
+                    hits.append(os.path.basename(path))
+                    self.assertEqual((a.get('href'), a.get('target'), a.get('rel')),
+                                     (PRIVACY_URL, '_blank', 'noopener'), path)
+        self.assertEqual(sorted(hits), ['layout.xml', 'page_contact.xml', 'page_home.xml'])
+
+    def test_no_privacy_placeholder_left(self):
+        # Views, static, models, controllers, data and the out-of-git page generators: no "#privacy"
+        # anchor, no "Pending: privacy" comment, no <a> about privacy with another target.
+        sources = (_files('views', ('.xml',)) + _files('data', ('.xml', '.csv')) + _files('models', ('.py',))
+                   + _files('controllers', ('.py',)) + _files('static/src', ('.css', '.scss', '.js', '.xml'))
+                   + _files('claude-docs/gen', ('.py',)))
+        for path in sources:
+            if '__pycache__' in path:
+                continue
+            text = _read(path)
+            rel = os.path.relpath(path, MODULE_DIR)
+            self.assertNotIn('#privacy', text, rel)
+            self.assertNotRegex(text, r'Pending:[^\n]*privacy', rel)
+            for href in re.findall(r'<a\b[^>]*href="([^"]*)"[^>]*>[^<]*privacy', text, re.I):
+                self.assertEqual(href, PRIVACY_URL, rel)
+
+    def test_every_new_tab_link_has_noopener(self):
+        # Pre-existing rule kept by 1.0.5: a link opening a new tab never hands window.opener over.
+        count = 0
+        for path in _files('views', ('.xml',)):
+            for a in ET.parse(path).getroot().iter('a'):
+                if a.get('target') == '_blank':
+                    count += 1
+                    self.assertIn('noopener', (a.get('rel') or '').split(), '%s: %s' % (os.path.basename(path), a.get('href')))
+        self.assertGreaterEqual(count, 28)
+
+    def test_only_the_privacy_lines_changed(self):
+        # Against 1.0.4 (git): applying exactly PRIVACY_105 gives every current file; the manifest only
+        # changes its version; the only new file is the 1.0.5 migration.
+        tracked = _git_files(PRIVACY_BASE)
+        if tracked is None:
+            self.skipTest('git or commit %s not available' % PRIVACY_BASE)
+        changed = []
+        for rel in tracked:
+            if rel.startswith('tests/'):
+                continue
+            before = _git_blob(PRIVACY_BASE, rel)
+            self.assertIsNotNone(before, rel)
+            path = os.path.join(MODULE_DIR, rel)
+            self.assertTrue(os.path.isfile(path), '%s deleted' % rel)
+            current = _read(path, 'rb')
+            if rel == '__manifest__.py':
+                self.assertEqual(before.replace(b"'17.0.1.0.4'", b"'17.0.1.0.5'"), current, rel)
+            elif rel in PRIVACY_105:
+                self.assertEqual(_to_105(rel, before.decode('utf-8')), current.decode('utf-8'), rel)
+            else:
+                self.assertEqual(before, current, rel)
+            if before != current:
+                changed.append(rel)
+        self.assertEqual(sorted(changed), sorted(['__manifest__.py'] + list(PRIVACY_105)))
+        on_disk = set()
+        for root, dirs, names in os.walk(MODULE_DIR):
+            dirs[:] = [d for d in dirs if d not in ('__pycache__', 'claude-docs', 'tests')]
+            on_disk |= {os.path.relpath(os.path.join(root, n), MODULE_DIR) for n in names}
+        on_disk.discard('CLAUDE.md')  # out of git on purpose
+        self.assertEqual(sorted(on_disk - set(tracked)), ['migrations/17.0.1.0.5/post-migrate.py'])
+
+    def test_migration_105_declares_only_home_and_contact(self):
+        path, text = _migration('17.0.1.0.5')
+        tree = ast.parse(text)
+        constants = _migration_constants('17.0.1.0.5')
+        self.assertEqual(tuple(constants['CHANGED_PAGES']), CHANGED_PAGES_105, path)
+        self.assertIn('migrate', [n.name for n in tree.body if isinstance(n, ast.FunctionDef)])
+        self.assertIn('"wayakit_website_ksa_b2b: %s page views reset to the 1.0.5 arch", len(views)', text)
+        self.assertEqual(len(re.findall(r'reset to the 1\.0\.\d arch', text)), 1, 'log line copied without the new version')
+        for page in CHANGED_PAGES_105:
+            self.assertEqual(_view(page).find('.//template').get('id'), page)
+            self.assertIn('noupdate="1"', _read(os.path.join(MODULE_DIR, 'views', page + '.xml')), page)
+        # layout.xml is not noupdate: -u updates the footer link, it must not be in the list.
+        self.assertNotIn('noupdate="1"', _read(os.path.join(MODULE_DIR, 'views', 'layout.xml')))
+
+    def test_migration_105_resets_exactly_the_changed_pages(self):
+        before = _git_files(PRIVACY_BASE, 'views')
+        if before is None:
+            self.skipTest('git or commit %s not available' % PRIVACY_BASE)
+        changed = []
+        for rel in before:
+            name = os.path.basename(rel)[:-4]
+            if name.startswith('page_') and _git_blob(PRIVACY_BASE, rel).decode('utf-8') != _read(os.path.join(MODULE_DIR, rel)):
+                changed.append(name)
+        self.assertEqual(sorted(changed), sorted(_migration_constants('17.0.1.0.5')['CHANGED_PAGES']))
+
+    def test_migration_105_has_the_102_logic(self):
+        # Same code as the reviewed 1.0.2 migration: only CHANGED_PAGES, docstring, comments and the
+        # version in the log line differ.
+        def normalised(version):
+            tree = ast.parse(_migration(version)[1])
+            body = []
+            for node in tree.body:
+                if isinstance(node, ast.Assign) and getattr(node.targets[0], 'id', '') == 'CHANGED_PAGES':
+                    continue
+                if isinstance(node, ast.FunctionDef) and node.body and isinstance(node.body[0], ast.Expr) \
+                        and isinstance(node.body[0].value, ast.Constant) and isinstance(node.body[0].value.value, str):
+                    node.body = node.body[1:]
+                body.append(ast.dump(node))
+            return '\n'.join(body).replace('1.0.%s arch' % version[-1], '1.0.X arch')
+        self.assertEqual(normalised('17.0.1.0.5'), normalised('17.0.1.0.2'))
+
+
 class TestCrossChecks(unittest.TestCase):
     """The helpers above decide what "same article" means: pin their behaviour."""
 
@@ -1729,6 +1995,13 @@ TESTS = {
                      'test_downscaled_pictures_still_cover_2x_their_display_size', 'test_page_weight_dropped',
                      'test_webp_close_to_the_103_original', 'test_migration_104_resets_exactly_the_changed_pages',
                      'test_no_og_image_favicon_or_mail_uses_webp'],
+    TestRelease105: ['test_privacy_url', 'test_footer_legal_links', 'test_terms_url', 'test_work_with_us_goes_to_jobs',
+                     'test_jobs_is_not_a_header_section', 'test_no_hash_link_left_in_the_layout',
+                     'test_consent_link_inside_the_required_checkbox_label',
+                     'test_every_privacy_link_points_to_the_policy', 'test_no_privacy_placeholder_left',
+                     'test_every_new_tab_link_has_noopener', 'test_only_the_privacy_lines_changed',
+                     'test_migration_105_declares_only_home_and_contact',
+                     'test_migration_105_resets_exactly_the_changed_pages', 'test_migration_105_has_the_102_logic'],
     TestCrossChecks: ['test_same_article'],
 }
 

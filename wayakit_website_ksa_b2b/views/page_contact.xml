@@ -69,8 +69,7 @@
                                     <label class="wks-field" for="wks-contact-industry">Industry<select id="wks-contact-industry" name="Industry"><option>Aviation</option><option>Transportation</option><option>Facilities management</option><option>Hajj &amp; Umrah</option><option>Industrial</option><option>Other industry</option></select></label>
                                     <label class="wks-field" for="wks-contact-city">City<input id="wks-contact-city" type="text" name="City" autocomplete="address-level2"/></label>
                                     <label class="wks-field wks-field--full" for="wks-contact-message">Message (optional)<textarea id="wks-contact-message" name="Message" rows="4"/></label>
-                                    <label class="wks-check wks-field--full" for="wks-contact-privacy"><input id="wks-contact-privacy" type="checkbox" name="Privacy policy" value="Accepted" required="required"/><span>I accept the <a href="#">privacy policy</a></span></label>
-                                    <!-- Pending: privacy policy URL (design #privacy). -->
+                                    <label class="wks-check wks-field--full" for="wks-contact-privacy"><input id="wks-contact-privacy" type="checkbox" name="Privacy policy" value="Accepted" required="required"/><span>I accept the <a href="https://wayakit.sa/en/privacy-policy/page-1969989750" target="_blank" rel="noopener">privacy policy</a></span></label>
                                     <button type="submit" class="wks-btn wks-btn-pri wks-btn--lg wks-field--full"><span data-wks-solo="demo">Send — Book a DEMO</span><span data-wks-solo="quote" hidden="hidden">Send — Request a quotation</span><span data-wks-solo="question" hidden="hidden">Send — Other question</span></button>
                                     <span id="s_website_form_result" class="wks-field--full"/>
                                 </form>
