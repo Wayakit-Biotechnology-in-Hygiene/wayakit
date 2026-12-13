@@ -4,6 +4,12 @@ All notable changes to the MCP Server Odoo module will be documented in this fil
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [17.0.1.0.7] - 2026-12-10
+
+### Fixed
+
+- **Cron duplicado y server actions huérfanas**: el cron "MCP Log Cleanup" se borraba y recreaba en `mcp.log._register_hook` en cada arranque de Odoo, dejando una `ir.actions.server` huérfana cada vez. Ahora el cron se declara en `data/ir_cron_data.xml` (noupdate) y se elimina `_register_hook`.
+
 ## [17.0.1.0.6] - 2026-04-30
 
 ### Added
