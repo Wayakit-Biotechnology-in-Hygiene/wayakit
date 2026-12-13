@@ -98,8 +98,7 @@
                                 <a href="/certifications">Certifications</a>
                                 <a href="/press">Press</a>
                                 <a href="/about">About us</a>
-                                <!-- Pending: careers page (design anchor #careers). -->
-                                <a href="#">Work with us</a>
+                                <a href="/jobs">Work with us</a>
                             </div>
                             <div class="wks-footer-col wks-footer-col--contact">
                                 <div class="wks-footer-title">Contact</div>
@@ -111,8 +110,8 @@
                         </div>
                         <div class="wks-footer-base">
                             <span>© 2026 Advanced Cleaning Solutions Company, LLC. All rights reserved.</span>
-                            <!-- Pending: privacy policy and terms of service URLs (design anchors #privacy, #terms). -->
-                            <span class="wks-footer-legal"><a href="#">Privacy policy</a><a href="#">Terms of service</a></span>
+                            <!-- Privacy policy and terms: the WAYAKIT Saudi Arabia store pages (Mafer 2026-12-10/13). -->
+                            <span class="wks-footer-legal"><a href="https://wayakit.sa/en/privacy-policy/page-1969989750" target="_blank" rel="noopener">Privacy policy</a><a href="https://wayakit.sa/en/terms-of-use/page-1827816291" target="_blank" rel="noopener">Terms of service</a></span>
                         </div>
                     </div>
                 </footer>

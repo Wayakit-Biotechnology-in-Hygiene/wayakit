@@ -6,7 +6,10 @@ real images and the SASO certificate number), the 1.0.2 migration (/home and /ce
 seals renamed seal-circle-<tier>.png, "CERTIFIED COMPANIES" removed), the 1.0.3 migration (/science
 renamed "Science & proof": view name, meta title and eyebrow), the 1.0.4 migration (the 22 page views
 reset: every picture a .webp) and the rendered pages they produce (1.0.4: every picture URL answers
-image/webp, the old .jpg/.png URLs 404, the favicon PNG is kept).
+image/webp, the old .jpg/.png URLs 404, the favicon PNG is kept), the 1.0.5 migration (/home and
+/contact reset: the consent "privacy policy" link opens the wayakit.sa store policy) and the 1.0.5 links as
+served (footer of every page + the two form consent labels; Terms of service -> wayakit.sa Terms of Use in a
+new tab; Work with us -> /jobs, which renders with the B2B KSA header/footer and no active menu entry).
 
 Run (local TEST DB only, never prod):
   cd odoo-17.0 && ~/miniconda3/envs/odoo17/bin/python odoo-bin -c ../odoo.conf \
@@ -1401,7 +1404,7 @@ class TestKsaB2bPagesHttp(HttpCase):
                        ('/certifications', 'Certifications'), ('/about', 'About us'), ('/contact', 'Contact')]
         footer_labels = [('/products', 'Products'), ('/science', SCIENCE_LABEL),
                          ('/certifications', 'Certifications'), ('/press', 'Press'), ('/about', 'About us'),
-                         ('#', 'Work with us')]
+                         ('/jobs', 'Work with us')]  # 1.0.5: careers page (website_hr_recruitment)
         for path in sorted(EXPECTED_URLS):
             html = self._get(path)
             self.assertFalse(OLD_SCIENCE_LABEL_RE.findall(html), '%s still shows the old label' % path)
@@ -2012,3 +2015,236 @@ class TestKsaB2bWebpHttp(HttpCase):
             self.assertNotEqual(icon.content[8:12], b'WEBP', href)
         # No social-share image points to a WebP either (none is declared today).
         self.assertNotRegex(html, r'og:image"[^>]*content="[^"]*/wayakit_website_ksa_b2b/[^"]*\.webp')
+
+
+# ------------------------------------------------------------------------------ 1.0.5 privacy links
+
+MIGRATION_105 = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                             'migrations', '17.0.1.0.5', 'post-migrate.py')
+MIGRATION_105_LOGGER = 'wks_ksa_b2b_post_migrate_105'
+PAGES_105 = ('page_home', 'page_contact')
+# The WAYAKIT Saudi Arabia store policy (wayakit.sa), chosen by Mafer 2026-12-10.
+PRIVACY_URL = 'https://wayakit.sa/en/privacy-policy/page-1969989750'
+PRIVACY_A_RE = re.compile(r'<a\b[^>]*href="%s"[^>]*>' % re.escape(PRIVACY_URL))
+# Same release, Mafer 2026-12-13: the store Terms of Use, and "Work with us" -> Odoo's /jobs on this site.
+TERMS_URL = 'https://wayakit.sa/en/terms-of-use/page-1827816291'
+JOBS_URL = '/jobs'
+OLD_PRIVACY_RE = re.compile(r'<a href="#">privacy policy</a>', re.I)
+
+
+def _load_migration_105():
+    spec = importlib.util.spec_from_file_location(MIGRATION_105_LOGGER, MIGRATION_105)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _attrs(tag):
+    """{name: value} of an HTML/XML start tag."""
+    return dict(re.findall(r'\s([\w:-]+)="([^"]*)"', tag))
+
+
+@tagged('post_install', '-at_install')
+class TestKsaB2bMigration105(TransactionCase):
+    """migrations/17.0.1.0.5/post-migrate.py: reset_arch('hard') on page_home and page_contact only (the
+    consent "privacy policy" link of their form); every other page keeps its editor edits."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.migration = _load_migration_105()
+        cls.page_views = {name: cls.env.ref('%s.%s' % (MODULE, name)) for name in PAGES_105}
+
+    def _arch_db(self, view):
+        self.env.flush_all()
+        self.env.cr.execute("SELECT arch_db FROM ir_ui_view WHERE id = %s", [view.id])
+        return self.env.cr.fetchone()[0]
+
+    def _put_back_104(self, name):
+        """The 1.0.4 content of the page: the consent link was href="#", as a noupdate page keeps it on -u."""
+        view = self.page_views[name]
+        arch = PRIVACY_A_RE.sub('<a href="#">', view.arch)
+        view.write({'arch': arch})
+        self.assertNotIn(PRIVACY_URL, view.arch, name)
+        self.assertRegex(view.arch, OLD_PRIVACY_RE)
+        self.assertTrue(view.arch_updated)
+        return view
+
+    def _assert_105(self, name, arch):
+        links = PRIVACY_A_RE.findall(arch)
+        self.assertEqual(len(links), 1, '%s: %s privacy links' % (name, len(links)))
+        attrs = _attrs(links[0])
+        self.assertEqual((attrs.get('target'), attrs.get('rel')), ('_blank', 'noopener'), name)
+        self.assertNotRegex(arch, OLD_PRIVACY_RE, name)
+
+    def _add_translated_copy(self, view, lang='fr_BE'):
+        self.env.flush_all()
+        self.env.cr.execute(
+            "UPDATE ir_ui_view SET arch_db = arch_db || jsonb_build_object(%s, arch_db->'en_US') WHERE id = %s",
+            [lang, view.id])
+        self.assertIn(lang, self._arch_db(view))
+
+    def _migrate(self):
+        self.env.flush_all()
+        self.migration.migrate(self.env.cr, '17.0.1.0.4')
+        self.env.invalidate_all()
+
+    def test_migration_declares_only_home_and_contact(self):
+        self.assertEqual(tuple(self.migration.CHANGED_PAGES), PAGES_105)
+        for name, view in self.page_views.items():
+            self.assertEqual(view.arch_fs, '%s/views/%s.xml' % (MODULE, name),
+                             'reset_arch("hard") re-reads arch_fs: it must be this page\'s file')
+
+    def test_upgraded_db_has_the_105_links(self):
+        # On this DB (upgraded from 1.0.4) only the migration can have brought these in (noupdate pages).
+        for name, view in self.page_views.items():
+            self._assert_105(name, view.arch)
+            self.assertFalse(view.arch_updated, name)
+            self.assertEqual(list(self._arch_db(view)), ['en_US'], name)
+        # layout.xml (not noupdate) got the footer links from -u alone: privacy, terms, Work with us.
+        layout = self.env.ref(LAYOUT_XMLID).arch
+        self._assert_105('layout', layout)
+        self.assertIn('<a href="%s" target="_blank" rel="noopener">Terms of service</a>' % TERMS_URL, layout)
+        self.assertIn('<a href="%s">Work with us</a>' % JOBS_URL, layout)
+        self.assertNotIn('href="#"', layout)
+        self.assertNotIn('Pending', layout)
+
+    def test_migration_restores_both_pages_and_nothing_else(self):
+        for name in PAGES_105:
+            self._put_back_104(name)
+            self._add_translated_copy(self.page_views[name])
+        others = {}
+        for name in ('page_press', 'page_products', 'page_about', 'page_certifications'):
+            view = self.env.ref('%s.%s' % (MODULE, name))
+            view.write({'arch': view.arch.replace('wks-p-', 'qa-editor-edit wks-p-', 1)})
+            self.assertIn('qa-editor-edit', view.arch, name)
+            others[name] = view
+
+        with self.assertLogs(MIGRATION_105_LOGGER, 'INFO') as logs:
+            self._migrate()
+        output = '\n'.join(logs.output)
+        self.assertIn('2 page views reset to the 1.0.5 arch', output)
+        self.assertFalse([line for line in logs.output if line.startswith(('WARNING', 'ERROR'))], output)
+
+        b2b = self.env['website']._wk_b2b_ksa_get_website()
+        for name, view in self.page_views.items():
+            arch_db = self._arch_db(view)
+            self.assertEqual(list(arch_db), ['en_US'], '%s: translated copy survived' % name)
+            self._assert_105(name, arch_db['en_US'])
+            self._assert_105(name, view.arch)
+            self.assertFalse(view.arch_updated, name)
+            self.assertEqual(view.website_id, b2b, name)
+        for name, view in others.items():
+            self.assertIn('qa-editor-edit', view.arch, '%s was reset by 1.0.5' % name)
+
+    def test_migration_is_idempotent(self):
+        self._migrate()
+        first = {name: view.arch for name, view in self.page_views.items()}
+        self._migrate()
+        self.assertEqual({name: view.arch for name, view in self.page_views.items()}, first)
+
+    def test_missing_view_is_skipped_with_a_warning(self):
+        self._put_back_104('page_home')
+        self._put_back_104('page_contact')
+        self.env['ir.model.data'].search([('module', '=', MODULE), ('name', '=', 'page_contact')]).unlink()
+        with self.assertLogs(MIGRATION_105_LOGGER, 'INFO') as logs:
+            self._migrate()
+        output = '\n'.join(logs.output)
+        self.assertIn('view page_contact not found, not reset', output)
+        self.assertIn('1 page views reset to the 1.0.5 arch', output)
+        self._assert_105('page_home', self.page_views['page_home'].arch)
+        self.assertRegex(self.page_views['page_contact'].arch, OLD_PRIVACY_RE,
+                         'a view whose xmlid is gone must not be touched')
+
+    def test_view_without_arch_fs_is_skipped_with_a_warning(self):
+        home = self._put_back_104('page_home')
+        self._add_translated_copy(home)
+        self._put_back_104('page_contact')
+        home.arch_fs = False
+        with self.assertLogs(MIGRATION_105_LOGGER, 'INFO') as logs:
+            self._migrate()
+        output = '\n'.join(logs.output)
+        self.assertIn('has no arch_fs, not reset', output)
+        self.assertIn('1 page views reset to the 1.0.5 arch', output)
+        self.assertRegex(home.arch, OLD_PRIVACY_RE, 'view without arch_fs must not be touched')
+        self.assertIn('fr_BE', self._arch_db(home), 'its translations must not be stripped')
+        self._assert_105('page_contact', self.page_views['page_contact'].arch)
+
+    def test_no_view_at_all_does_nothing(self):
+        self.env['ir.model.data'].search([('module', '=', MODULE), ('name', 'in', list(PAGES_105))]).unlink()
+        with self.assertLogs(MIGRATION_105_LOGGER, 'WARNING') as logs:
+            self._migrate()
+        self.assertEqual(len(logs.output), 2)
+        self.assertNotIn('reset to the 1.0.5 arch', '\n'.join(logs.output))
+
+
+@tagged('post_install', '-at_install')
+class TestKsaB2bPrivacyHttp(HttpCase):
+    """1.0.5 as served on B2B KSA: the footer "Privacy policy" of every page and the consent link of the
+    /home and /contact forms open the wayakit.sa policy in a new tab; Terms of service opens the wayakit.sa
+    Terms of Use in a new tab; Work with us goes to /jobs on the same site (same tab)."""
+    B2B_HOST = 'b2b-ksa-privacy-qa.example.com'
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.b2b = cls.env['website']._wk_b2b_ksa_get_website()
+        cls.b2b.domain = 'https://' + cls.B2B_HOST
+        cls.env.registry.clear_cache()
+
+    def _get(self, path):
+        response = self.url_open(path, headers={'Host': self.B2B_HOST})
+        self.assertEqual(response.status_code, 200, path)
+        self.assertIn('wks-p-', response.text, '%s not served by B2B KSA' % path)
+        return response.text
+
+    def test_footer_links_on_every_page(self):
+        for path in sorted(EXPECTED_URLS):
+            html = self._get(path)
+            legal = re.findall(r'<span class="wks-footer-legal">(.*?)</span>', html, re.S)
+            self.assertEqual(len(legal), 1, path)
+            links = [(_attrs(tag), html_lib.unescape(text)) for tag, text in re.findall(r'(<a\b[^>]*>)([^<]*)</a>', legal[0])]
+            self.assertEqual([(a.get('href'), a.get('target'), a.get('rel'), text) for a, text in links], [
+                (PRIVACY_URL, '_blank', 'noopener', 'Privacy policy'),
+                (TERMS_URL, '_blank', 'noopener', 'Terms of service'),
+            ], path)
+            self.assertIn('<a href="%s">Work with us</a>' % JOBS_URL, html, path)
+            self.assertEqual(html.count(TERMS_URL), 1, path)
+            self.assertNotRegex(html, OLD_PRIVACY_RE, path)
+            # Footer only, except the two form pages (+ the consent link).
+            expected = 2 if path in ('/home', '/contact') else 1
+            self.assertEqual(html.count(PRIVACY_URL), expected, path)
+
+    def test_consent_link_in_the_home_and_contact_forms(self):
+        for path, ident in (('/home', 'wks-home-privacy'), ('/contact', 'wks-contact-privacy')):
+            html = self._get(path)
+            labels = re.findall(r'<label class="wks-check[^"]*" for="%s">(.*?)</label>' % ident, html, re.S)
+            self.assertEqual(len(labels), 1, path)
+            box = re.findall(r'<input\b[^>]*>', labels[0])
+            self.assertEqual(len(box), 1, path)
+            box = _attrs(box[0])
+            self.assertEqual((box.get('id'), box.get('type'), box.get('name'), box.get('value')),
+                             (ident, 'checkbox', 'Privacy policy', 'Accepted'), path)
+            self.assertIn('required', box, '%s: the consent checkbox must stay required' % path)
+            links = re.findall(r'(<a\b[^>]*>)([^<]*)</a>', labels[0])
+            self.assertEqual([(_attrs(tag).get('href'), _attrs(tag).get('target'), _attrs(tag).get('rel'), text)
+                              for tag, text in links],
+                             [(PRIVACY_URL, '_blank', 'noopener', 'privacy policy')], path)
+            # The label is inside the B2B KSA mail.mail form.
+            form = html.rfind('<form', 0, html.index('for="%s"' % ident))
+            self.assertIn('data-model_name="mail.mail"', html[form:html.index('>', form)], path)
+
+    def test_jobs_page_on_b2b_ksa(self):
+        # "Work with us" -> /jobs (website_hr_recruitment, not a dependency): 200 on B2B KSA, with this
+        # module's header and footer (Odoo's switched off), and no header entry marked active.
+        if self.env['ir.module.module'].search([('name', '=', 'website_hr_recruitment')]).state != 'installed':
+            self.skipTest('website_hr_recruitment not installed in this DB')
+        response = self.url_open(JOBS_URL, headers={'Host': self.B2B_HOST})
+        self.assertEqual(response.status_code, 200)
+        html = response.text
+        self.assertEqual(html.count('id="wks-menu"'), 1, 'B2B KSA header missing')
+        self.assertEqual(html.count('class="wks-footer-legal"'), 1, 'B2B KSA footer missing')
+        self.assertIn('<a href="%s">Work with us</a>' % JOBS_URL, html)
+        self.assertNotRegex(html, r'<header\b[^>]*\bid="top"', "Odoo's own header must stay off")
+        self.assertNotIn('is-active', html, 'no header entry may be active on /jobs')
+        self.assertIn('o_website_hr_recruitment_jobs_list', html, 'not the website_hr_recruitment page')
