@@ -43,7 +43,7 @@
                             </div>
                             <div class="wks-grid wks-grid--160 wks-certifications-stairs">
                                 <div class="wks-certifications-step wks-certifications-tier--1">
-                                    <img class="wks-certifications-seal" src="/wayakit_website_ksa_b2b/static/src/img/seal-circle-green.webp" alt="WAYAKIT Environmental Circle seal, Green level" width="116" height="116" loading="lazy"/>
+                                    <img class="wks-certifications-seal" src="/wayakit_website_ksa_b2b/static/src/img/seal-circle-green.webp" alt="WAYAKIT Environmental Circle seal, Green level" width="116" height="116" loading="eager"/>
                                     <div class="wks-glass wks-certifications-bar">
                                         <div class="wks-certifications-bar-in">
                                             <div class="wks-certifications-level">LEVEL 1 OF 6</div>
@@ -53,7 +53,7 @@
                                     </div>
                                 </div>
                                 <div class="wks-certifications-step wks-certifications-tier--2">
-                                    <img class="wks-certifications-seal" src="/wayakit_website_ksa_b2b/static/src/img/seal-circle-blue.webp" alt="WAYAKIT Environmental Circle seal, Blue level" width="116" height="116" loading="lazy"/>
+                                    <img class="wks-certifications-seal" src="/wayakit_website_ksa_b2b/static/src/img/seal-circle-blue.webp" alt="WAYAKIT Environmental Circle seal, Blue level" width="116" height="116" loading="eager"/>
                                     <div class="wks-glass wks-certifications-bar">
                                         <div class="wks-certifications-bar-in">
                                             <div class="wks-certifications-level">LEVEL 2 OF 6</div>
@@ -63,7 +63,7 @@
                                     </div>
                                 </div>
                                 <div class="wks-certifications-step wks-certifications-tier--3">
-                                    <img class="wks-certifications-seal" src="/wayakit_website_ksa_b2b/static/src/img/seal-circle-bronze.webp" alt="WAYAKIT Environmental Circle seal, Bronze level" width="116" height="116" loading="lazy"/>
+                                    <img class="wks-certifications-seal" src="/wayakit_website_ksa_b2b/static/src/img/seal-circle-bronze.webp" alt="WAYAKIT Environmental Circle seal, Bronze level" width="116" height="116" loading="eager"/>
                                     <div class="wks-glass wks-certifications-bar">
                                         <div class="wks-certifications-bar-in">
                                             <div class="wks-certifications-level">LEVEL 3 OF 6</div>
@@ -73,7 +73,7 @@
                                     </div>
                                 </div>
                                 <div class="wks-certifications-step wks-certifications-tier--4">
-                                    <img class="wks-certifications-seal" src="/wayakit_website_ksa_b2b/static/src/img/seal-circle-silver.webp" alt="WAYAKIT Environmental Circle seal, Silver level" width="116" height="116" loading="lazy"/>
+                                    <img class="wks-certifications-seal" src="/wayakit_website_ksa_b2b/static/src/img/seal-circle-silver.webp" alt="WAYAKIT Environmental Circle seal, Silver level" width="116" height="116" loading="eager"/>
                                     <div class="wks-glass wks-certifications-bar">
                                         <div class="wks-certifications-bar-in">
                                             <div class="wks-certifications-level">LEVEL 4 OF 6</div>
@@ -83,7 +83,7 @@
                                     </div>
                                 </div>
                                 <div class="wks-certifications-step wks-certifications-tier--5">
-                                    <img class="wks-certifications-seal" src="/wayakit_website_ksa_b2b/static/src/img/seal-circle-gold.webp" alt="WAYAKIT Environmental Circle seal, Gold level" width="116" height="116" loading="lazy"/>
+                                    <img class="wks-certifications-seal" src="/wayakit_website_ksa_b2b/static/src/img/seal-circle-gold.webp" alt="WAYAKIT Environmental Circle seal, Gold level" width="116" height="116" loading="eager"/>
                                     <div class="wks-glass wks-certifications-bar">
                                         <div class="wks-certifications-bar-in">
                                             <div class="wks-certifications-level">LEVEL 5 OF 6</div>
@@ -93,7 +93,7 @@
                                     </div>
                                 </div>
                                 <div class="wks-certifications-step wks-certifications-tier--6">
-                                    <img class="wks-certifications-seal" src="/wayakit_website_ksa_b2b/static/src/img/seal-circle-platinum.webp" alt="WAYAKIT Environmental Circle seal, Platinum level" width="116" height="116" loading="lazy"/>
+                                    <img class="wks-certifications-seal" src="/wayakit_website_ksa_b2b/static/src/img/seal-circle-platinum.webp" alt="WAYAKIT Environmental Circle seal, Platinum level" width="116" height="116" loading="eager"/>
                                     <div class="wks-glass wks-certifications-bar">
                                         <div class="wks-certifications-bar-in">
                                             <div class="wks-certifications-level">LEVEL 6 OF 6</div>
@@ -143,6 +143,7 @@
                                     </div>
                                 </div>
 
+                                <!-- Hidden panels: their lazy pictures are fetched once the page has loaded (ksa_b2b.js, _warmHiddenImages). Not loading="eager": that slows the first paint (1.0.6). -->
                                 <div id="wks-certifications-panel-pollution" class="wks-light wks-certifications-panel" role="tabpanel" aria-labelledby="wks-certifications-tab-pollution" data-wks-panel="pollution" hidden="hidden">
                                     <div class="wks-certifications-cat">
                                         <span class="wks-certifications-cat-ico"><img src="/wayakit_website_ksa_b2b/static/src/img/impact-pollution.webp" alt="Pollution icon" width="160" height="160" loading="lazy"/></span>

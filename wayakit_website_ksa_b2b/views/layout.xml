@@ -36,13 +36,13 @@
                             <a href="https://wayakit.sa">Shopping for your home? <span class="wks-topbar-strong">Visit our online store →</span></a>
                             <div class="wks-topbar-contact">
                                 <a href="https://wa.me/966545754908"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#a7d3e0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1.3-3.9A8 8 0 1112 20a8 8 0 01-3.9-1z"/><path d="M9 9.5c0 3 2.5 5.5 5.5 5.5l1-1.5-2-1-1 .8c-1-.4-1.9-1.3-2.3-2.3l.8-1-1-2z"/></svg>WhatsApp +966 54 575 4908</a>
-                                <a href="mailto:contact@wayakit.com"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-email.webp" alt="" aria-hidden="true" width="28" height="28"/>contact@wayakit.com</a>
+                                <a href="mailto:contact@wayakit.com"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-email.webp" alt="" aria-hidden="true" width="28" height="28" loading="eager"/>contact@wayakit.com</a>
                             </div>
                         </div>
                     </div>
                     <header class="wks-navbar">
                         <nav class="wks-container wks-nav" aria-label="Main">
-                            <a href="/" class="wks-logo"><img src="/wayakit_website_ksa_b2b/static/src/img/logo-blue.webp" alt="WAYAKIT — Biotechnology in hygiene" width="178" height="44"/></a>
+                            <a href="/" class="wks-logo"><img src="/wayakit_website_ksa_b2b/static/src/img/logo-blue.webp" alt="WAYAKIT — Biotechnology in hygiene" width="178" height="44" loading="eager"/></a>
                             <ul class="wks-menu" id="wks-menu">
                                 <li class="wks-dd">
                                     <button type="button" t-attf-class="wks-dd-btn #{'is-active' if wks_active == 'industries' else ''}" aria-expanded="false" aria-controls="wks-dd-menu">Industries<svg class="wks-dd-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>

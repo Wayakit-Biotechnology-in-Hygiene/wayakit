@@ -9,6 +9,11 @@
     <data noupdate="1">
         <template id="page_press" name="WAYAKIT B2B KSA · Press">
             <t t-call="website.layout">
+                <!-- 1.0.6: the hero background (the largest paint of the page) is a CSS background,
+                     found only once the CSS bundle is parsed: preload it from the <head>. -->
+                <t t-set="head">
+                    <link rel="preload" as="image" type="image/webp" fetchpriority="high" href="/wayakit_website_ksa_b2b/static/src/img/hero-bg-press.webp"/>
+                </t>
                 <div id="wrap" class="oe_structure wks wks-p-press">
                     <!-- HERO -->
                     <section class="wks-press-hero">
@@ -59,6 +64,7 @@
                                         <a class="wks-btn wks-btn-sec wks-self-start wks-press-card-btn" href="https://www.arabnews.com/node/2595953/saudi-arabia" target="_blank" rel="noopener">Read article ↗</a>
                                     </div>
                                 </article>
+                                <!-- Hidden panels: their lazy pictures are fetched once the page has loaded (ksa_b2b.js, _warmHiddenImages). Not loading="eager": that slows the first paint (1.0.6). -->
                                 <article id="wks-press-ksa-panel-1" class="wks-panel wks-press-card" role="tabpanel" data-wks-panel="k1" aria-labelledby="wks-press-ksa-tab-1" hidden="hidden">
                                     <div class="wks-press-card-img"><img src="/wayakit_website_ksa_b2b/static/src/img/press-sgs-aircraft-cleaning.webp" alt="Cleaning crew at work in an aircraft cabin" width="600" height="399" loading="lazy"/></div>
                                     <div class="wks-press-card-body">
@@ -151,6 +157,7 @@
                                         <a class="wks-btn wks-btn-sec wks-self-start wks-press-card-btn" href="https://conecta.tec.mx/es/noticias/cuernavaca/emprendedores/premio-al-merito-es-para-egresada-de-cuernavaca-en-arabia-saudita" target="_blank" rel="noopener">Read article ↗</a>
                                     </div>
                                 </article>
+                                <!-- Hidden panels: their lazy pictures are fetched once the page has loaded (ksa_b2b.js, _warmHiddenImages). Not loading="eager": that slows the first paint (1.0.6). -->
                                 <article id="wks-press-int-panel-1" class="wks-panel wks-press-card" role="tabpanel" data-wks-panel="i1" aria-labelledby="wks-press-int-tab-1" hidden="hidden">
                                     <div class="wks-press-card-img"><img src="/wayakit_website_ksa_b2b/static/src/img/press-conecta-tec-internships.webp" alt="Tec de Monterrey students during their internship at WAYAKIT" width="600" height="316" loading="lazy"/></div>
                                     <div class="wks-press-card-body">

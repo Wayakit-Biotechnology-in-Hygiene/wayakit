@@ -20,9 +20,9 @@
                             </div>
                             <div class="wks-science-hero-media">
                                 <div class="wks-zoom wks-science-hero-pic">
-                                    <img src="/wayakit_website_ksa_b2b/static/src/img/lab-bench-flasks.webp" alt="Laboratory bench with glass flasks and light blue solutions" width="1400" height="788" loading="eager"/>
+                                    <img src="/wayakit_website_ksa_b2b/static/src/img/lab-bench-flasks.webp" alt="Laboratory bench with glass flasks and light blue solutions" width="1400" height="788" loading="eager" fetchpriority="high"/>
                                 </div>
-                                <span class="wks-glass wks-science-hero-badge" aria-hidden="true"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-molecule.webp" alt="" aria-hidden="true" width="53" height="53"/></span>
+                                <span class="wks-glass wks-science-hero-badge" aria-hidden="true"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-molecule.webp" alt="" aria-hidden="true" width="53" height="53" loading="eager"/></span>
                             </div>
                         </div>
                     </section>
@@ -36,17 +36,17 @@
                             </div>
                             <div class="wks-grid wks-grid--260 wks-gap-20">
                                 <div class="wks-card wks-science-force">
-                                    <div class="wks-science-force-head"><span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-shield-check.webp" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span><div class="wks-science-label">EFFECTIVENESS RISES</div></div>
+                                    <div class="wks-science-force-head"><span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-shield-check.webp" alt="" aria-hidden="true" width="46" height="46" loading="eager"/></span><div class="wks-science-label">EFFECTIVENESS RISES</div></div>
                                     <div class="wks-science-figure">99.999%</div>
                                     <div class="wks-science-force-text">of viruses and bacteria in 30 seconds. Cleans and disinfects in a single product.</div>
                                 </div>
                                 <div class="wks-card wks-science-force">
-                                    <div class="wks-science-force-head"><span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-coins.webp" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span><div class="wks-science-label">COST DROPS</div></div>
+                                    <div class="wks-science-force-head"><span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-coins.webp" alt="" aria-hidden="true" width="46" height="46" loading="eager"/></span><div class="wks-science-label">COST DROPS</div></div>
                                     <div class="wks-science-figure">−39%</div>
                                     <div class="wks-science-force-text">Less labor, water and chemicals; faster cycles. Reported by Saudi Ground Services.</div>
                                 </div>
                                 <div class="wks-card wks-science-force">
-                                    <div class="wks-science-force-head"><span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-leaf.webp" alt="" aria-hidden="true" width="46" height="46" loading="lazy"/></span><div class="wks-science-label wks-science-label--green">SUSTAINABILITY</div></div>
+                                    <div class="wks-science-force-head"><span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-leaf.webp" alt="" aria-hidden="true" width="46" height="46" loading="eager"/></span><div class="wks-science-label wks-science-label--green">SUSTAINABILITY</div></div>
                                     <div class="wks-science-figure">93%</div>
                                     <div class="wks-science-force-text">biodegradable components, with verifiable ESG evidence.</div>
                                 </div>

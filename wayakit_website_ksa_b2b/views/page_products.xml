@@ -9,6 +9,11 @@
     <data noupdate="1">
         <template id="page_products" name="WAYAKIT B2B KSA · Products">
             <t t-call="website.layout">
+                <!-- 1.0.6: the hero background (the largest paint of the page) is a CSS background,
+                     found only once the CSS bundle is parsed: preload it from the <head>. -->
+                <t t-set="head">
+                    <link rel="preload" as="image" type="image/webp" fetchpriority="high" href="/wayakit_website_ksa_b2b/static/src/img/hero-bg-water-molecules.webp"/>
+                </t>
                 <div id="wrap" class="oe_structure wks wks-p-products">
                     <!-- Hero: text left, lab photo right (water/molecules background in products.css) -->
                     <section class="wks-section wks-section--md wks-products-hero">
@@ -22,7 +27,7 @@
                                 <div class="wks-zoom wks-products-hero-photo">
                                     <img src="/wayakit_website_ksa_b2b/static/src/img/lab-bench-flasks.webp" alt="Laboratory bench with glass flasks and light blue solutions" width="1400" height="788" loading="eager"/>
                                 </div>
-                                <span class="wks-glass wks-products-hero-badge" aria-hidden="true"><span class="wks-products-hero-badge-ico"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-flask.webp" alt="" aria-hidden="true" width="53" height="53"/></span></span>
+                                <span class="wks-glass wks-products-hero-badge" aria-hidden="true"><span class="wks-products-hero-badge-ico"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-flask.webp" alt="" aria-hidden="true" width="53" height="53" loading="eager"/></span></span>
                             </div>
                         </div>
                     </section>

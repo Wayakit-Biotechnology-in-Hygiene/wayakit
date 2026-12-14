@@ -9,7 +9,10 @@ reset: every picture a .webp) and the rendered pages they produce (1.0.4: every 
 image/webp, the old .jpg/.png URLs 404, the favicon PNG is kept), the 1.0.5 migration (/home and
 /contact reset: the consent "privacy policy" link opens the wayakit.sa store policy) and the 1.0.5 links as
 served (footer of every page + the two form consent labels; Terms of service -> wayakit.sa Terms of Use in a
-new tab; Work with us -> /jobs, which renders with the B2B KSA header/footer and no active menu entry).
+new tab; Work with us -> /jobs, which renders with the B2B KSA header/footer and no active menu entry),
+and the 1.0.6 migration (19 page views reset: first-viewport pictures eager, /science hero fetchpriority,
+CSS hero preloads on /about, /press, /products; the 3 industry pages keep their edits) with the pages as served
+(loading attribute of each picture = its file, header logo eager, preloads in <head>, one high-priority fetch).
 
 Run (local TEST DB only, never prod):
   cd odoo-17.0 && ~/miniconda3/envs/odoo17/bin/python odoo-bin -c ../odoo.conf \
@@ -2248,3 +2251,250 @@ class TestKsaB2bPrivacyHttp(HttpCase):
         self.assertNotRegex(html, r'<header\b[^>]*\bid="top"', "Odoo's own header must stay off")
         self.assertNotIn('is-active', html, 'no header entry may be active on /jobs')
         self.assertIn('o_website_hr_recruitment_jobs_list', html, 'not the website_hr_recruitment page')
+
+
+# ------------------------------------------------------------------------------ 1.0.6 picture loading
+
+MIGRATION_106 = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                             'migrations', '17.0.1.0.6', 'post-migrate.py')
+MIGRATION_106_LOGGER = 'wks_ksa_b2b_post_migrate_106'
+# The 3 industry pages did not change in 1.0.6: their editor edits stay.
+INDUSTRY_PAGES_106 = ('page_industry_transportation', 'page_industry_facilities', 'page_industry_industrial')
+PAGES_106 = tuple(p for p in PAGES_104 if p not in INDUSTRY_PAGES_106)
+# CSS hero backgrounds preloaded from the <head>.
+PRELOAD_106 = {
+    'page_about': 'hero-bg-molecules-light.webp',
+    'page_press': 'hero-bg-press.webp',
+    'page_products': 'hero-bg-water-molecules.webp',
+}
+NO_FETCHPRIORITY_106 = ('page_certifications', 'page_contact')
+VIEWS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'views')
+IMG_TAG_RE = re.compile(r'<img\b[^>]*>')
+HEAD_BLOCK_RE = re.compile(r'\s*<t t-set="head">.*?</t>', re.S)
+
+
+def _load_migration_106():
+    spec = importlib.util.spec_from_file_location(MIGRATION_106_LOGGER, MIGRATION_106)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _imgs(text, default=None):
+    """[(file, loading, fetchpriority)] of every module <img> of `text`, in order; `default` stands for a
+    missing loading attribute (Odoo renders it as "lazy" on the website)."""
+    out = []
+    for tag in IMG_TAG_RE.findall(text):
+        attrs = _attrs(tag)
+        src = attrs.get('src', '')
+        if MODULE_IMG_RE.match(src):
+            out.append((src.rsplit('/', 1)[1], attrs.get('loading', default), attrs.get('fetchpriority')))
+    return out
+
+
+def _file_template(name):
+    """Source text of the <template id="name"> of views/<name>.xml (what reset_arch('hard') re-reads)."""
+    with open(os.path.join(VIEWS_DIR, name + '.xml')) as handle:
+        text = handle.read()
+    start = text.index('<template id="%s"' % name)
+    return text[start:text.index('</template>', start)]
+
+
+def _arch_105(arch):
+    """The page as 1.0.5 kept it, for this test: no loading / fetchpriority attribute, no head preload."""
+    return HEAD_BLOCK_RE.sub('', re.sub(r'\s(?:loading|fetchpriority)="[^"]*"', '', arch))
+
+
+@tagged('post_install', '-at_install')
+class TestKsaB2bMigration106(TransactionCase):
+    """migrations/17.0.1.0.6/post-migrate.py: reset_arch('hard') on the 19 page views whose pictures got
+    loading/fetchpriority attributes or a hero preload; the 3 industry pages keep their editor edits."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.migration = _load_migration_106()
+        cls.page_views = {name: cls.env.ref('%s.%s' % (MODULE, name)) for name in PAGES_106}
+
+    def _arch_db(self, view):
+        self.env.flush_all()
+        self.env.cr.execute("SELECT arch_db FROM ir_ui_view WHERE id = %s", [view.id])
+        return self.env.cr.fetchone()[0]
+
+    def _put_back_105(self, name):
+        view = self.page_views[name]
+        view.write({'arch': _arch_105(view.arch)})
+        self.assertNotEqual(_imgs(view.arch), _imgs(_file_template(name)), name)
+        self.assertNotIn('rel="preload"', view.arch, name)
+        self.assertTrue(view.arch_updated)
+        return view
+
+    def _assert_106(self, name, arch):
+        template = _file_template(name)
+        self.assertEqual(_imgs(arch), _imgs(template), '%s: pictures/attributes differ from the file' % name)
+        if name in PRELOAD_106:
+            self.assertEqual(arch.count('rel="preload"'), 1, name)
+            self.assertIn('href="/wayakit_website_ksa_b2b/static/src/img/%s"' % PRELOAD_106[name], arch, name)
+        else:
+            self.assertNotIn('rel="preload"', arch, name)
+
+    def _add_translated_copy(self, view, lang='fr_BE'):
+        self.env.flush_all()
+        self.env.cr.execute(
+            "UPDATE ir_ui_view SET arch_db = arch_db || jsonb_build_object(%s, arch_db->'en_US') WHERE id = %s",
+            [lang, view.id])
+        self.assertIn(lang, self._arch_db(view))
+
+    def _migrate(self):
+        self.env.flush_all()
+        self.migration.migrate(self.env.cr, '17.0.1.0.5')
+        self.env.invalidate_all()
+
+    def test_migration_declares_the_changed_pages(self):
+        self.assertEqual(len(self.migration.CHANGED_PAGES), 19)
+        self.assertEqual(len(set(self.migration.CHANGED_PAGES)), 19, 'duplicate in CHANGED_PAGES')
+        self.assertEqual(set(self.migration.CHANGED_PAGES), set(PAGES_106))
+        for name, view in self.page_views.items():
+            self.assertEqual(view.arch_fs, '%s/views/%s.xml' % (MODULE, name),
+                             'reset_arch("hard") re-reads arch_fs: it must be this page\'s file')
+
+    def test_upgraded_db_has_the_106_arch(self):
+        # On this DB (upgraded from 1.0.5) only the migration can have brought these in (noupdate pages).
+        for name, view in self.page_views.items():
+            self._assert_106(name, view.arch)
+            self.assertFalse(view.arch_updated, name)
+            self.assertEqual(list(self._arch_db(view)), ['en_US'], name)
+        # layout.xml (not noupdate) got the eager logo and e-mail icon from -u alone.
+        layout = _imgs(self.env.ref(LAYOUT_XMLID).arch)
+        self.assertIn(('logo-blue.webp', 'eager', None), layout)
+        self.assertIn(('ico-email.webp', 'eager', None), layout)
+
+    def test_migration_restores_the_19_pages_and_nothing_else(self):
+        for name in PAGES_106:
+            self._add_translated_copy(self._put_back_105(name))
+        others = {}
+        for name in INDUSTRY_PAGES_106:
+            view = self.env.ref('%s.%s' % (MODULE, name))
+            view.write({'arch': view.arch.replace('wks-p-', 'qa-editor-edit wks-p-', 1)})
+            self.assertIn('qa-editor-edit', view.arch, name)
+            others[name] = view
+
+        with self.assertLogs(MIGRATION_106_LOGGER, 'INFO') as logs:
+            self._migrate()
+        output = '\n'.join(logs.output)
+        self.assertIn('19 page views reset to the 1.0.6 arch', output)
+        self.assertFalse([line for line in logs.output if line.startswith(('WARNING', 'ERROR'))], output)
+
+        b2b = self.env['website']._wk_b2b_ksa_get_website()
+        for name, view in self.page_views.items():
+            arch_db = self._arch_db(view)
+            self.assertEqual(list(arch_db), ['en_US'], '%s: translated copy survived' % name)
+            self._assert_106(name, arch_db['en_US'])
+            self._assert_106(name, view.arch)
+            self.assertFalse(view.arch_updated, name)
+            self.assertEqual(view.website_id, b2b, name)
+        for name, view in others.items():
+            self.assertIn('qa-editor-edit', view.arch, '%s was reset by 1.0.6' % name)
+
+    def test_migration_is_idempotent(self):
+        self._migrate()
+        first = {name: view.arch for name, view in self.page_views.items()}
+        self._migrate()
+        self.assertEqual({name: view.arch for name, view in self.page_views.items()}, first)
+
+    def test_missing_view_is_skipped_with_a_warning(self):
+        self._put_back_105('page_home')
+        self._put_back_105('page_contact')
+        self.env['ir.model.data'].search([('module', '=', MODULE), ('name', '=', 'page_contact')]).unlink()
+        with self.assertLogs(MIGRATION_106_LOGGER, 'INFO') as logs:
+            self._migrate()
+        output = '\n'.join(logs.output)
+        self.assertIn('view page_contact not found, not reset', output)
+        self.assertIn('18 page views reset to the 1.0.6 arch', output)
+        self._assert_106('page_home', self.page_views['page_home'].arch)
+        self.assertNotEqual(_imgs(self.page_views['page_contact'].arch), _imgs(_file_template('page_contact')),
+                            'a view whose xmlid is gone must not be touched')
+
+    def test_view_without_arch_fs_is_skipped_with_a_warning(self):
+        home = self._put_back_105('page_home')
+        self._add_translated_copy(home)
+        self._put_back_105('page_products')
+        home.arch_fs = False
+        with self.assertLogs(MIGRATION_106_LOGGER, 'INFO') as logs:
+            self._migrate()
+        output = '\n'.join(logs.output)
+        self.assertIn('has no arch_fs, not reset', output)
+        self.assertIn('18 page views reset to the 1.0.6 arch', output)
+        self.assertNotEqual(_imgs(home.arch), _imgs(_file_template('page_home')), 'view without arch_fs must not be touched')
+        self.assertIn('fr_BE', self._arch_db(home), 'its translations must not be stripped')
+        self._assert_106('page_products', self.page_views['page_products'].arch)
+
+    def test_no_view_at_all_does_nothing(self):
+        self.env['ir.model.data'].search([('module', '=', MODULE), ('name', 'in', list(PAGES_106))]).unlink()
+        with self.assertLogs(MIGRATION_106_LOGGER, 'WARNING') as logs:
+            self._migrate()
+        self.assertEqual(len(logs.output), 19)
+        self.assertNotIn('reset to the 1.0.6 arch', '\n'.join(logs.output))
+
+
+@tagged('post_install', '-at_install')
+class TestKsaB2bLoadingHttp(HttpCase):
+    """1.0.6 as served on B2B KSA: every page's pictures carry the loading attribute of its file (a missing
+    one rendered "lazy" by Odoo), the header logo is eager, the CSS hero preloads sit in <head>, and each
+    page has at most one high-priority fetch."""
+    B2B_HOST = 'b2b-ksa-loading-qa.example.com'
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.b2b = cls.env['website']._wk_b2b_ksa_get_website()
+        cls.b2b.domain = 'https://' + cls.B2B_HOST
+        cls.env.registry.clear_cache()
+        pages = _module_records(cls.env, 'website.page')
+        cls.urls = {page.view_id.get_external_id()[page.view_id.id].split('.', 1)[1]: page.url for page in pages}
+
+    def _get(self, path):
+        response = self.url_open(path, headers={'Host': self.B2B_HOST})
+        self.assertEqual(response.status_code, 200, path)
+        self.assertIn('wks-p-', response.text, '%s not served by B2B KSA' % path)
+        return response.text
+
+    def test_22_pages_mapped(self):
+        self.assertEqual(set(self.urls), set(PAGES_104))
+        self.assertEqual(set(self.urls.values()), EXPECTED_URLS)
+
+    def test_pictures_served_with_the_file_loading(self):
+        for name, url in sorted(self.urls.items()):
+            html = self._get(url)
+            body = html[html.index('<div id="wrap"'):html.index('<footer')]
+            served = _imgs(body)
+            self.assertEqual(served, _imgs(_file_template(name), default='lazy'), url)
+            self.assertNotIn(None, [loading for _n, loading, _p in served], url)
+            header = _imgs(html[:html.index('<div id="wrap"')])
+            self.assertIn(('logo-blue.webp', 'eager', None), header, url)
+            self.assertIn(('ico-email.webp', 'eager', None), header, url)
+            # Industries dropdown icons stay lazy in the HTML (ksa_b2b.js warms them after the load event).
+            dropdown = html[html.index('id="wks-dd-menu"'):]
+            dropdown = _imgs(dropdown[:dropdown.index('</div>')])
+            self.assertTrue(dropdown, url)
+            self.assertEqual({loading for _n, loading, _p in dropdown}, {'lazy'}, url)
+
+    def test_preload_in_head_and_one_high_priority_fetch(self):
+        for name, url in sorted(self.urls.items()):
+            html = self._get(url)
+            head, body = html[:html.index('</head>')], html[html.index('</head>'):]
+            preloads = re.findall(r'<link\b[^>]*rel="preload"[^>]*as="image"[^>]*>', html)
+            self.assertNotIn('rel="preload" as="image"', body, '%s: preload outside <head>' % url)
+            if name in PRELOAD_106:
+                self.assertEqual(len(preloads), 1, url)
+                attrs = _attrs(preloads[0])
+                self.assertEqual((attrs.get('type'), attrs.get('fetchpriority'), attrs.get('href')),
+                                 ('image/webp', 'high', '/wayakit_website_ksa_b2b/static/src/img/' + PRELOAD_106[name]), url)
+                self.assertIn(preloads[0], head, url)
+                picture = self.url_open(attrs['href'], headers={'Host': self.B2B_HOST})
+                self.assertEqual(picture.status_code, 200, attrs['href'])
+                self.assertEqual(picture.headers.get('Content-Type'), 'image/webp', attrs['href'])
+            else:
+                self.assertEqual(preloads, [], url)
+            high = len(re.findall(r'fetchpriority="high"', html))
+            self.assertEqual(high, 0 if name in NO_FETCHPRIORITY_106 else 1, url)

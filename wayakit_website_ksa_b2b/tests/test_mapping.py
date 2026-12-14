@@ -25,6 +25,13 @@ quality check (PSNR against the 1.0.3 original) needs Pillow and is skipped with
 the WAYAKIT Saudi Arabia store policy on wayakit.sa in a new tab (target _blank, rel noopener); "Terms of
 service" and "Work with us" stay "#"; only those 3 lines (and the version) changed against git 35da5be
 (the 1.0.4 commit); the 1.0.5 migration resets page_home and page_contact with the 1.0.2 logic.
+1.0.6 (photos slow to appear on sa.wayakit.com): first-viewport pictures get loading="eager" (Odoo renders
+every <img> without the attribute as lazy), /science's hero gets fetchpriority="high", /about, /press and
+/products preload their CSS hero background from the <head>; pictures of hidden tab panels stay lazy and are
+warmed by ksa_b2b.js (_warmHiddenImages) after the load event. Only those attributes, 5 comments, 3 preload
+blocks and the JS warm-up changed against git 41df44b (the 1.0.5 commit); the 1.0.6 migration resets the
+19 changed page views (not the 3 industry pages) with the 1.0.2 logic. Earlier release checks chain
+_to_106() after _to_105().
 """
 import ast
 import hashlib
@@ -517,7 +524,9 @@ SASO_CERT_LINE = ('<span class="wks-regs-k">Certificate No.</span> <b class="wks
 SCIENCE_SASO_TEXT = ('Product Conformity Certificate (COC) No. %s · Technical Regulation for Detergents.'
                      % SASO_CERT_NO)
 # Every migration folder, in order (DBs still on 1.0.0 run all of them).
-MIGRATION_VERSIONS = ('17.0.1.0.1', '17.0.1.0.2', '17.0.1.0.3', '17.0.1.0.4', '17.0.1.0.5')
+MIGRATION_VERSIONS = ('17.0.1.0.1', '17.0.1.0.2', '17.0.1.0.3', '17.0.1.0.4', '17.0.1.0.5', '17.0.1.0.6')
+# Version in __manifest__.py now (the release checks compare the manifest against it).
+CURRENT_VERSION = MIGRATION_VERSIONS[-1]
 # press-*.jpg images that are NOT B2B MX article photos (design pictures used before 1.0.1).
 PRESS_NOT_FROM_MX = {'press-aircraft-cabin.webp'}
 
@@ -692,7 +701,7 @@ class TestPageAssets(unittest.TestCase):
 
     def test_manifest_version_and_migration_file(self):
         manifest = ast.literal_eval(_read(os.path.join(MODULE_DIR, '__manifest__.py')))
-        self.assertEqual(manifest['version'], '17.0.1.0.5')
+        self.assertEqual(manifest['version'], CURRENT_VERSION)
         # The earlier migrations stay (DBs still on 1.0.0 run all of them, in order).
         for version in MIGRATION_VERSIONS:
             path = os.path.join(MODULE_DIR, 'migrations', version, 'post-migrate.py')
@@ -1175,8 +1184,9 @@ class TestRelease102(unittest.TestCase):
         expected = before[:start].rstrip() + before[end:]
         for tier in TIERS:
             expected = expected.replace(OLD_SEAL_FILE % tier, SEAL_FILE_102 % tier)
-        # + the 1.0.4 WebP paths (and nothing else).
-        self.assertEqual(_to_104(expected), _read(os.path.join(MODULE_DIR, 'views', 'page_certifications.xml')))
+        # + the 1.0.4 WebP paths, + the 1.0.6 loading attributes and panel comment (and nothing else).
+        self.assertEqual(_to_106('views/page_certifications.xml', _to_104(expected)),
+                         _read(os.path.join(MODULE_DIR, 'views', 'page_certifications.xml')))
 
     def test_home_only_seal_paths_changed(self):
         before = _git_blob(SEAL_RENAME_BASE, 'views/page_home.xml')
@@ -1185,8 +1195,9 @@ class TestRelease102(unittest.TestCase):
         expected = before.decode('utf-8')
         for tier in TIERS:
             expected = expected.replace(OLD_SEAL_FILE % tier, SEAL_FILE_102 % tier)
-        # + the 1.0.4 WebP paths and resized press photo attributes, + the 1.0.5 privacy link (and nothing else).
-        self.assertEqual(_to_105('views/page_home.xml', _to_104(expected)),
+        # + the 1.0.4 WebP paths and resized press photo attributes, + the 1.0.5 privacy link, + the 1.0.6
+        # loading attributes and panel comments (and nothing else).
+        self.assertEqual(_to_106('views/page_home.xml', _to_105('views/page_home.xml', _to_104(expected))),
                          _read(os.path.join(MODULE_DIR, 'views', 'page_home.xml')))
 
 # 1.0.3: the /science section label. The old one sat next to "Certifications" in the menu.
@@ -1312,8 +1323,10 @@ class TestRelease103(unittest.TestCase):
             for old, new in pairs:
                 self.assertEqual(expected.count(old), 1, '%s: %s' % (relpath, old))
                 expected = expected.replace(old, new)
-            # + the 1.0.4 WebP paths (layout.xml logos and menu icons), + the 1.0.5 footer privacy link.
-            self.assertEqual(_to_105(relpath, _to_104(expected)), _read(os.path.join(MODULE_DIR, relpath)), relpath)
+            # + the 1.0.4 WebP paths (layout.xml logos and menu icons), + the 1.0.5 footer privacy link,
+            # + the 1.0.6 loading attributes (layout.xml logo / e-mail icon, /science icons and hero).
+            self.assertEqual(_to_106(relpath, _to_105(relpath, _to_104(expected))),
+                             _read(os.path.join(MODULE_DIR, relpath)), relpath)
 
     def test_migration_103_declares_only_science(self):
         path, text = _migration('17.0.1.0.3')
@@ -1508,16 +1521,17 @@ class TestRelease104(unittest.TestCase):
             before = self._need_git(_git_blob(WEBP_BASE, rel)).decode('utf-8')
             current = _read(os.path.join(MODULE_DIR, rel))
             if rel == '__manifest__.py':
-                # 1.0.3 -> 1.0.4, then 1.0.4 -> 1.0.5 (version only).
-                self.assertEqual(before.replace("'17.0.1.0.3'", "'17.0.1.0.5'"), current, rel)
+                # 1.0.3 -> 1.0.4, then the later releases (version only).
+                self.assertEqual(before.replace("'17.0.1.0.3'", "'%s'" % CURRENT_VERSION), current, rel)
                 continue
-            self.assertEqual(_to_105(rel, _to_104(before)), current, rel)
+            self.assertEqual(_to_106(rel, _to_105(rel, _to_104(before))), current, rel)
             if before != current:
                 changed.append(rel)
         self.assertEqual(sorted(changed), sorted(
             ['views/%s.xml' % p for p in CHANGED_PAGES_104] + ['views/layout.xml', 'static/src/css/pages/about.css',
                                                                 'static/src/css/pages/press.css',
-                                                                'static/src/css/pages/products.css']))
+                                                                'static/src/css/pages/products.css']
+            + ['static/src/js/ksa_b2b.js']))  # 1.0.6: _warmHiddenImages (no image path in it)
         # The size rule hit every resized <img> (2 press photos on home + /press, 3 /products photos).
         hits = sum(len(re.findall(r'/static/src/img/%s"[^>]*? width="%d" height="%d"' % (re.escape(n), w, h),
                                   _read(os.path.join(MODULE_DIR, 'views', v + '.xml'))))
@@ -1867,20 +1881,22 @@ class TestRelease105(unittest.TestCase):
             self.assertTrue(os.path.isfile(path), '%s deleted' % rel)
             current = _read(path, 'rb')
             if rel == '__manifest__.py':
-                self.assertEqual(before.replace(b"'17.0.1.0.4'", b"'17.0.1.0.5'"), current, rel)
-            elif rel in PRIVACY_105:
-                self.assertEqual(_to_105(rel, before.decode('utf-8')), current.decode('utf-8'), rel)
+                self.assertEqual(before.replace(b"'17.0.1.0.4'", b"'%s'" % CURRENT_VERSION.encode()), current, rel)
+            elif rel in PRIVACY_105 or rel in FILES_106:
+                # 1.0.5, then the 1.0.6 loading changes on top.
+                self.assertEqual(_to_106(rel, _to_105(rel, before.decode('utf-8'))), current.decode('utf-8'), rel)
             else:
                 self.assertEqual(before, current, rel)
             if before != current:
                 changed.append(rel)
-        self.assertEqual(sorted(changed), sorted(['__manifest__.py'] + list(PRIVACY_105)))
+        self.assertEqual(sorted(changed), sorted({'__manifest__.py'} | set(PRIVACY_105) | set(FILES_106)))
         on_disk = set()
         for root, dirs, names in os.walk(MODULE_DIR):
             dirs[:] = [d for d in dirs if d not in ('__pycache__', 'claude-docs', 'tests')]
             on_disk |= {os.path.relpath(os.path.join(root, n), MODULE_DIR) for n in names}
         on_disk.discard('CLAUDE.md')  # out of git on purpose
-        self.assertEqual(sorted(on_disk - set(tracked)), ['migrations/17.0.1.0.5/post-migrate.py'])
+        self.assertEqual(sorted(on_disk - set(tracked)),
+                         ['migrations/17.0.1.0.5/post-migrate.py', 'migrations/17.0.1.0.6/post-migrate.py'])
 
     def test_migration_105_declares_only_home_and_contact(self):
         path, text = _migration('17.0.1.0.5')
@@ -1897,13 +1913,14 @@ class TestRelease105(unittest.TestCase):
         self.assertNotIn('noupdate="1"', _read(os.path.join(MODULE_DIR, 'views', 'layout.xml')))
 
     def test_migration_105_resets_exactly_the_changed_pages(self):
+        # 1.0.4 commit against the 1.0.5 commit (1.0.6 changed more pages since: see TestRelease106).
         before = _git_files(PRIVACY_BASE, 'views')
-        if before is None:
-            self.skipTest('git or commit %s not available' % PRIVACY_BASE)
+        if before is None or _git_files(LOADING_BASE, 'views') is None:
+            self.skipTest('git or commit %s / %s not available' % (PRIVACY_BASE, LOADING_BASE))
         changed = []
         for rel in before:
             name = os.path.basename(rel)[:-4]
-            if name.startswith('page_') and _git_blob(PRIVACY_BASE, rel).decode('utf-8') != _read(os.path.join(MODULE_DIR, rel)):
+            if name.startswith('page_') and _git_blob(PRIVACY_BASE, rel) != _git_blob(LOADING_BASE, rel):
                 changed.append(name)
         self.assertEqual(sorted(changed), sorted(_migration_constants('17.0.1.0.5')['CHANGED_PAGES']))
 
@@ -1922,6 +1939,400 @@ class TestRelease105(unittest.TestCase):
                 body.append(ast.dump(node))
             return '\n'.join(body).replace('1.0.%s arch' % version[-1], '1.0.X arch')
         self.assertEqual(normalised('17.0.1.0.5'), normalised('17.0.1.0.2'))
+
+
+# ------------------------------------------------------------------------------ 1.0.6 picture loading
+
+LOADING_BASE = '41df44b'  # mainTest commit of 1.0.5: the files before the loading changes
+CHANGED_PAGES_106 = (
+    'page_home', 'page_products', 'page_science', 'page_certifications', 'page_about', 'page_contact',
+    'page_press',
+) + SECTOR_PAGES
+# <img> attributes 1.0.6 changes, per file, in document order:
+# (index of the <img> in the file, file name, loading before, loading after, fetchpriority after).
+_SECTOR_FACTS_106 = [
+    (1, 'ico-shield-check.webp', None, 'eager', None),
+    (2, 'ico-check.webp', None, 'eager', None),
+    (3, 'ico-drop.webp', None, 'eager', None),
+]
+IMG_106 = {
+    'views/layout.xml': [(0, 'ico-email.webp', None, 'eager', None), (1, 'logo-blue.webp', None, 'eager', None)],
+    'views/page_home.xml': [(1, 'ico-coins.webp', None, 'eager', None), (2, 'ico-clock.webp', None, 'eager', None),
+                            (3, 'ico-leaf.webp', None, 'eager', None)],
+    'views/page_products.xml': [(1, 'ico-flask.webp', None, 'eager', None)],
+    'views/page_science.xml': [(0, 'lab-bench-flasks.webp', 'eager', 'eager', 'high'),
+                               (1, 'ico-molecule.webp', None, 'eager', None),
+                               (2, 'ico-shield-check.webp', 'lazy', 'eager', None),
+                               (3, 'ico-coins.webp', 'lazy', 'eager', None),
+                               (4, 'ico-leaf.webp', 'lazy', 'eager', None)],
+    # The 6 tier seals (same files as the 6 hero rings above them, already eager: no extra bytes).
+    'views/page_certifications.xml': [(7 + i, SEAL_FILE % tier, 'lazy', 'eager', None) for i, tier in enumerate(TIERS)],
+    'views/page_contact.xml': [(0, 'ico-phone.webp', None, 'eager', None), (1, 'ico-email.webp', None, 'eager', None),
+                               (2, 'ico-location.webp', None, 'eager', None)],
+}
+IMG_106.update({'views/%s.xml' % page: _SECTOR_FACTS_106 for page in SECTOR_PAGES})
+# CSS hero backgrounds preloaded from the <head> (page -> picture; the url() of its page CSS).
+PRELOAD_106 = {
+    'page_about': 'hero-bg-molecules-light.webp',
+    'page_press': 'hero-bg-press.webp',
+    'page_products': 'hero-bg-water-molecules.webp',
+}
+# Pages whose LCP is an <img> with fetchpriority="high" (the others: a preload, or text).
+FETCHPRIORITY_IMG_106 = {'page_home': 'hero-home-surface-cleaner.webp', 'page_science': 'lab-bench-flasks.webp'}
+FETCHPRIORITY_IMG_106.update({page: None for page in INDUSTRY_PAGES + SECTOR_PAGES})  # their .wks-hero-bg photo
+NO_FETCHPRIORITY_106 = ('page_certifications', 'page_contact')  # text is the largest paint
+# First-section pictures that may stay lazy: the /contact form-success check (hidden until a submission).
+LAZY_IN_HERO_OK = {('page_contact', 'ico-check.webp')}
+_IND16 = '\n' + ' ' * 16
+_IND32 = ' ' * 32
+_PANEL_COMMENT_106 = ('<!-- Hidden panels: their lazy pictures are fetched once the page has loaded (ksa_b2b.js, '
+                      '_warmHiddenImages). Not loading="eager": that slows the first paint (1.0.6). -->')
+_JS_106 = 'static/src/js/ksa_b2b.js'
+
+
+def _panel_106(start):
+    """(old, new): the 1.0.6 comment put on its own line above the hidden panel tag starting with `start`."""
+    return _IND32 + start, _IND32 + _PANEL_COMMENT_106 + '\n' + _IND32 + start
+
+
+def _preload_106(picture):
+    return ('<t t-call="website.layout">' + _IND16 + '<div id="wrap"',
+            '<t t-call="website.layout">'
+            + _IND16 + '<!-- 1.0.6: the hero background (the largest paint of the page) is a CSS background,'
+            + '\n' + ' ' * 21 + 'found only once the CSS bundle is parsed: preload it from the <head>. -->'
+            + _IND16 + '<t t-set="head">'
+            + '\n' + ' ' * 20 + '<link rel="preload" as="image" type="image/webp" fetchpriority="high" href="%s%s"/>'
+            % (IMG_URL, picture)
+            + _IND16 + '</t>'
+            + _IND16 + '<div id="wrap"')
+
+
+def _warm_method_106():
+    """The _warmHiddenImages method as it is in ksa_b2b.js now (checked on its own in TestRelease106)."""
+    found = re.findall(r'\n(    // Pictures of tab panels.*?\n    },\n\n)    destroy\(\) \{',
+                       _read(os.path.join(MODULE_DIR, _JS_106)), re.S)
+    return found[0] if len(found) == 1 else '<_warmHiddenImages method not found once in ksa_b2b.js>'
+
+
+_JS_FORMS_LINE = "   - forms: double-click guard. Sending is Odoo's s_website_form widget (mail.mail).\n"
+# Exactly the source text 1.0.6 changes besides the <img> attributes, as (old, new).
+TEXT_106 = {
+    'views/page_home.xml': [
+        _panel_106('<div class="wks-home-ind-panel" id="wks-home-ind-tr" '),
+        _panel_106('<div class="wks-glass wks-r-lg wks-home-press-feat" id="wks-home-press-2" '),
+    ],
+    'views/page_press.xml': [
+        _preload_106(PRELOAD_106['page_press']),
+        _panel_106('<article id="wks-press-ksa-panel-1" '),
+        _panel_106('<article id="wks-press-int-panel-1" '),
+    ],
+    'views/page_certifications.xml': [_panel_106('<div id="wks-certifications-panel-pollution" ')],
+    'views/page_about.xml': [_preload_106(PRELOAD_106['page_about'])],
+    'views/page_products.xml': [_preload_106(PRELOAD_106['page_products'])],
+    _JS_106: [
+        (_JS_FORMS_LINE, _JS_FORMS_LINE
+         + '   - after the page load: the lazy pictures of the dropdown and of the tab panels are switched to\n'
+         + '     eager, two at a time (a clicked tab shows its picture at once).\n'),
+        ('        return this._super(...arguments);\n    },\n\n    destroy() {',
+         '        this._warmHiddenImages();\n        return this._super(...arguments);\n    },\n\n'
+         + _warm_method_106() + '    destroy() {'),
+    ],
+}
+FILES_106 = sorted(set(IMG_106) | set(TEXT_106))
+
+
+def _tag_attr(tag, name):
+    found = re.search(r'\s%s="([^"]*)"' % name, tag)
+    return found.group(1) if found else None
+
+
+def _to_106(relpath, text):
+    """`text` (a 1.0.5 file) with exactly the 1.0.6 changes of `relpath` (other files unchanged)."""
+    changes = {change[0]: change[1:] for change in IMG_106.get(relpath, ())}
+    count = [0]
+
+    def edit(match):
+        index, tag = count[0], match.group(0)
+        count[0] += 1
+        if index not in changes:
+            return tag
+        name, old, new, priority = changes[index]
+        if 'src="%s%s"' % (IMG_URL, name) not in tag or _tag_attr(tag, 'loading') != old \
+                or _tag_attr(tag, 'fetchpriority') or not tag.endswith('/>'):
+            raise AssertionError('%s: <img> #%s is not the 1.0.5 %s (loading=%s): %s' % (relpath, index, name, old, tag))
+        if old:
+            tag = tag.replace(' loading="%s"' % old, ' loading="%s"' % new)
+        else:
+            tag = tag[:-2] + ' loading="%s"/>' % new
+        if priority:
+            tag = tag[:-2] + ' fetchpriority="%s"/>' % priority
+        return tag
+    text = re.sub(r'<img\b[^>]*>', edit, text)
+    if changes and max(changes) >= count[0]:
+        raise AssertionError('%s: only %s <img> in the 1.0.5 text' % (relpath, count[0]))
+    for old, new in TEXT_106.get(relpath, ()):
+        if text.count(old) != 1:
+            raise AssertionError('%s: 1.0.6 source text found %s times: %s' % (relpath, text.count(old), old[:90]))
+        text = text.replace(old, new)
+    return text
+
+
+def _wrap(root):
+    found = [el for el in root.iter('div') if el.get('id') == 'wrap']
+    assert len(found) == 1
+    return found[0]
+
+
+def _page_names():
+    return sorted(os.path.basename(p)[:-4] for p in _files('views', ('.xml',)) if os.path.basename(p).startswith('page_'))
+
+
+class TestRelease106(unittest.TestCase):
+    """1.0.6: pictures that showed up late (sa.wayakit.com slower than mx.wayakit.com). First-viewport
+    pictures eager, one high-priority fetch per page (LCP picture or CSS hero preload), hidden tab panel
+    pictures lazy in the HTML and warmed by ksa_b2b.js after the load event; migration resets 19 pages."""
+
+    def test_22_pages(self):
+        self.assertEqual(len(_page_names()), 22)
+        self.assertEqual(set(CHANGED_PAGES_106) | set(INDUSTRY_PAGES), set(_page_names()))
+
+    def test_only_the_loading_lines_changed(self):
+        # Against 1.0.5 (git 41df44b): applying exactly IMG_106 / TEXT_106 gives every current file; the
+        # manifest only changes its version; the only new file is the 1.0.6 migration.
+        tracked = _git_files(LOADING_BASE)
+        if tracked is None:
+            self.skipTest('git or commit %s not available' % LOADING_BASE)
+        changed = []
+        for rel in tracked:
+            if rel.startswith('tests/'):
+                continue
+            before = _git_blob(LOADING_BASE, rel)
+            path = os.path.join(MODULE_DIR, rel)
+            self.assertTrue(os.path.isfile(path), '%s deleted' % rel)
+            current = _read(path, 'rb')
+            if rel == '__manifest__.py':
+                self.assertEqual(before.replace(b"'17.0.1.0.5'", b"'17.0.1.0.6'"), current, rel)
+            elif rel in FILES_106:
+                self.assertEqual(_to_106(rel, before.decode('utf-8')), current.decode('utf-8'), rel)
+            else:
+                self.assertEqual(before, current, rel)
+            if before != current:
+                changed.append(rel)
+        self.assertEqual(sorted(changed), sorted(['__manifest__.py'] + FILES_106))
+        self.assertEqual(len(FILES_106), 21, 'layout.xml + 7 pages + 12 sector pages + ksa_b2b.js')
+        on_disk = set()
+        for root, dirs, names in os.walk(MODULE_DIR):
+            dirs[:] = [d for d in dirs if d not in ('__pycache__', 'claude-docs', 'tests')]
+            on_disk |= {os.path.relpath(os.path.join(root, n), MODULE_DIR) for n in names}
+        on_disk.discard('CLAUDE.md')
+        self.assertEqual(sorted(on_disk - set(tracked)), ['migrations/17.0.1.0.6/post-migrate.py'])
+
+    def test_every_listed_change_hit(self):
+        # Counts as rendered by the source: 2 layout + 3 home + 1 products + 5 science + 6 certifications
+        # + 3 contact + 36 sector pictures; 5 panel comments, 3 preloads.
+        self.assertEqual(sum(len(v) for v in IMG_106.values()), 56)
+        self.assertEqual(sum(_read(os.path.join(MODULE_DIR, rel)).count(_PANEL_COMMENT_106) for rel in TEXT_106), 5)
+        self.assertEqual(sum(_read(os.path.join(MODULE_DIR, 'views', p + '.xml')).count('rel="preload"')
+                             for p in _page_names()), 3)
+
+    def test_first_viewport_pictures_not_lazy(self):
+        # Every picture of the first section of each page (the hero; /press: the featured article, its hero
+        # is a CSS background) and of the header top bar / logo is eager. Lazy there means "requested after
+        # layout", the 200-700 ms blank boxes measured on the live site.
+        for page in _page_names():
+            sections = [el for el in _wrap(_view(page)) if el.tag == 'section']
+            first = sections[0] if list(sections[0].iter('img')) else sections[1]
+            imgs = list(first.iter('img'))
+            self.assertTrue(imgs, page)
+            for img in imgs:
+                if (page, _src_name(img)) in LAZY_IN_HERO_OK:
+                    self.assertIsNone(img.get('loading'), page)
+                    continue
+                self.assertEqual(img.get('loading'), 'eager', '%s: %s' % (page, _src_name(img)))
+        layout = _view('layout')
+        for name in ('logo-blue.webp', 'ico-email.webp'):
+            imgs = [img for img in layout.iter('img') if _src_name(img) == name]
+            self.assertEqual(len(imgs), 1, name)
+            self.assertEqual(imgs[0].get('loading'), 'eager', name)
+        # The sector facts icons right under the hero (second section) too.
+        for page in SECTOR_PAGES:
+            facts = [el for el in _view(page).iter('div') if 'wks-sector-facts-grid' in _classes(el)]
+            self.assertEqual(len(facts), 1, page)
+            self.assertEqual([img.get('loading') for img in facts[0].iter('img')], ['eager'] * 3, page)
+
+    def test_hidden_panel_pictures_lazy_and_warmed_by_the_js(self):
+        # A picture inside a hidden element is only fetched by ksa_b2b.js (selector [data-wks-panel] img):
+        # it must sit in a [data-wks-panel] and stay lazy (eager in the HTML = downloaded with the first
+        # paint, +1.7 s on Fast 3G for /home, measured by the developer).
+        counts = {}
+        for page in _page_names():
+            root = _view(page)
+            parents = _parents(root)
+            for img in root.iter('img'):
+                node, hidden, panel = img, False, False
+                while node in parents:
+                    node = parents[node]
+                    hidden = hidden or node.get('hidden') is not None
+                    panel = panel or node.get('data-wks-panel') is not None
+                if hidden:
+                    self.assertTrue(panel, '%s: %s hidden outside a [data-wks-panel]' % (page, _src_name(img)))
+                    self.assertEqual(img.get('loading'), 'lazy', '%s: %s' % (page, _src_name(img)))
+                    counts[page] = counts.get(page, 0) + 1
+        self.assertEqual(counts, {'page_home': 10, 'page_press': 11, 'page_certifications': 4})
+        # Industries dropdown icons (header): no loading attribute, so Odoo renders them lazy, which the
+        # JS selector .wks-dd-menu img[loading='lazy'] matches.
+        menus = [el for el in _view('layout').iter('div') if 'wks-dd-menu' in _classes(el)]
+        self.assertEqual(len(menus), 1)
+        icons = list(menus[0].iter('img'))
+        self.assertEqual(len(icons), 6)
+        self.assertEqual({img.get('loading') for img in icons}, {None})
+
+    def test_js_warms_the_hidden_pictures(self):
+        js = _read(os.path.join(MODULE_DIR, _JS_106))
+        start = re.search(r'\n    start\(\) \{\n(.*?)\n    \},\n', js, re.S).group(1)
+        lines = [line.strip() for line in start.splitlines()]
+        # Called once from start(), after _cleanups / _resets exist, before the super call.
+        self.assertEqual(lines.count('this._warmHiddenImages();'), 1)
+        self.assertLess(lines.index('this._resets = [];'), lines.index('this._warmHiddenImages();'))
+        self.assertLess(lines.index('this._warmHiddenImages();'), lines.index('return this._super(...arguments);'))
+        method = _warm_method_106()
+        self.assertTrue(method.startswith('    // Pictures of tab panels'), method[:80])
+        self.assertIn('''".wks-dd-menu img[loading='lazy'], [data-wks-panel] img[loading='lazy']"''', method)
+        self.assertIn('const WARM_PARALLEL = 2;', method)
+        self.assertIn('img.loading = "eager";', method)
+        # Put back to lazy on destroy (entering the editor), so "eager" is never saved into a page.
+        self.assertIn('this._resets.push(() => (img.loading = "lazy"));', method)
+        self.assertIn('this._cleanups.push(() => (queue.length = 0));', method)
+        # The next picture starts when one loads OR fails (a 404 must not stop the queue).
+        self.assertIn('img.addEventListener("load", next, { once: true });', method)
+        self.assertIn('img.addEventListener("error", next, { once: true });', method)
+        # Only after the load event (never competes with the first paint).
+        self.assertIn('if (document.readyState === "complete") {', method)
+        self.assertIn('this._on(window, "load", warm);', method)
+        self.assertIn('_on(target, type, handler) {', js)
+        # destroy() runs the cleanups first, then the resets.
+        destroy = re.search(r'\n    destroy\(\) \{\n(.*?)\n    \},\n', js, re.S).group(1)
+        self.assertLess(destroy.index('_cleanups'), destroy.index('_resets'))
+
+    def test_one_high_priority_fetch_per_page(self):
+        for page in _page_names():
+            text = _read(os.path.join(MODULE_DIR, 'views', page + '.xml'))
+            root = _view(page)
+            high_imgs = [img for img in root.iter('img') if img.get('fetchpriority')]
+            links = [link for link in root.iter('link') if link.get('fetchpriority')]
+            self.assertEqual(text.count('fetchpriority='), len(high_imgs) + len(links), page)
+            for el in high_imgs + links:
+                self.assertEqual(el.get('fetchpriority'), 'high', page)
+            if page in NO_FETCHPRIORITY_106:
+                self.assertEqual(high_imgs + links, [], page)
+            elif page in PRELOAD_106:
+                self.assertEqual((len(high_imgs), len(links)), (0, 1), page)
+            else:
+                self.assertIn(page, FETCHPRIORITY_IMG_106)
+                self.assertEqual((len(high_imgs), len(links)), (1, 0), page)
+                img = high_imgs[0]
+                self.assertEqual(img.get('loading'), 'eager', page)
+                expected = FETCHPRIORITY_IMG_106[page]
+                if expected:
+                    self.assertEqual(_src_name(img), expected, page)
+                else:  # industry / sector: the full-bleed hero photo, the page's first picture
+                    self.assertIn('wks-hero-bg', _classes(img), page)
+                    self.assertIs(next(root.iter('img')), img, page)
+
+    def test_preloads_are_the_css_hero_backgrounds(self):
+        for page, picture in PRELOAD_106.items():
+            root = _view(page)
+            call = root.find('.//template/t')
+            self.assertEqual(call.get('t-call'), 'website.layout', page)
+            heads = [el for el in call if el.tag == 't' and el.get('t-set') == 'head']
+            self.assertEqual(len(heads), 1, page)
+            self.assertIs(list(call)[0], heads[0], '%s: the head block comes before #wrap' % page)
+            links = list(heads[0])
+            self.assertEqual(len(links), 1, page)
+            self.assertEqual(links[0].attrib, {'rel': 'preload', 'as': 'image', 'type': 'image/webp',
+                                               'fetchpriority': 'high', 'href': IMG_URL + picture}, page)
+            self.assertTrue(os.path.isfile(os.path.join(IMG_DIR, picture)), picture)
+            key = page.split('_', 1)[1]
+            css = _read(os.path.join(MODULE_DIR, 'static', 'src', 'css', 'pages', key + '.css'))
+            self.assertEqual(_page_images(css), [picture], '%s.css: its only background is the preloaded one' % key)
+            self.assertNotIn(picture, ''.join(_page_images(_read(os.path.join(MODULE_DIR, 'views', page + '.xml'))
+                                                           .replace(IMG_URL + picture + '"/>', ''))), page)
+        # No other page preloads anything.
+        for page in _page_names():
+            if page not in PRELOAD_106:
+                self.assertEqual(list(_view(page).iter('link')), [], page)
+
+    def test_sector_and_industry_generators_agree(self):
+        # The sector generator now emits the facts icons eager; the 12 sector bodies are exactly what it
+        # renders (stubs are not in the repo: compare the generated #wrap body only). Out of git: optional.
+        gen = os.path.join(MODULE_DIR, 'claude-docs', 'gen', 'sector_gen.py')
+        if not os.path.isfile(gen):
+            self.skipTest('claude-docs/gen/sector_gen.py not here (out of git)')
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('wks_sector_gen', gen)
+        module = importlib.util.module_from_spec(spec)
+        sys.dont_write_bytecode = True
+        spec.loader.exec_module(module)
+        self.assertEqual(len(module.PAGES), 12)
+        for key, data in module.PAGES.items():
+            body = '\n'.join(' ' * 20 + line for line in module.body(data))
+            self.assertIn('loading="eager"/></span><div class="wks-sector-fact-text">', body, key)
+            self.assertIn(body, _read(os.path.join(MODULE_DIR, 'views', 'page_sector_%s.xml' % key)), key)
+
+    def test_migration_106_declares_the_changed_pages(self):
+        path, text = _migration('17.0.1.0.6')
+        tree = ast.parse(text)
+        pages = tuple(_migration_constants('17.0.1.0.6')['CHANGED_PAGES'])
+        self.assertEqual(len(pages), len(set(pages)), 'duplicate in CHANGED_PAGES')
+        self.assertEqual(sorted(pages), sorted(CHANGED_PAGES_106), path)
+        self.assertEqual(len(pages), 19)
+        for page in INDUSTRY_PAGES:
+            self.assertNotIn(page, pages, 'industry pages did not change: their editor edits must stay')
+        self.assertIn('migrate', [n.name for n in tree.body if isinstance(n, ast.FunctionDef)])
+        self.assertIn('"wayakit_website_ksa_b2b: %s page views reset to the 1.0.6 arch", len(views)', text)
+        self.assertEqual(len(re.findall(r'reset to the 1\.0\.\d arch', text)), 1, 'log line copied without the new version')
+        for page in pages:
+            self.assertEqual(_view(page).find('.//template').get('id'), page)
+            self.assertIn('noupdate="1"', _read(os.path.join(MODULE_DIR, 'views', page + '.xml')), page)
+        self.assertNotIn('layout', pages)
+        self.assertNotIn('noupdate="1"', _read(os.path.join(MODULE_DIR, 'views', 'layout.xml')))
+
+    def test_migration_106_resets_exactly_the_changed_pages(self):
+        before = _git_files(LOADING_BASE, 'views')
+        if before is None:
+            self.skipTest('git or commit %s not available' % LOADING_BASE)
+        changed = []
+        for rel in before:
+            name = os.path.basename(rel)[:-4]
+            if name.startswith('page_') and _git_blob(LOADING_BASE, rel).decode('utf-8') != _read(os.path.join(MODULE_DIR, rel)):
+                changed.append(name)
+        self.assertEqual(sorted(changed), sorted(_migration_constants('17.0.1.0.6')['CHANGED_PAGES']))
+
+    def test_migration_106_has_the_102_logic(self):
+        def normalised(version):
+            tree = ast.parse(_migration(version)[1])
+            body = []
+            for node in tree.body:
+                if isinstance(node, ast.Assign) and getattr(node.targets[0], 'id', '') == 'CHANGED_PAGES':
+                    continue
+                if isinstance(node, ast.FunctionDef) and node.body and isinstance(node.body[0], ast.Expr) \
+                        and isinstance(node.body[0].value, ast.Constant) and isinstance(node.body[0].value.value, str):
+                    node.body = node.body[1:]
+                body.append(ast.dump(node))
+            return '\n'.join(body).replace('1.0.%s arch' % version[-1], '1.0.X arch')
+        self.assertEqual(normalised('17.0.1.0.6'), normalised('17.0.1.0.2'))
+
+    def test_to_106_rejects_a_wrong_base(self):
+        # The helper must fail loudly, not pass silently, when the 1.0.5 text is not what it expects.
+        home = _git_blob(LOADING_BASE, 'views/page_home.xml')
+        if home is None:
+            self.skipTest('git or commit %s not available' % LOADING_BASE)
+        home = home.decode('utf-8')
+        with self.assertRaises(AssertionError):
+            _to_106('views/page_home.xml', home.replace('ico-clock.webp', 'ico-other.webp', 1))
+        with self.assertRaises(AssertionError):  # already 1.0.6
+            _to_106('views/page_home.xml', _to_106('views/page_home.xml', home))
+        self.assertEqual(_to_106('views/page_industry_industrial.xml', 'unchanged'), 'unchanged')
 
 
 class TestCrossChecks(unittest.TestCase):
@@ -2002,6 +2413,13 @@ TESTS = {
                      'test_every_new_tab_link_has_noopener', 'test_only_the_privacy_lines_changed',
                      'test_migration_105_declares_only_home_and_contact',
                      'test_migration_105_resets_exactly_the_changed_pages', 'test_migration_105_has_the_102_logic'],
+    TestRelease106: ['test_22_pages', 'test_only_the_loading_lines_changed', 'test_every_listed_change_hit',
+                     'test_first_viewport_pictures_not_lazy', 'test_hidden_panel_pictures_lazy_and_warmed_by_the_js',
+                     'test_js_warms_the_hidden_pictures', 'test_one_high_priority_fetch_per_page',
+                     'test_preloads_are_the_css_hero_backgrounds', 'test_sector_and_industry_generators_agree',
+                     'test_migration_106_declares_the_changed_pages',
+                     'test_migration_106_resets_exactly_the_changed_pages', 'test_migration_106_has_the_102_logic',
+                     'test_to_106_rejects_a_wrong_base'],
     TestCrossChecks: ['test_same_article'],
 }
 
