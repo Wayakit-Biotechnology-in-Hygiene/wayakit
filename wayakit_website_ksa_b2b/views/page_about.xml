@@ -9,6 +9,11 @@
     <data noupdate="1">
         <template id="page_about" name="WAYAKIT B2B KSA · About us">
             <t t-call="website.layout">
+                <!-- 1.0.6: the hero background (the largest paint of the page) is a CSS background,
+                     found only once the CSS bundle is parsed: preload it from the <head>. -->
+                <t t-set="head">
+                    <link rel="preload" as="image" type="image/webp" fetchpriority="high" href="/wayakit_website_ksa_b2b/static/src/img/hero-bg-molecules-light.webp"/>
+                </t>
                 <div id="wrap" class="oe_structure wks wks-p-about">
 
                   <!-- HERO (light molecules background: about.css) -->

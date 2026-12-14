@@ -8,6 +8,8 @@
    - [data-wks-modes]: request-type toggle of a form, [data-wks-mode="k"] buttons show the
      [data-wks-solo="k"] blocks; hidden "subject" inputs of the other modes are disabled.
    - forms: double-click guard. Sending is Odoo's s_website_form widget (mail.mail).
+   - after the page load: the lazy pictures of the dropdown and of the tab panels are switched to
+     eager, two at a time (a clicked tab shows its picture at once).
    Page files (js/pages/*.js) only add what a single page needs. */
 
 import publicWidget from "@web/legacy/js/public/public_widget";
@@ -27,7 +29,49 @@ publicWidget.registry.WksB2bKsa = publicWidget.Widget.extend({
         if (this.el.querySelector(".wks-nav")) {
             this._initNav();
         }
+        this._warmHiddenImages();
         return this._super(...arguments);
+    },
+
+    // Pictures of tab panels and of the Industries dropdown are lazy (Odoo renders every <img>
+    // without a loading attribute as lazy): the browser only asks for them once they are shown,
+    // so a clicked tab stayed an empty box for 0.5-3 s. Fetching them all with the page is worse
+    // on a slow line: loading="eager" in the page delayed the first paint (+1.7 s on Fast 3G for
+    // /home), and switching all of them at the load event (1.3 MB on /home) starved the pictures
+    // the reader scrolls to. So after the load event they switch to eager WARM_PARALLEL at a time,
+    // in page order. Put back on destroy: the editor saves the DOM as it is (1.0.6).
+    _warmHiddenImages() {
+        const WARM_PARALLEL = 2;
+        const queue = [...this.el.querySelectorAll(".wks-dd-menu img[loading='lazy'], [data-wks-panel] img[loading='lazy']")];
+        if (!queue.length) {
+            return;
+        }
+        const next = () => {
+            const img = queue.shift();
+            if (!img) {
+                return;
+            }
+            if (img.complete) {
+                // Already shown and loaded (e.g. the first panel, or a tab clicked meanwhile).
+                next();
+                return;
+            }
+            img.addEventListener("load", next, { once: true });
+            img.addEventListener("error", next, { once: true });
+            img.loading = "eager";
+            this._resets.push(() => (img.loading = "lazy"));
+        };
+        const warm = () => {
+            for (let i = 0; i < WARM_PARALLEL; i++) {
+                next();
+            }
+        };
+        this._cleanups.push(() => (queue.length = 0));
+        if (document.readyState === "complete") {
+            warm();
+        } else {
+            this._on(window, "load", warm);
+        }
     },
 
     destroy() {

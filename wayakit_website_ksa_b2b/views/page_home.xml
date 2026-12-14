@@ -28,21 +28,21 @@
                             </div>
                             <div class="wks-grid wks-home-hero-cards">
                                 <div class="wks-glass wks-hover wks-home-benefit">
-                                    <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-coins.webp" alt="" aria-hidden="true" width="46" height="46"/></span>
+                                    <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-coins.webp" alt="" aria-hidden="true" width="46" height="46" loading="eager"/></span>
                                     <div class="wks-home-benefit-text">
                                         <div class="wks-home-benefit-title">Lower cost</div>
                                         <div class="wks-home-benefit-desc">Less labor, water and chemicals. SGS cut cleaning costs by 39%.</div>
                                     </div>
                                 </div>
                                 <div class="wks-glass wks-hover wks-home-benefit">
-                                    <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-clock.webp" alt="" aria-hidden="true" width="46" height="46"/></span>
+                                    <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-clock.webp" alt="" aria-hidden="true" width="46" height="46" loading="eager"/></span>
                                     <div class="wks-home-benefit-text">
                                         <div class="wks-home-benefit-title">Higher efficiency</div>
                                         <div class="wks-home-benefit-desc">Clean and disinfect in one waterless step: 99.999% in 30 seconds.</div>
                                     </div>
                                 </div>
                                 <div class="wks-glass wks-hover wks-home-benefit">
-                                    <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-leaf.webp" alt="" aria-hidden="true" width="46" height="46"/></span>
+                                    <span class="wks-blob"><img src="/wayakit_website_ksa_b2b/static/src/img/ico-leaf.webp" alt="" aria-hidden="true" width="46" height="46" loading="eager"/></span>
                                     <div class="wks-home-benefit-text">
                                         <div class="wks-home-benefit-title">Sustainability you can verify</div>
                                         <div class="wks-home-benefit-desc">93% biodegradable, quat-free, with evidence for your ESG reports.</div>
@@ -124,6 +124,7 @@
                                     </div>
                                 </div>
 
+                                <!-- Hidden panels: their lazy pictures are fetched once the page has loaded (ksa_b2b.js, _warmHiddenImages). Not loading="eager": that slows the first paint (1.0.6). -->
                                 <div class="wks-home-ind-panel" id="wks-home-ind-tr" role="tabpanel" aria-labelledby="wks-home-tab-tr" data-wks-panel="tr" hidden="hidden">
                                     <img class="wks-home-ind-img" src="/wayakit_website_ksa_b2b/static/src/img/sector-transportation.webp" alt="Fleet of vans and a bus" width="1600" height="900" loading="lazy"/>
                                     <div class="wks-glass wks-home-ind-card">
@@ -289,6 +290,7 @@
                                         </div>
                                     </div>
                                 </div>
+                                <!-- Hidden panels: their lazy pictures are fetched once the page has loaded (ksa_b2b.js, _warmHiddenImages). Not loading="eager": that slows the first paint (1.0.6). -->
                                 <div class="wks-glass wks-r-lg wks-home-press-feat" id="wks-home-press-2" role="tabpanel" aria-labelledby="wks-home-ptab-2" data-wks-panel="p2" hidden="hidden">
                                     <div class="wks-home-press-inner">
                                         <div class="wks-home-press-pic"><img src="/wayakit_website_ksa_b2b/static/src/img/press-arab-news-esg-leadership.webp" alt="Building with a planted green roof beside a road, from the Arab News article" width="960" height="501" loading="lazy"/></div>
