@@ -16,18 +16,14 @@
         </field>
     </record>
 
-    <!-- The native "Amazon Reference" column is debug-only: show it as an optional column.
-         Tags (hidden by default in Odoo) shown by default so "Amazon Order KSA" is visible in the
-         Quotations and Orders lists (both derive from sale.sale_order_tree). -->
+    <!-- Tags (hidden by default in Odoo) shown by default so "Amazon Order KSA" is visible in the
+         Quotations and Orders lists (both derive from sale.sale_order_tree). The native
+         "Amazon Reference" column stays as sale_amazon leaves it (debug-only, hidden). -->
     <record id="sale_order_tree_amazon" model="ir.ui.view">
         <field name="name">sale.order.tree.wayakit.amazon</field>
         <field name="model">sale.order</field>
         <field name="inherit_id" ref="sale_amazon.sale_order_tree"/>
         <field name="arch" type="xml">
-            <field name="amazon_order_ref" position="attributes">
-                <attribute name="groups"></attribute>
-                <attribute name="optional">show</attribute>
-            </field>
             <field name="tag_ids" position="attributes">
                 <attribute name="optional">show</attribute>
             </field>
