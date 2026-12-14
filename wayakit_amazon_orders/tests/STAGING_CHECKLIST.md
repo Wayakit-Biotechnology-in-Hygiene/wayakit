@@ -35,8 +35,8 @@ On 2026-12-14 prod had 13 Amazon orders (S02995–S03007), all FBA, all "To invo
 1. Company ZATCA mode → sandbox. Create parameter `wayakit_amazon_orders.auto_post_invoices` = `True`.
 2. New Amazon order (C.1) or a reset-to-draft one via D → invoice **Posted**, simplified (B2C) invoice,
    accepted by the ZATCA sandbox.
-3. Force an error (e.g. archive the sales journal's sequence is NOT acceptable — instead use a
-   product with no income account): note on the order "could not be posted", invoice stays draft.
+3. If an invoice cannot be posted: note on the order "could not be posted", invoice stays draft,
+   the order import is not affected.
 
 ## F. Connector not affected
 1. Amazon → Sync orders: orders still import, no traceback in the odoo.sh log.
