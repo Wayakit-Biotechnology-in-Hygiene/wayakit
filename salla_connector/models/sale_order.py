@@ -2004,11 +2004,15 @@ class SaleOrder(models.Model):
                                         self.salla_backend_id.completed_delay_minutes)
 
     def _salla_completed_scope(self):
-        """Keyword args of mapping.completed_applies for this order (cutoff, pickup)."""
+        """Keyword args of mapping.completed_applies for this order (cutoff, pickup,
+        KAUST). KAUST is read from the delivery contact as it is now: an address changed
+        to/from Thuwal before the push is honoured."""
         self.ensure_one()
+        ship = self.sudo().partner_shipping_id or self.sudo().partner_id
         return {"order_date": self.date_order,
                 "completed_from": self.salla_backend_id.completed_from,
-                "delivery_method": self.salla_delivery_method or ""}
+                "delivery_method": self.salla_delivery_method or "",
+                "kaust": mapping.is_kaust(ship.city, ship.street2, ship.zip)}
 
     def _salla_completed_decision(self, now=None):
         """mapping.completed_push_decision; `now` None = no delay nor address hold (the

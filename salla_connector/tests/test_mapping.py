@@ -9119,6 +9119,50 @@ def test_upload_token_wait_after_run_start_static():
     assert "salla_upload_next_try = now return" not in flat
 
 
+# ------------------------------------------------------------- KAUST: no Aramex waybill
+def test_is_kaust_city_spellings():
+    for city in ("Towal", " towal ", "TOWAL", "Thuwal", "Al Thuwal", "thuwal, KAUST",
+                 "\u062b\u0648\u0644", "\u0627\u0644\u062b\u0648\u0644", "KAUST",
+                 "\u0643\u0627\u0648\u0633\u062a"):
+        assert mapping.is_kaust(city) is True, city
+    for city in ("Riyadh", "Jeddah", "Dammam", "", None, False, "Tabuk", "Taif",
+                 "Towalla", "Khobar", "\u0645\u0643\u0629 \u0627\u0644\u0645\u0643\u0631\u0645\u0629"):
+        assert mapping.is_kaust(city) is False, city
+
+
+def test_is_kaust_district_and_zip():
+    district = ("Al Tahwol Rd, \u062c\u0627\u0645\u0639\u0629 \u0627\u0644\u0645\u0644\u0643 "
+                "\u0639\u0628\u062f\u0627\u0644\u0644\u0647 \u0644\u0644\u0639\u0644\u0648\u0645 "
+                "\u0648\u0627\u0644\u062a\u0642\u0646\u064a\u0629")
+    assert mapping.is_kaust("Jeddah", district) is True
+    assert mapping.is_kaust("", "King Abdullah University of Science") is True
+    assert mapping.is_kaust("", "", "23955") is True
+    assert mapping.is_kaust("", "", " 23955 ") is True
+    assert mapping.is_kaust("Jeddah", "Al Rawdah", "23434") is False
+    assert mapping.is_kaust("Riyadh", "King Abdullah Rd", "12271") is False
+
+
+def test_completed_skipped_for_kaust():
+    assert mapping.completed_applies(NOW, NOW - timedelta(days=1)) is True
+    assert mapping.completed_applies(NOW, NOW - timedelta(days=1), kaust=True) is False
+    assert mapping.completed_push_decision("sale", "in_progress", "", kaust=True,
+                                           **_SC) == "skip"
+    assert mapping.completed_push_decision("sale", "in_progress", "", **_SC) == "push"
+    # shipped push of a KAUST order sends "shipped" only (no "completed" first)
+    assert mapping.push_steps("shipped", "in_progress", "", kaust=True, **_SC) == ["shipped"]
+    assert mapping.push_steps("shipped", "in_progress", "", **_SC) == ["completed", "shipped"]
+    # no "no waybill yet" alert for KAUST
+    assert mapping.waybill_hold_alert("sale", "in_progress", "", [], kaust=True,
+                                      **_SC) is False
+    assert mapping.waybill_hold_alert("sale", "in_progress", "", [], **_SC) is True
+
+
+def test_kaust_wiring_static():
+    src = open(os.path.join(os.path.dirname(__file__), "..", "models", "sale_order.py"),
+               encoding="utf-8").read()
+    assert '"kaust": mapping.is_kaust(ship.city, ship.street2, ship.zip)' in src
+
+
 if __name__ == "__main__":
     for fn in [test_signature_valid, test_signature_wrong_secret,
                test_signature_tampered_one_byte, test_signature_missing_or_empty_header,
@@ -9468,7 +9512,12 @@ if __name__ == "__main__":
                test_upload_wake_at_after_run_start,
                test_zatca_wake_wiring_static,
                test_flush_outside_try_static,
-               test_upload_token_wait_after_run_start_static]:
+               test_upload_token_wait_after_run_start_static,
+               # KAUST: no Aramex waybill (17.0.6.2.2)
+               test_is_kaust_city_spellings,
+               test_is_kaust_district_and_zip,
+               test_completed_skipped_for_kaust,
+               test_kaust_wiring_static]:
         fn()
         print(fn.__name__, "OK")
     print("all passed")
