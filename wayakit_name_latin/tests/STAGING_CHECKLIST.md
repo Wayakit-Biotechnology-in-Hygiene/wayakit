@@ -66,14 +66,21 @@ for `anthropic` from `requirements.txt`. If it is missing, the module refuses to
 
 ## F. Errors do not burn attempts
 
-1. Set `wayakit_name_latin.model` to `claude-does-not-exist` → run → log "request rejected
-   (HTTP 400…)"; contacts keep `Latin name attempts` at 0. Put the model back.
+1. Set `wayakit_name_latin.model` to `claude-does-not-exist` → run → log "API error HTTP 404"
+   (an unknown model is a 404, not a 400); contacts keep `Latin name attempts` at 0. Put the model back.
 2. Empty `api_key` → run → log "system parameter … is empty", nothing else.
 
 ## G. Optional: cheaper model
 
 Set `wayakit_name_latin.model` = `claude-haiku-5-5` and repeat B on a few contacts; compare
 the spelling with Opus 5.5.
+
+## Result 2026-12-14 (staging maintest-44027223, build b7498ee)
+
+A, B, C, D, F: OK. E: trigger OK (Arabic rename → cron ran within a minute); the real Salla
+import path was not exercised. G not run. 27 contacts filled with Opus 5.5 (e.g. فاطمه احمد →
+Fatimah Ahmed, بسمه المعلم → Basmah Almualem). Fix found on the way: odoo.sh's old `brotli`
+breaks httpx2 decoding → the client asks for gzip (`b7498ee`).
 
 ## Clean up
 
