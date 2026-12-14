@@ -5,7 +5,7 @@
                "only if wayakit_amazon_orders.auto_post_invoices is True). No stock touched, "
                "nothing sent to Amazon.",
     "category": "Sales/Sales",
-    "version": "17.0.1.2.0",
+    "version": "17.0.1.2.1",
     "author": "Wayakit",
     "website": "https://wayakit.com",
     "license": "LGPL-3",
