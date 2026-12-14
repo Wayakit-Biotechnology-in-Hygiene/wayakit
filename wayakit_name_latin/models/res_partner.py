@@ -198,7 +198,12 @@ class ResPartner(models.Model):
         if not companies:
             _logger.info("wayakit_name_latin: no Salla backend, nothing to do")
             return
-        client = anthropic.Anthropic(api_key=conf["api_key"], timeout=120.0, max_retries=2)
+        # No brotli: odoo.sh ships an old 'brotli' package whose Decompressor.process()
+        # does not take the keyword httpx2 passes, so a br-compressed answer fails to
+        # decode (APIConnectionError after HTTP 200). gzip works everywhere.
+        client = anthropic.Anthropic(
+            api_key=conf["api_key"], timeout=120.0, max_retries=2,
+            default_headers={"Accept-Encoding": "gzip, deflate"})
         auto_commit = not getattr(threading.current_thread(), "testing", False)
         Partner = self.sudo().with_context(active_test=False)
         done_ids = set()
@@ -232,8 +237,8 @@ class ResPartner(models.Model):
                                 e.status_code)
                 break
             except anthropic.APIConnectionError as e:
-                _logger.warning("wayakit_name_latin: cannot reach the API (%s), stopping "
-                                "this run", type(e).__name__)
+                _logger.warning("wayakit_name_latin: cannot reach the API (%s: %r), "
+                                "stopping this run", type(e).__name__, e.__cause__)
                 break
             results = logic.parse_response(text, index) if text else {}
             if reason:
