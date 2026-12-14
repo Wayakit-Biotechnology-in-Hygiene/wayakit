@@ -1,22 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
-    <!-- Action menu of the sales order list/form: create the invoices of the selected Amazon orders. -->
-    <record id="action_create_amazon_invoices" model="ir.actions.server">
-        <field name="name">Create Amazon invoices</field>
+    <!-- By hand only (Settings > Technical > Server Actions > Run): invoice the Amazon orders
+         imported before this module existed. Not in the Action menu. -->
+    <record id="action_invoice_pending_amazon_orders" model="ir.actions.server">
+        <field name="name">Amazon: invoice pending Amazon orders (all dates)</field>
         <field name="model_id" ref="sale.model_sale_order"/>
-        <field name="binding_model_id" ref="sale.model_sale_order"/>
-        <field name="binding_view_types">list,form</field>
-        <field name="groups_id" eval="[(4, ref('account.group_account_invoice'))]"/>
+        <field name="groups_id" eval="[(4, ref('base.group_system'))]"/>
         <field name="state">code</field>
-        <field name="code">action = records.action_wk_create_amazon_invoices()</field>
+        <field name="code">action = model._wk_invoice_all_pending_amazon_orders()</field>
     </record>
 
-    <!-- Re-run the tag backfill by hand (Settings > Technical > Server Actions > Run). -->
+    <!-- Re-run the tag backfill by hand. -->
     <record id="action_backfill_amazon_tag" model="ir.actions.server">
         <field name="name">Amazon: tag existing Amazon orders</field>
         <field name="model_id" ref="sale.model_sale_order"/>
         <field name="groups_id" eval="[(4, ref('base.group_system'))]"/>
         <field name="state">code</field>
-        <field name="code">action = model._wk_backfill_amazon_tag(notify=True)</field>
+        <field name="code">model._wk_backfill_amazon_tag()</field>
     </record>
 </odoo>
