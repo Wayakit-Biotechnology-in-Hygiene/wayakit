@@ -4,7 +4,7 @@
                "Salla with an Arabic name get a Latin spelling generated with the Claude "
                "API; a hand correction always wins.",
     "category": "Sales/Sales",
-    "version": "17.0.1.0.0",
+    "version": "17.0.1.0.1",
     "author": "Wayakit",
     "website": "https://wayakit.com",
     "license": "LGPL-3",

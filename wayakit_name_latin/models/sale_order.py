@@ -14,10 +14,10 @@ class SaleOrder(models.Model):
     # Editable from the order: writing here writes the contact, so it counts as a
     # hand correction (res.partner.write) and the scheduled action leaves it alone.
     partner_name_latin = fields.Char(
-        related="partner_id.name_latin", readonly=False, string="Customer (Latin letters)")
+        related="partner_id.name_latin", readonly=False, string="Customer name (Latin letters)")
     shipping_name_latin = fields.Char(
         related="partner_shipping_id.name_latin", readonly=False,
-        string="Delivery contact (Latin letters)")
+        string="Delivery contact name (Latin letters)")
     # partner_shipping_id is restricted to account.group_delivery_invoice_address in the
     # form, so the view cannot use it in a modifier: this compute answers "show it?".
     name_latin_show_shipping = fields.Boolean(compute="_compute_name_latin_show_shipping")
