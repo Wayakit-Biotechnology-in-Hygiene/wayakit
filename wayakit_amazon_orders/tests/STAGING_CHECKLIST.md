@@ -20,7 +20,7 @@ At the time of writing prod had 13 Amazon orders, all FBA, all "To invoice", non
 1. Filter **Amazon orders to invoice** → select 2 orders → Action → **Create Amazon invoices**.
 2. Expected: green notification "2 invoices created (draft)." and the list of the 2 invoices opens.
 3. Each invoice: one per order (not merged even if same buyer), state **Draft**,
-   Reference = Amazon order number (e.g. 407-…), Source = S0xxxx, product lines + "Amazon shipping" line,
+   Reference = Amazon order number (e.g. 407-…), Source = S0xxxx, product lines + the shipping line ("Envío de Amazon"),
    amounts = order total.
 4. On the order: invoice status becomes "Fully invoiced"; delivery count / stock unchanged
    (no new picking, no new stock move — compare Inventory → Moves Analysis before/after).
