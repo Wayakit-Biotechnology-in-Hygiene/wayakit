@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_partner_form_name_latin" model="ir.ui.view">
+        <field name="name">res.partner.form.name_latin</field>
+        <field name="model">res.partner</field>
+        <field name="inherit_id" ref="base.view_partner_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//sheet//field[@name='vat']" position="after">
+                <field name="name_latin" placeholder="Generated automatically for Arabic names"/>
+                <field name="name_latin_manual" invisible="not name_latin_manual"/>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_res_partner_filter_name_latin" model="ir.ui.view">
+        <field name="name">res.partner.search.name_latin</field>
+        <field name="model">res.partner</field>
+        <field name="inherit_id" ref="base.view_res_partner_filter"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='name']" position="after">
+                <field name="name_latin"/>
+            </xpath>
+            <xpath expr="//filter[@name='inactive']" position="after">
+                <separator/>
+                <filter string="Latin name missing" name="filter_name_latin_missing"
+                        domain="[('name_latin', '=', False)]"/>
+                <filter string="Latin name typed by hand" name="filter_name_latin_manual"
+                        domain="[('name_latin_manual', '=', True)]"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>

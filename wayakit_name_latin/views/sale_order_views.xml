@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_order_form_name_latin" model="ir.ui.view">
+        <field name="name">sale.order.form.name_latin</field>
+        <field name="model">sale.order</field>
+        <field name="inherit_id" ref="sale.view_order_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//group[@name='partner_details']" position="inside">
+                <field name="partner_name_latin" invisible="not partner_id"
+                       readonly="state == 'cancel'"/>
+                <field name="shipping_name_latin"
+                       invisible="not partner_shipping_id or partner_shipping_id == partner_id"
+                       readonly="state == 'cancel'"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>

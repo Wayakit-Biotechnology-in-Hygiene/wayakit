@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Quotation / order PDF: the Latin name under the customer's address block. -->
+    <template id="report_saleorder_document_name_latin"
+              inherit_id="sale.report_saleorder_document">
+        <xpath expr="//t[@t-set='address']" position="inside">
+            <p t-if="doc.name_latin_print" class="mb-0">
+                <strong>Name (Latin):</strong> <span t-field="doc.name_latin_print"/>
+            </p>
+        </xpath>
+    </template>
+</odoo>

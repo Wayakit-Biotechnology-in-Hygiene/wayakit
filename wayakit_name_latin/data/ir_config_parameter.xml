@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Defaults only, noupdate: an upgrade never overwrites a value changed by hand.
+         The API key (wayakit_name_latin.api_key) is NOT created here: it is added by hand
+         in Settings > Technical > System Parameters, from the password manager. -->
+    <data noupdate="1">
+        <record id="param_model" model="ir.config_parameter">
+            <field name="key">wayakit_name_latin.model</field>
+            <field name="value">claude-opus-5-5</field>
+        </record>
+        <record id="param_effort" model="ir.config_parameter">
+            <field name="key">wayakit_name_latin.effort</field>
+            <field name="value">low</field>
+        </record>
+        <record id="param_batch_size" model="ir.config_parameter">
+            <field name="key">wayakit_name_latin.batch_size</field>
+            <field name="value">25</field>
+        </record>
+        <record id="param_max_batches" model="ir.config_parameter">
+            <field name="key">wayakit_name_latin.max_batches</field>
+            <field name="value">10</field>
+        </record>
+        <record id="param_max_attempts" model="ir.config_parameter">
+            <field name="key">wayakit_name_latin.max_attempts</field>
+            <field name="value">3</field>
+        </record>
+        <record id="param_scope" model="ir.config_parameter">
+            <field name="key">wayakit_name_latin.scope</field>
+            <field name="value">salla</field>
+        </record>
+        <record id="param_fallbacks" model="ir.config_parameter">
+            <field name="key">wayakit_name_latin.fallbacks</field>
+            <field name="value">1</field>
+        </record>
+    </data>
+</odoo>
