@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Inactive on install: it starts only after the API key is set and someone turns it
+         on (staging first). Salla imports also trigger it right away (sale_order.py). -->
+    <data noupdate="1">
+        <record id="ir_cron_name_latin" model="ir.cron">
+            <field name="name">Wayakit: Latin names for Arabic contacts (Claude API)</field>
+            <field name="model_id" ref="base.model_res_partner"/>
+            <field name="state">code</field>
+            <field name="code">model._cron_fill_name_latin()</field>
+            <field name="user_id" ref="base.user_root"/>
+            <field name="interval_number">30</field>
+            <field name="interval_type">minutes</field>
+            <field name="numbercall">-1</field>
+            <field name="doall" eval="False"/>
+            <field name="active" eval="False"/>
+        </record>
+    </data>
+</odoo>
