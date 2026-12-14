@@ -1,7 +1,9 @@
 # wayakit_name_latin — staging checklist (odoo.sh)
 
 Company: **KSA** (Advanced Solutions for Detergents LLC). Staging = branch code + a copy of
-the prod DB: the system parameters and the cron state set here are lost on the next build.
+the prod DB: the cron state set here is lost on the next build. The system parameters are
+created by hand **in prod** (so every staging build has them); the module does not create
+them (it would clash with the hand-made keys) and falls back to the same defaults in code.
 
 Before you start: the `anthropic` package must be installed in the build. Check the build log
 for `anthropic` from `requirements.txt`. If it is missing, the module refuses to install
@@ -12,10 +14,11 @@ for `anthropic` from `requirements.txt`. If it is missing, the module refuses to
 1. Apps → Update Apps List → install **Wayakit Latin Names**. It must install without errors.
    - If the install fails on `report_saleorder_document_name_latin` or on a view, Studio
      changed that view in prod: write down the error and stop here.
-2. Settings → Technical → System Parameters: these exist with their defaults:
+2. Settings → Technical → System Parameters: these came from prod:
    `wayakit_name_latin.model` = `claude-opus-5-5`, `.effort` = `low`, `.batch_size` = `25`,
    `.max_batches` = `10`, `.max_attempts` = `3`, `.scope` = `salla`, `.fallbacks` = `1`.
-3. Add `wayakit_name_latin.api_key` by hand (value from the password manager; it is never in git).
+3. `wayakit_name_latin.api_key` exists and is not `PENDIENTE` (Mafer sets the real value in
+   prod from the password manager; it is never in git).
 4. Settings → Technical → Scheduled Actions → "Wayakit: Latin names for Arabic contacts
    (Claude API)": it is **inactive** after install. Leave it inactive for now.
 

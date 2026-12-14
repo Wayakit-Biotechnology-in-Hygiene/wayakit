@@ -11,7 +11,6 @@
     "depends": ["sale", "salla_connector"],
     "external_dependencies": {"python": ["anthropic"]},
     "data": [
-        "data/ir_config_parameter.xml",
         "data/ir_cron.xml",
         "views/res_partner_views.xml",
         "views/sale_order_views.xml",
