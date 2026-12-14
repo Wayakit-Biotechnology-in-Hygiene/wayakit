@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Filters anyone can use (the native amazon_order_ref field is debug-only). -->
+    <record id="view_sales_order_filter_amazon" model="ir.ui.view">
+        <field name="name">sale.order.search.wayakit.amazon</field>
+        <field name="model">sale.order</field>
+        <field name="inherit_id" ref="sale.view_sales_order_filter"/>
+        <field name="arch" type="xml">
+            <filter name="my_sale_orders_filter" position="after">
+                <separator/>
+                <filter name="wk_amazon_orders" string="Amazon orders"
+                        domain="[('amazon_order_ref', '!=', False)]"/>
+                <filter name="wk_amazon_to_invoice" string="Amazon orders to invoice"
+                        domain="[('amazon_order_ref', '!=', False), ('state', '=', 'sale'), ('invoice_status', '=', 'to invoice')]"/>
+            </filter>
+        </field>
+    </record>
+
+    <!-- The native "Amazon Reference" column is debug-only: show it as an optional column. -->
+    <record id="sale_order_tree_amazon" model="ir.ui.view">
+        <field name="name">sale.order.tree.wayakit.amazon</field>
+        <field name="model">sale.order</field>
+        <field name="inherit_id" ref="sale_amazon.sale_order_tree"/>
+        <field name="arch" type="xml">
+            <field name="amazon_order_ref" position="attributes">
+                <attribute name="groups"></attribute>
+                <attribute name="optional">show</attribute>
+            </field>
+        </field>
+    </record>
+</odoo>

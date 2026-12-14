@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- noupdate: if someone renames or recolours the tag in the UI, an upgrade keeps it. -->
+    <data noupdate="1">
+        <record id="tag_amazon_order" model="crm.tag">
+            <field name="name">Amazon Order KSA</field>
+            <field name="color">3</field>
+        </record>
+    </data>
+</odoo>
