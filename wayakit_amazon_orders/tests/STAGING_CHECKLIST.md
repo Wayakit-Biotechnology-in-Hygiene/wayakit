@@ -40,3 +40,22 @@ On 2026-12-14 prod had 13 Amazon orders (S02995–S03007), all FBA, all "To invo
 
 ## F. Connector not affected
 1. Amazon → Sync orders: orders still import, no traceback in the odoo.sh log.
+
+## Result 2026-12-14 (staging maintest-44027223, mainTest 4dbff43)
+- Company ZATCA mode in staging: **sandbox** (checked before posting anything).
+- **A OK**: Update Apps List → install 17.0.1.1.0 without errors; `auto_invoice_since` = install time;
+  cron "Amazon: invoice new Amazon orders (safety net)" active, hourly. No Action-menu binding.
+- **B OK**: tag "Amazon Order KSA" (crm.tag 41) on 13/13 Amazon orders, 0 non-Amazon orders tagged.
+  The 13 old orders were NOT invoiced by the install/cron (correct).
+- **D OK**: server action "invoice pending … (all dates)" → "13 invoices created out of 13"; one draft
+  invoice per order (32842–32854, journal Customer Invoices), ref = Amazon number, origin = S0xxxx,
+  totals = order totals; still 13 stock moves (invoice adds none). Second run → "0 out of 0".
+- **C + E OK (simulated import, Amazon sync NOT run from staging)**: temporary server action created
+  an FBA order like the connector (`create` + `amazon.account._generate_stock_moves`) with
+  `auto_post_invoices=True` → S03066 tagged, move done from "Amazon", invoice **INV/2026/12/0257 posted**,
+  ref TEST-WK-0001. Parameter set back to False, temporary action deleted.
+- ZATCA sandbox send of INV/2026/12/0257: Odoo used the **reporting** endpoint (simplified/B2C, not
+  clearance) → 401 Unauthorized: the staging journal has no sandbox onboarding (CSID). Not a module issue;
+  acceptance by ZATCA of an Amazon buyer invoice still unproven.
+- Note for Ismail: line taxes come from the connector (product line tax 20, shipping line tax 19 with
+  total 0 on the order). VAT treatment (Marketplace Facilitator Tax) still to decide.
