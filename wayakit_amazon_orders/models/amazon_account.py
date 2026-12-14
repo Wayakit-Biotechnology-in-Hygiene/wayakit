@@ -9,5 +9,6 @@ class AmazonAccount(models.Model):
         order is "To invoice" from here on. Invoice it now, like Salla orders. The invoice step
         has its own savepoint and never raises: the imported order always survives."""
         res = super()._generate_stock_moves(order)
-        order._wk_amazon_auto_invoice()
+        if order._wk_amazon_auto_invoice_enabled():
+            order._wk_amazon_auto_invoice()
         return res

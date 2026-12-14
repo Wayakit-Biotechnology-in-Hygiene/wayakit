@@ -8,6 +8,12 @@ On 2026-12-14 prod had 13 Amazon orders (S02995–S03007), all FBA, all "To invo
 > ZATCA mode has first been switched to sandbox (same rule as Salla checklist R).
 > Without that parameter invoices stay in **draft**: nothing is reported.
 
+## 0. Switches (v17.0.1.2.0)
+- `wayakit_amazon_orders.auto_invoice` = `True` → automatic invoice on import + hourly cron. Missing/other → NO
+  automatic invoice (only tags; the manual "all dates" server action still works).
+- `wayakit_amazon_orders.auto_post_invoices` = `True` → those invoices are posted (ZATCA). Missing → draft.
+- Sections C and E need `auto_invoice = True` first.
+
 ## A. Install
 1. Apps → Update Apps List → install **Wayakit Amazon Orders**. No errors.
 2. Settings → Technical → System Parameters: `wayakit_amazon_orders.auto_invoice_since` = install time.

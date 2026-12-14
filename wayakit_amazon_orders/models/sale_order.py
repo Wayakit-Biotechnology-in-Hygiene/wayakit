@@ -6,6 +6,9 @@ from odoo.exceptions import UserError
 _logger = logging.getLogger(__name__)
 
 TAG_XMLID = "wayakit_amazon_orders.tag_amazon_order"
+# "True" → Amazon orders are invoiced automatically on import (and by the hourly cron).
+# Anything else → no automatic invoice at all (only the manual server action invoices).
+AUTO_INVOICE_PARAM = "wayakit_amazon_orders.auto_invoice"
 # "True" → invoices are posted (sent to ZATCA by the KSA journal). Anything else → left in draft.
 AUTO_POST_PARAM = "wayakit_amazon_orders.auto_post_invoices"
 # Set at install: the hourly safety net only invoices Amazon orders created after this moment.
@@ -67,6 +70,9 @@ class SaleOrder(models.Model):
             lambda o: o.amazon_order_ref and o.state == "sale" and o.invoice_status == "to invoice"
         )
 
+    def _wk_amazon_auto_invoice_enabled(self):
+        return self.env["ir.config_parameter"].sudo().get_param(AUTO_INVOICE_PARAM) == "True"
+
     def _wk_amazon_auto_invoice(self):
         """Create (and, if AUTO_POST_PARAM is "True", post) one invoice per Amazon order.
 
@@ -117,6 +123,8 @@ class SaleOrder(models.Model):
     def _cron_wk_amazon_invoices(self, limit=50):
         """Safety net: invoice the Amazon orders created after install that are still
         "To invoice" (import hook failed, connector changed, ...)."""
+        if not self._wk_amazon_auto_invoice_enabled():
+            return
         since = self.env["ir.config_parameter"].sudo().get_param(SINCE_PARAM)
         if not since:
             return

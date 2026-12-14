@@ -1,10 +1,11 @@
 {
     "name": "Wayakit Amazon Orders",
-    "summary": "Amazon orders (KSA, FBA): tag \"Amazon Order KSA\" and automatic invoice when "
-               "the connector imports the order (posted only if the system parameter says so; "
-               "no stock touched, nothing sent to Amazon).",
+    "summary": "Amazon orders (KSA, FBA): tag \"Amazon Order KSA\"; automatic invoice on import "
+               "when the system parameter wayakit_amazon_orders.auto_invoice is True (posted "
+               "only if wayakit_amazon_orders.auto_post_invoices is True). No stock touched, "
+               "nothing sent to Amazon.",
     "category": "Sales/Sales",
-    "version": "17.0.1.1.0",
+    "version": "17.0.1.2.0",
     "author": "Wayakit",
     "website": "https://wayakit.com",
     "license": "LGPL-3",
