@@ -8,8 +8,8 @@
             <xpath expr="//group[@name='partner_details']" position="inside">
                 <field name="partner_name_latin" invisible="not partner_id"
                        readonly="state == 'cancel'"/>
-                <field name="shipping_name_latin"
-                       invisible="not partner_shipping_id or partner_shipping_id == partner_id"
+                <field name="name_latin_show_shipping" invisible="1"/>
+                <field name="shipping_name_latin" invisible="not name_latin_show_shipping"
                        readonly="state == 'cancel'"/>
             </xpath>
         </field>

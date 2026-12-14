@@ -18,10 +18,19 @@ class SaleOrder(models.Model):
     shipping_name_latin = fields.Char(
         related="partner_shipping_id.name_latin", readonly=False,
         string="Delivery contact (Latin letters)")
+    # partner_shipping_id is restricted to account.group_delivery_invoice_address in the
+    # form, so the view cannot use it in a modifier: this compute answers "show it?".
+    name_latin_show_shipping = fields.Boolean(compute="_compute_name_latin_show_shipping")
     name_latin_print = fields.Char(
         compute="_compute_name_latin_print", string="Name to print (Latin letters)",
         help="What the quotation/order PDF prints: the delivery contact's Latin name, "
              "else the customer's.")
+
+    @api.depends("partner_id", "partner_shipping_id")
+    def _compute_name_latin_show_shipping(self):
+        for order in self:
+            order.name_latin_show_shipping = bool(
+                order.partner_shipping_id and order.partner_shipping_id != order.partner_id)
 
     @api.depends("partner_id.name_latin", "partner_shipping_id.name_latin")
     def _compute_name_latin_print(self):
