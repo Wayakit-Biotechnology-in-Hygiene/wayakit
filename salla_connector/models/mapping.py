@@ -1143,12 +1143,47 @@ def pushed_at_least(pushed_status, slug):
     return bool(want) and _PUSH_RANK.get(_canon_status(pushed_status), 0) >= want
 
 
-def completed_applies(order_date, completed_from=None, delivery_method=""):
+# KAUST (Thuwal): Wayakit delivers these itself, free shipping in Salla. "completed" makes
+# Salla's Aramex integration issue a waybill, so a KAUST order must never get it (Mafer,
+# 2026-12-14: 6 KAUST orders since 2026-12-05 got a paid Aramex waybill). Salla sends the
+# city as "Towal" (seen on all 10 KAUST orders in prod); the district is KAUST's Arabic
+# name and the postal code 23955. Free shipping alone is NOT KAUST (67 other free orders).
+KAUST_CITY_WORDS = {"towal", "thuwal", "thuwwal", "tuwal", "thowal", "thual",
+                    "kaust", "\u062b\u0648\u0644", "\u0643\u0627\u0648\u0633\u062a"}
+KAUST_TEXT_MARKERS = ("kaust", "\u0643\u0627\u0648\u0633\u062a",
+                      "king abdullah university",
+                      "\u062c\u0627\u0645\u0639\u0629 \u0627\u0644\u0645\u0644\u0643 "
+                      "\u0639\u0628\u062f\u0627\u0644\u0644\u0647")
+KAUST_ZIPS = {"23955"}
+_ARABIC_DIACRITICS = re.compile("[\u064b-\u065f\u0670\u0640]")
+
+
+def _kaust_norm(value):
+    value = _ARABIC_DIACRITICS.sub("", text(value).lower())
+    return " ".join(re.sub(r"[^\w]+", " ", value).split())
+
+
+def is_kaust(city="", street2="", zip_code=""):
+    """True for a delivery to KAUST / Thuwal: the city is a spelling of Thuwal or KAUST
+    (word match; Arabic "\u0627\u0644" prefix allowed), the district / address line names
+    KAUST, or the postal code is 23955."""
+    for word in _kaust_norm(city).split():
+        if word in KAUST_CITY_WORDS or (word.startswith("\u0627\u0644")
+                                        and word[2:] in KAUST_CITY_WORDS):
+            return True
+    blob = " ".join((_kaust_norm(city), _kaust_norm(street2)))
+    if any(_kaust_norm(m) in blob for m in KAUST_TEXT_MARKERS):
+        return True
+    return re.sub(r"\D", "", text(zip_code)) in KAUST_ZIPS
+
+
+def completed_applies(order_date, completed_from=None, delivery_method="", kaust=False):
     """Whether "completed" is part of this order's flow at all. Not for pickup (no
-    waybill; empty / unknown method = shipping), nor for an order dated before the
-    backend's "Completed From" cutoff: Ops typed those waybills by hand in Aramex, a
-    second one from Salla would duplicate it. No cutoff = never (switched off)."""
-    if _canon_status(delivery_method) == PICKUP_METHOD or not completed_from:
+    waybill; empty / unknown method = shipping), nor for KAUST (delivered by Wayakit,
+    no Aramex waybill), nor for an order dated before the backend's "Completed From"
+    cutoff: Ops typed those waybills by hand in Aramex, a second one from Salla would
+    duplicate it. No cutoff = never (switched off)."""
+    if _canon_status(delivery_method) == PICKUP_METHOD or kaust or not completed_from:
         return False
     return bool(order_date) and order_date >= completed_from
 
@@ -1177,7 +1212,7 @@ def completed_due_at(order_date, delay_minutes):
 
 def completed_push_decision(order_state, salla_status, pushed_status, due_at=None, now=None,
                             order_date=None, completed_from=None, delivery_method="",
-                            address_incomplete=False):
+                            address_incomplete=False, kaust=False):
     """Whether Odoo must set the order to "completed" in Salla. -> "push" | "wait" | "skip"
 
     "skip": the order is not a confirmed sale, "completed" (or "shipped") was already
@@ -1189,7 +1224,7 @@ def completed_push_decision(order_state, salla_status, pushed_status, due_at=Non
     issued from Salla's address, so it must be fixed first)."""
     if text(order_state) != "sale" or pushed_at_least(pushed_status, COMPLETED_STATUS):
         return "skip"
-    if not completed_applies(order_date, completed_from, delivery_method):
+    if not completed_applies(order_date, completed_from, delivery_method, kaust):
         return "skip"
     if _canon_status(salla_status) not in PRE_COMPLETED_STATUSES:
         return "skip"
@@ -1199,7 +1234,7 @@ def completed_push_decision(order_state, salla_status, pushed_status, due_at=Non
 
 
 def push_steps(target, salla_status, pushed_status, order_date=None, completed_from=None,
-               delivery_method=""):
+               delivery_method="", kaust=False):
     """Statuses to POST, in order, for a push whose decision is "push". A "shipped" push
     whose "completed" was never sent (WH/OUT validated inside the delay, or the invoice
     not uploaded) sends "completed" first, so Salla always issues the waybill; not when
@@ -1208,7 +1243,7 @@ def push_steps(target, salla_status, pushed_status, order_date=None, completed_f
     target = _canon_status(target)
     if target == SHIPPED_STATUS and not pushed_at_least(pushed_status, COMPLETED_STATUS) \
             and _canon_status(salla_status) in PRE_COMPLETED_STATUSES \
-            and completed_applies(order_date, completed_from, delivery_method):
+            and completed_applies(order_date, completed_from, delivery_method, kaust):
         return [COMPLETED_STATUS, SHIPPED_STATUS]
     return [target]
 
@@ -1238,7 +1273,7 @@ def status_sms(slug, send_status_sms):
 
 def waybill_hold_alert(order_state, salla_status, pushed_status, out_picking_states,
                        alerted=False, order_date=None, completed_from=None,
-                       delivery_method=""):
+                       delivery_method="", kaust=False):
     """Whether Ops must hear that an invoice problem holds the tax invoice upload, so the
     order is not set to "completed" and Salla issues no Aramex waybill. Not when told
     already, when "completed" would not be pushed anyway (completed_push_decision skip:
@@ -1248,7 +1283,7 @@ def waybill_hold_alert(order_state, salla_status, pushed_status, out_picking_sta
         return False
     return completed_push_decision(order_state, salla_status, pushed_status,
                                    order_date=order_date, completed_from=completed_from,
-                                   delivery_method=delivery_method) != "skip"
+                                   delivery_method=delivery_method, kaust=kaust) != "skip"
 
 
 def waybill_cancel_alert(action, previous_status, pushed_status):
