@@ -138,6 +138,7 @@ def test_safety_static():
     assert "ORDER BY id FOR UPDATE" in batch
     rep = src("report/order_label.xml")
     assert '<div class="article">' in rep              # charset: minimal_layout wraps it
+    assert rep.index('<div class="article">') < rep.index("<style>")   # only the article is kept
     assert 'dir="ltr"' in rep and "body.container" in rep and "page-break-before" in rep
     assert "post_init_hook" in src("__manifest__.py")
 

@@ -55,50 +55,50 @@
 
     <template id="report_order_label">
         <t t-call="web.html_container">
-            <style>
-                /* web.minimal_layout gives body.container side padding: the label must
-                   use the whole 102 mm page. */
-                html, body, body.container, main { margin: 0 !important; padding: 0 !important;
-                    max-width: none !important; width: auto; }
-                /* minimal_layout loads Bootstrap: keep the measured box model and line height. */
-                .wk-label, .wk-label * { box-sizing: content-box; }
-                .wk-label { position: relative; width: 100%; height: 150mm; overflow: hidden;
-                            direction: ltr; text-align: left; line-height: normal; font-size: 10pt;
-                            font-family: Arial, Helvetica, sans-serif; color: #000; }
-                .wk-kaust { width: 100%; background: #000; color: #fff; border-collapse: collapse; }
-                .wk-kaust td { text-align: center; padding: 2.5mm 0 2mm 0; }
-                .wk-kaust-title { font-size: 20pt; font-weight: bold; }
-                .wk-kaust-sub { font-size: 9pt; }
-                .wk-body { padding: 4mm 4mm 0 4mm; height: 131mm; overflow: hidden; }
-                .wk-body-kaust { height: 117mm; }
-                .wk-head { width: 100%; border-collapse: collapse; }
-                .wk-order { white-space: nowrap; font-size: 30pt; font-weight: bold; line-height: 1; }
-                .wk-right { text-align: right; vertical-align: top; }
-                .wk-box { display: inline-block; white-space: nowrap; border: 1.5px solid #000; padding: 2mm 2.5mm;
-                          font-size: 11pt; font-weight: bold; }
-                .wk-small { font-size: 9.5pt; padding-top: 1mm; }
-                .wk-rule { border-top: 1.5px solid #000; margin: 2.5mm 0; }
-                .wk-rule-thin { border-top: 0.8px solid #000; margin-bottom: 1.5mm; }
-                .wk-barcode { text-align: center; }
-                .wk-barcode img { width: 80mm; height: 20mm; }
-                .wk-barcode-text { font-size: 10pt; margin-top: 1mm; }
-                .wk-items { width: 100%; border-collapse: collapse; font-size: 9pt; }
-                .wk-items th { text-align: left; border-bottom: 0.8px solid #000; padding: 1mm 0; }
-                .wk-items td { padding: 0.9mm 0; vertical-align: top; white-space: nowrap; overflow: hidden; }
-                .wk-sku { width: 24mm; padding-right: 2mm; }
-                .wk-qty { width: 9mm; text-align: right !important; }
-                .wk-strong { font-weight: bold; font-size: 11pt; }
-                .wk-more { font-style: italic; border-top: 0.8px solid #000; }
-                .wk-total { border-top: 0.8px solid #000; margin-top: 0.5mm; padding-top: 1.5mm;
-                            text-align: right; font-size: 11pt; font-weight: bold; }
-                .wk-foot { position: absolute; left: 4mm; right: 4mm; bottom: 3mm; font-size: 8.5pt; }
-                .wk-printed { text-align: right; font-size: 7.5pt; color: #555; margin-top: 1mm; }
-            </style>
             <!-- ONE div.article for all labels: without it Odoo sends wkhtmltopdf the HTML
                  without web.minimal_layout's <meta charset="utf-8"/> and every non-ASCII
                  character prints as mojibake. One article (not one per label) keeps the
                  page breaks under our control. -->
             <div class="article">
+                <style>
+                    /* web.minimal_layout gives body.container side padding: the label must
+                       use the whole 102 mm page. */
+                    html, body, body.container, main { margin: 0 !important; padding: 0 !important;
+                        max-width: none !important; width: auto; }
+                    /* minimal_layout loads Bootstrap: keep the measured box model and line height. */
+                    .wk-label, .wk-label * { box-sizing: content-box; }
+                    .wk-label { position: relative; width: 100%; height: 150mm; overflow: hidden;
+                                direction: ltr; text-align: left; line-height: normal; font-size: 10pt;
+                                font-family: Arial, Helvetica, sans-serif; color: #000; }
+                    .wk-kaust { width: 100%; background: #000; color: #fff; border-collapse: collapse; }
+                    .wk-kaust td { text-align: center; padding: 2.5mm 0 2mm 0; }
+                    .wk-kaust-title { font-size: 20pt; font-weight: bold; }
+                    .wk-kaust-sub { font-size: 9pt; }
+                    .wk-body { padding: 4mm 4mm 0 4mm; height: 131mm; overflow: hidden; }
+                    .wk-body-kaust { height: 117mm; }
+                    .wk-head { width: 100%; border-collapse: collapse; }
+                    .wk-order { white-space: nowrap; font-size: 30pt; font-weight: bold; line-height: 1; }
+                    .wk-right { text-align: right; vertical-align: top; }
+                    .wk-box { display: inline-block; white-space: nowrap; border: 1.5px solid #000; padding: 2mm 2.5mm;
+                              font-size: 11pt; font-weight: bold; }
+                    .wk-small { font-size: 9.5pt; padding-top: 1mm; }
+                    .wk-rule { border-top: 1.5px solid #000; margin: 2.5mm 0; }
+                    .wk-rule-thin { border-top: 0.8px solid #000; margin-bottom: 1.5mm; }
+                    .wk-barcode { text-align: center; }
+                    .wk-barcode img { width: 80mm; height: 20mm; }
+                    .wk-barcode-text { font-size: 10pt; margin-top: 1mm; }
+                    .wk-items { width: 100%; border-collapse: collapse; font-size: 9pt; }
+                    .wk-items th { text-align: left; border-bottom: 0.8px solid #000; padding: 1mm 0; }
+                    .wk-items td { padding: 0.9mm 0; vertical-align: top; white-space: nowrap; overflow: hidden; }
+                    .wk-sku { width: 24mm; padding-right: 2mm; }
+                    .wk-qty { width: 9mm; text-align: right !important; }
+                    .wk-strong { font-weight: bold; font-size: 11pt; }
+                    .wk-more { font-style: italic; border-top: 0.8px solid #000; }
+                    .wk-total { border-top: 0.8px solid #000; margin-top: 0.5mm; padding-top: 1.5mm;
+                                text-align: right; font-size: 11pt; font-weight: bold; }
+                    .wk-foot { position: absolute; left: 4mm; right: 4mm; bottom: 3mm; font-size: 8.5pt; }
+                    .wk-printed { text-align: right; font-size: 7.5pt; color: #555; margin-top: 1mm; }
+                </style>
                 <t t-foreach="docs" t-as="o">
                     <t t-call="wayakit_shipping_labels.report_order_label_document"/>
                 </t>
