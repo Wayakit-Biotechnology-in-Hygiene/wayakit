@@ -1730,7 +1730,84 @@ def shipment_tracking(order):
         name = _label(shipment.get("courier_name")).lower()
         courier = ARAMEX_COURIER if any(m in name for m in _ARAMEX_MARKERS) else name
         found = {"tracking_number": number, "courier": courier[:DELIVERY_METHOD_MAX_LEN]}
+        label_url = shipment_label_url(shipment)
+        if label_url:
+            found["label_url"] = label_url
     return found
+
+
+# v17.0.6.3.0: the waybill PDF. shipments[].label is in the real webhook body (prod log
+# 2026-12-15, keys only); its shape is not seen yet: Salla's docs show `label: []` before
+# the waybill exists and a PDF link once it does. The PDF itself was seen on
+# cdn.salla.sa/shipping-policy/. Only links on these hosts are kept: wayakit_shipping_labels
+# downloads them, so the host list is what Odoo may fetch from.
+LABEL_URL_HOSTS = {"cdn.salla.sa"}
+LABEL_URL_MAX_LEN = 500
+
+
+def is_allowed_label_url(url):
+    """True only for an https link on exactly a LABEL_URL_HOSTS host, default port, no
+    user-info, plain host characters, at most LABEL_URL_MAX_LEN long."""
+    if not isinstance(url, str) or not url.strip() or len(url.strip()) > LABEL_URL_MAX_LEN:
+        return False
+    try:
+        parts = urlsplit(url.strip())
+        port = parts.port
+    except ValueError:
+        return False
+    if parts.scheme.lower() != "https" or parts.username or parts.password:
+        return False
+    if port not in (None, 443) or not _NETLOC_RE.fullmatch(parts.netloc.lower()):
+        return False
+    if any(c.isspace() for c in url.strip()):
+        return False
+    return (parts.hostname or "").lower().rstrip(".") in LABEL_URL_HOSTS
+
+
+def shipment_label_url(shipment):
+    """The waybill PDF link of one shipments[] entry, "" when absent or not allowed.
+    Read tolerantly: `label` as a link, as {"url"/"link"/"pdf": link}, or as a list of
+    those (the first allowed one wins); then `pdf_label` (the name the shipment update
+    endpoint uses)."""
+    if not isinstance(shipment, dict):
+        return ""
+
+    def _from(value, depth=0):
+        if isinstance(value, str):
+            return value.strip() if is_allowed_label_url(value) else ""
+        if isinstance(value, dict) and depth < 2:
+            for key in ("url", "link", "pdf", "pdf_label", "file"):
+                got = _from(value.get(key), depth + 1)
+                if got:
+                    return got
+        if isinstance(value, list) and depth < 2:
+            for item in value:
+                got = _from(item, depth + 1)
+                if got:
+                    return got
+        return ""
+
+    return _from(shipment.get("label")) or _from(shipment.get("pdf_label"))
+
+
+def webhook_label_shapes(payload):
+    """Shape (never values) of shipments[].label in an order webhook, for the log until
+    the real shape is confirmed: e.g. ["list:0"], ["dict:format,url"], ["str"]."""
+    shapes = []
+    for order in _webhook_order(payload):
+        for shipment in _shipment_list(order):
+            if "label" not in shipment:
+                continue
+            value = shipment.get("label")
+            if isinstance(value, dict):
+                keys = sorted(str(k)[:30] for k in value)
+                shapes.append("dict:" + ",".join(keys[:10]) + (",..." if len(keys) > 10 else ""))
+            elif isinstance(value, list):
+                inner = sorted({type(v).__name__ for v in value})
+                shapes.append("list:%d%s" % (len(value), (":" + ",".join(inner)) if inner else ""))
+            else:
+                shapes.append(type(value).__name__)
+    return shapes
 
 
 def waybill_possible(salla_status, pushed_status):

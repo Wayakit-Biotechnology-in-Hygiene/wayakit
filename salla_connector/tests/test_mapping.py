@@ -3452,7 +3452,7 @@ def test_delivery_method_and_tracking_wiring_static():
     assert _module_const("salla_backend.py", "QUEUE_CARRIED_FIELDS") == \
         (("delivery_method",), ("tracking_number", "tracking_courier"))
     carried = _backend_fn("_queue_carried")
-    assert "group.sorted('id', reverse=True)" in carried
+    assert "group.sudo().sorted('id', reverse=True)" in carried
     sync = _backend_fn("_sync_order")
     # known order (queue path): method first (pickup takes no address), then address;
     # tracking only AFTER the status refresh (the waybill gate reads salla_status), and
@@ -4127,10 +4127,17 @@ class _FakeTrackOrder:
         self.salla_tracking_noted = False
         self.salla_status = "completed"
         self.salla_pushed_status = "completed"
+        self.salla_waybill_url = False
         self.written = []
         self.notes = []
 
     def ensure_one(self):
+        return self
+
+    def sudo(self):
+        return self
+
+    def with_context(self, **kwargs):
         return self
 
     def __getitem__(self, key):
@@ -9163,6 +9170,104 @@ def test_kaust_wiring_static():
     assert '"kaust": mapping.is_kaust(ship.city, ship.street2, ship.zip)' in src
 
 
+# --- waybill PDF link (17.0.6.3.0)
+def test_label_url_allowed_hosts():
+    ok = "https://cdn.salla.sa/shipping-policy/306082630-abcDEF.pdf"
+    assert mapping.is_allowed_label_url(ok)
+    for bad in ["http://cdn.salla.sa/x.pdf", "https://evil.com/x.pdf",
+                "https://cdn.salla.sa.evil.com/x.pdf", "https://user@cdn.salla.sa/x.pdf",
+                "https://cdn.salla.sa:8443/x.pdf", "https://cdn.salla.sa/a b.pdf",
+                "https://169.254.169.254/latest", "", None, 5, [ok],
+                "https://cdn.salla.sa/" + "a" * 600]:
+        assert not mapping.is_allowed_label_url(bad), bad
+
+
+def test_shipment_label_url_shapes():
+    url = "https://cdn.salla.sa/shipping-policy/1-x.pdf"
+    for label in [url, {"url": url}, {"format": "pdf", "url": url}, [{"url": url}], [url],
+                  {"link": url}]:
+        assert mapping.shipment_label_url({"label": label}) == url, label
+    assert mapping.shipment_label_url({"pdf_label": url}) == url
+    for label in [[], {}, None, "", {"url": "https://evil.com/x.pdf"}, ["x"], 7]:
+        assert mapping.shipment_label_url({"label": label}) == "", label
+    assert mapping.shipment_label_url("x") == ""
+
+
+def test_shipment_tracking_carries_label_url_only_when_present():
+    url = "https://cdn.salla.sa/shipping-policy/1-x.pdf"
+    got = mapping.shipment_tracking({"shipments": [
+        {"tracking_number": "55042354522", "courier_name": "Aramex", "label": {"url": url}}]})
+    assert got == {"tracking_number": "55042354522", "courier": "aramex", "label_url": url}
+    got = mapping.shipment_tracking({"shipments": [
+        {"tracking_number": "55042354522", "courier_name": "Aramex", "label": []}]})
+    assert got == {"tracking_number": "55042354522", "courier": "aramex"}
+    # the label goes with the waybill that wins (last valid), never an older one's
+    got = mapping.shipment_tracking({"shipments": [
+        {"tracking_number": "111111111", "label": url},
+        {"tracking_number": "222222222"}]})
+    assert got["tracking_number"] == "222222222" and "label_url" not in got
+
+
+def test_webhook_label_shapes_no_values():
+    url = "https://cdn.salla.sa/shipping-policy/1-x.pdf"
+    body = {"event": "order.updated", "data": {"id": 1, "shipments": [
+        {"label": {"format": "pdf", "url": url}}, {"label": []}, {"label": url}, {}]}}
+    shapes = mapping.webhook_label_shapes(body)
+    assert shapes == ["dict:format,url", "list:0", "str"], shapes
+    assert url not in repr(shapes)
+
+
+def test_label_wiring_static():
+    import os
+    here = os.path.dirname(os.path.abspath(__file__))
+    root = os.path.dirname(here)
+    backend = open(os.path.join(root, "models", "salla_backend.py")).read()
+    order = open(os.path.join(root, "models", "sale_order.py")).read()
+    queue = open(os.path.join(root, "models", "salla_order_queue.py")).read()
+    assert 'tracking.get("label_url")' in backend
+    assert '"label_url": self._queued_label_url(order_id, row.tracking_number)' in backend
+    flat = re.sub(r"\s+", " ", backend)
+    assert '("tracking_number", "=", tracking_number), ("label_url", "!=", False)' in flat
+    assert "r.label_url and r.tracking_number == number" in flat
+    assert "label_url = fields.Char" in queue and 'groups="base.group_system"' in queue
+    assert "salla_waybill_url = fields.Char" in order
+    assert "salla_is_kaust = fields.Boolean" in order
+    # only a NEW waybill number is flagged as re-issued (not a new link, same waybill)
+    flat = re.sub(r"\s+", " ", order)
+    assert "with_context(salla_waybill_reissued=True).salla_waybill_url" in flat
+    assert flat.count("salla_waybill_reissued=True") == 1
+
+
+def test_apply_tracking_waybill_url():
+    apply, _unused = _apply_tracking_fn()
+    url1 = "https://cdn.salla.sa/shipping-policy/1-a.pdf"
+    url2 = "https://cdn.salla.sa/shipping-policy/2-b.pdf"
+    # first waybill with its link
+    o = _FakeTrackOrder({"x_studio_tracking_number": False})
+    assert apply(o, {"tracking_number": "55042354522", "courier": "aramex",
+                     "label_url": url1}) == "write"
+    assert o.salla_waybill_url == url1
+    # same number again, link unchanged -> nothing
+    assert apply(o, {"tracking_number": "55042354522", "courier": "aramex",
+                     "label_url": url1}) == "none"
+    # number first without a link, the link comes on a later webhook
+    o = _FakeTrackOrder({"x_studio_tracking_number": False})
+    apply(o, {"tracking_number": "55042354522", "courier": "aramex"})
+    assert not o.salla_waybill_url
+    apply(o, {"tracking_number": "55042354522", "courier": "aramex", "label_url": url1})
+    assert o.salla_waybill_url == url1
+    # re-issued waybill: new link; a new number without a link clears the old one
+    apply(o, {"tracking_number": "55042999999", "courier": "aramex", "label_url": url2})
+    assert o.salla_waybill_url == url2
+    apply(o, {"tracking_number": "55043000000", "courier": "aramex"})
+    assert o.salla_waybill_url is False
+    # a number typed by hand (conflict): Salla's link is not taken
+    o = _FakeTrackOrder({"x_studio_tracking_number": "77777777"})
+    assert apply(o, {"tracking_number": "55042354522", "courier": "aramex",
+                     "label_url": url1}) == "conflict"
+    assert not o.salla_waybill_url
+
+
 if __name__ == "__main__":
     for fn in [test_signature_valid, test_signature_wrong_secret,
                test_signature_tampered_one_byte, test_signature_missing_or_empty_header,
@@ -9517,7 +9622,14 @@ if __name__ == "__main__":
                test_is_kaust_city_spellings,
                test_is_kaust_district_and_zip,
                test_completed_skipped_for_kaust,
-               test_kaust_wiring_static]:
+               test_kaust_wiring_static,
+               # waybill PDF link (17.0.6.3.0)
+               test_label_url_allowed_hosts,
+               test_shipment_label_url_shapes,
+               test_shipment_tracking_carries_label_url_only_when_present,
+               test_webhook_label_shapes_no_values,
+               test_label_wiring_static,
+               test_apply_tracking_waybill_url]:
         fn()
         print(fn.__name__, "OK")
     print("all passed")

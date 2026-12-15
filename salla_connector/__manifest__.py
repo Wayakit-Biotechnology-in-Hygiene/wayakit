@@ -10,7 +10,7 @@
                "star review (created in Salla, e-mail + WhatsApp from Odoo), order "
                "attribution (UTM) and abandoned carts for reporting.",
     "category": "Sales",
-    "version": "17.0.5.4.2",
+    "version": "17.0.5.5.0",
     "author": "Wayakit",
     "website": "https://wayakit.com",
     "license": "LGPL-3",

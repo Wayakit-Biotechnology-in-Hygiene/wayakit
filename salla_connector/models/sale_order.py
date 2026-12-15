@@ -147,6 +147,18 @@ class SaleOrder(models.Model):
         help="Last tracking number Odoo copied from Salla's waybill. The tracking field "
              "is only updated while it is empty or still shows this value: a number "
              "typed by hand is never overwritten.")
+    # v17.0.6.3.0: link to Salla's waybill PDF (mapping.shipment_label_url) for the
+    # waybill whose number Odoo shows. Opens the label with the customer's name and
+    # address: system-only; wayakit_shipping_labels downloads it as a private attachment.
+    salla_waybill_url = fields.Char(
+        string="Waybill PDF Link (Salla)", readonly=True, copy=False,
+        groups="base.group_system")
+    # v17.0.6.3.0: delivered by Wayakit, never by Aramex (mapping.is_kaust on the delivery
+    # contact, as _salla_completed_scope reads it). Stored for the label list and the
+    # KAUST "shipped" WhatsApp automation.
+    salla_is_kaust = fields.Boolean(
+        string="KAUST Delivery", compute="_compute_salla_is_kaust", store=True,
+        help="Salla order delivered to KAUST / Thuwal by Wayakit (no Aramex waybill).")
     salla_tracking_noted = fields.Char(
         string="Salla Tracking Number Noted", readonly=True, copy=False,
         help="Salla tracking number last reported in the chatter as differing from the "
@@ -927,6 +939,12 @@ class SaleOrder(models.Model):
         action = mapping.tracking_action(number, current, self.salla_tracking_number,
                                          self.salla_tracking_noted, self.salla_status,
                                          self.salla_pushed_status)
+        label_url = mapping.text(tracking.get("label_url"))
+        if action == "none" and label_url and current == number \
+                and label_url != (self.sudo().salla_waybill_url or ""):
+            # Same waybill, its PDF link arrived (or changed) on a later webhook.
+            self.sudo().salla_waybill_url = label_url
+            return action
         if action == "conflict":
             self.salla_tracking_noted = number
             self.message_post(body=_(
@@ -937,6 +955,12 @@ class SaleOrder(models.Model):
         if action != "write":
             return action
         vals = {TRACKING_NUMBER_FIELD: number, "salla_tracking_number": number}
+        # A new waybill: its own PDF link, or none yet (the old link is another waybill).
+        # salla_waybill_reissued: a NEW waybill number, not just a new link for the same
+        # waybill (wayakit_shipping_labels re-prints only then).
+        if (self.sudo().salla_waybill_url or "") != label_url:
+            self.sudo().with_context(salla_waybill_reissued=True).salla_waybill_url = \
+                label_url or False
         if tracking.get("courier") == mapping.ARAMEX_COURIER:
             if self._salla_selection_ok(SHIPPING_COMPANY_FIELD, ARAMEX_COMPANY_KEY) \
                     and self[SHIPPING_COMPANY_FIELD] != ARAMEX_COMPANY_KEY:
@@ -2002,6 +2026,15 @@ class SaleOrder(models.Model):
         self.ensure_one()
         return mapping.completed_due_at(self.date_order,
                                         self.salla_backend_id.completed_delay_minutes)
+
+    @api.depends("partner_shipping_id.city", "partner_shipping_id.street2",
+                 "partner_shipping_id.zip", "partner_id.city", "partner_id.street2",
+                 "partner_id.zip", "salla_order_id")
+    def _compute_salla_is_kaust(self):
+        for order in self:
+            ship = order.sudo().partner_shipping_id or order.sudo().partner_id
+            order.salla_is_kaust = bool(order.salla_order_id) and mapping.is_kaust(
+                ship.city, ship.street2, ship.zip)
 
     def _salla_completed_scope(self):
         """Keyword args of mapping.completed_applies for this order (cutoff, pickup,
