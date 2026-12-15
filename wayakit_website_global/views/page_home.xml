@@ -1,0 +1,192 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Body of the design "WAYAKIT global, página completa" (https://claude.ai/artifact/VeacHuM57yXvZE4ZfdBqmJ).
+     Copy is kept verbatim. The six product pop-ups are static markup (one hidden dialog each),
+     opened by the JS widget; their text is changed in code, not in the editor. -->
+<odoo>
+    <!-- noupdate: once installed the page belongs to the website editor; a module upgrade
+         must not overwrite what was edited in the UI. website_id is set by website._wkg_bind
+         (data/website_bind.xml), never here. Content changes from git after install need a
+         migration (reset_arch) — see CLAUDE.md. -->
+    <data noupdate="1">
+        <template id="page_home" name="WAYAKIT Global · Home">
+            <t t-call="website.layout">
+                <t t-set="pageName" t-value="'wayakit-global-home'"/>
+                <div id="wrap" class="oe_structure wkg wkg-home" data-wkg-autoopen="">
+                    <section class="wkg-hero wkg-light">
+                        <img class="wkg-hero-bg" src="/wayakit_website_global/static/src/img/hero-products.webp" alt="Four WAYAKIT spray bottles together: Glass Cleaner, Kitchen Degreaser, Floor Cleaner and Pet-Safe Disinfectant &amp; Cleaner" width="1672" height="941" loading="eager" fetchpriority="high"/>
+                        <div class="wkg-wrap">
+                            <div class="wkg-glass"><div class="wkg-hero-in">
+                                <div class="wkg-kick">BIOTECHNOLOGY IN HYGIENE</div>
+                                <h1>Bio-Tech Cleaning Products for your today's needs</h1>
+                                <p>The power of natural cleaning and science together</p>
+                                <div><button type="button" class="wkg-btn wkg-btn-pri" data-wkg-open="">Choose your country</button></div>
+                            </div></div>
+                        </div>
+                    </section>
+                    <section class="wkg-clients" aria-labelledby="wkg-cl-h">
+                        <div class="wkg-wrap">
+                            <h2 id="wkg-cl-h">Trusted by leading companies in Saudi Arabia and México</h2>
+                            <div class="wkg-ribbon"><div class="wkg-ribbon-move">
+                                <img src="/wayakit_website_global/static/src/img/clients.webp" alt="Clients: KLM, Delta Air Lines, National Car Rental, Petco, American Express, Avis, Air France, Bai, The Grand Lounge Elite, Swissport, SGS, Saudia, SPIC, White Space, Cruise Saudi, KAUST and Saudia Technic" width="3214" height="117" loading="lazy"/>
+                                <img src="/wayakit_website_global/static/src/img/clients.webp" alt="" aria-hidden="true" width="3214" height="117" loading="lazy"/>
+                            </div></div>
+                        </div>
+                    </section>
+                    <section id="products" class="wkg-products" aria-labelledby="wkg-prod-h">
+                        <div class="wkg-band wkg-night"><div class="wkg-wrap">
+                            <div class="wkg-eyebrow"><span>OUR PRODUCTS</span><i></i></div>
+                            <h2 id="wkg-prod-h">Biotech cleaning, in your everyday life</h2>
+                            <p>The power of natural cleaning and science together, at home and on every surface.</p>
+                        </div></div>
+                        <div class="wkg-photo">
+                            <img class="wkg-bg" src="/wayakit_website_global/static/src/img/bg-molecules.webp" alt="" aria-hidden="true" loading="lazy"/>
+                            <div class="wkg-wrap wkg-acc-wrap">
+                                <div class="wkg-acc">
+                            <div class="wkg-row">
+                                <button type="button" class="wkg-pc" data-wkg-product="wkg-pm-laundry-spray" aria-label="Laundry Spray: see details"><span class="wkg-im"><img src="/wayakit_website_global/static/src/img/product-laundry-spray.webp" alt="Hand spraying WAYAKIT Laundry Spray on a white shirt" width="1280" height="853" loading="lazy"/></span><span class="wkg-cap">Laundry Spray</span></button>
+                                <button type="button" class="wkg-pc" data-wkg-product="wkg-pm-glass-cleaner" aria-label="Glass Cleaner: see details"><span class="wkg-im"><img src="/wayakit_website_global/static/src/img/product-glass-cleaner.webp" alt="Hand cleaning a window with WAYAKIT Glass Cleaner" width="1280" height="853" loading="lazy"/></span><span class="wkg-cap">Glass Cleaner</span></button>
+                                <button type="button" class="wkg-pc" data-wkg-product="wkg-pm-floor-cleaner" aria-label="Floor Cleaner: see details"><span class="wkg-im"><img src="/wayakit_website_global/static/src/img/product-floor-cleaner.webp" alt="Hand spraying WAYAKIT Floor Cleaner on a shiny wooden floor" width="1280" height="853" loading="lazy"/></span><span class="wkg-cap">Floor Cleaner</span></button>
+                            </div>
+                            <div class="wkg-row">
+                                <button type="button" class="wkg-pc" data-wkg-product="wkg-pm-pet-dry-shampoo" aria-label="Pet Dry Shampoo: see details"><span class="wkg-im"><img src="/wayakit_website_global/static/src/img/product-pet-dry-shampoo.webp" alt="Hand spraying WAYAKIT Pet Dry Shampoo toward a golden retriever" width="1280" height="853" loading="lazy"/></span><span class="wkg-cap">Pet Dry Shampoo</span></button>
+                                <button type="button" class="wkg-pc" data-wkg-product="wkg-pm-kitchen-degreaser" aria-label="Kitchen Degreaser: see details"><span class="wkg-im"><img src="/wayakit_website_global/static/src/img/product-kitchen-degreaser.webp" alt="Hand spraying WAYAKIT Kitchen Degreaser on a clean stovetop" width="1280" height="853" loading="lazy"/></span><span class="wkg-cap">Kitchen Degreaser</span></button>
+                                <button type="button" class="wkg-pc" data-wkg-product="wkg-pm-pet-safe-disinfectant" aria-label="Pet-Safe Disinfectant &amp; Cleaner: see details"><span class="wkg-im"><img src="/wayakit_website_global/static/src/img/product-pet-safe-disinfectant.webp" alt="WAYAKIT Pet-Safe Disinfectant &amp; Cleaner on the floor next to a resting dog" width="1280" height="853" loading="lazy"/></span><span class="wkg-cap">Pet-Safe Disinfectant &amp; Cleaner</span></button>
+                            </div>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+                    <section class="wkg-follow wkg-photo" aria-labelledby="wkg-follow-h">
+                        <img class="wkg-bg" src="/wayakit_website_global/static/src/img/bg-follow.webp" alt="" aria-hidden="true" loading="lazy"/>
+                        <div class="wkg-wrap">
+                            <h2 id="wkg-follow-h">Science and clean ideas, on your feed</h2>
+                            <div class="wkg-socs">
+                                <a class="wkg-soc" href="https://www.facebook.com/wayakit" target="_blank" rel="noopener"><img src="/wayakit_website_global/static/src/img/social-facebook.webp" alt="" aria-hidden="true" width="40" height="40"/>Facebook</a>
+                                <a class="wkg-soc" href="https://www.instagram.com/wayakit/" target="_blank" rel="noopener"><img src="/wayakit_website_global/static/src/img/social-instagram.webp" alt="" aria-hidden="true" width="40" height="40"/>Instagram</a>
+                                <a class="wkg-soc" href="https://www.linkedin.com/company/wayakit/" target="_blank" rel="noopener"><img src="/wayakit_website_global/static/src/img/social-linkedin.webp" alt="" aria-hidden="true" width="40" height="40"/>LinkedIn</a>
+                                <a class="wkg-soc" href="https://www.youtube.com/channel/UCtuAzlCpqCE2PJPVZ8EkQIw" target="_blank" rel="noopener"><img src="/wayakit_website_global/static/src/img/social-youtube.webp" alt="" aria-hidden="true" width="40" height="40"/>YouTube</a>
+                            </div>
+                        </div>
+                    </section>
+                    <!-- Product pop-ups (hidden until a product card is clicked). -->
+                    <div class="wkg-pms o_not_editable">
+                    <div class="wkg-pm" id="wkg-pm-laundry-spray" aria-hidden="true">
+                        <div class="wkg-pm-box" role="dialog" aria-modal="true" aria-labelledby="wkg-pm-laundry-spray-t">
+                            <button type="button" class="wkg-pm-x" data-wkg-close="" aria-label="Close">×</button>
+                            <div class="wkg-pic"><img src="/wayakit_website_global/static/src/img/product-laundry-spray.webp" alt="Hand spraying WAYAKIT Laundry Spray on a white shirt" width="1280" height="853" loading="lazy"/></div>
+                            <div class="wkg-txt">
+                                <span class="wkg-tag">FABRIC REFRESHER</span>
+                                <h3 id="wkg-pm-laundry-spray-t">Laundry Spray</h3>
+                                <p>A ready-to-use spray for your clothes and fabrics. Spray it on and keep going: it is made to deal with stains and smells on the go.</p>
+                                <ul><li>Stain &amp; smell remover on the go</li><li>Fabric refresher</li><li>Easy to use</li></ul>
+                                <div class="wkg-where">
+                                    <b>SEE IT IN YOUR COUNTRY</b>
+                                    <a class="wkg-btn wkg-btn-pri" href="https://wayakit.sa"><img src="/wayakit_website_global/static/src/img/flag-ksa.webp" alt="" width="28" height="28"/>See it in Saudi Arabia · wayakit.sa</a>
+                                    <a class="wkg-btn wkg-btn-sec" href="https://wayakit.mx/products/hogar-lavado-en-seco"><img src="/wayakit_website_global/static/src/img/flag-mx.webp" alt="" width="28" height="28"/>See it in México · wayakit.mx</a>
+                                    <small>Range and availability may vary by country.</small>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="wkg-pm" id="wkg-pm-glass-cleaner" aria-hidden="true">
+                        <div class="wkg-pm-box" role="dialog" aria-modal="true" aria-labelledby="wkg-pm-glass-cleaner-t">
+                            <button type="button" class="wkg-pm-x" data-wkg-close="" aria-label="Close">×</button>
+                            <div class="wkg-pic"><img src="/wayakit_website_global/static/src/img/product-glass-cleaner.webp" alt="Hand cleaning a window with WAYAKIT Glass Cleaner" width="1280" height="853" loading="lazy"/></div>
+                            <div class="wkg-txt">
+                                <span class="wkg-tag">STREAK-FREE SHINE</span>
+                                <h3 id="wkg-pm-glass-cleaner-t">Glass Cleaner</h3>
+                                <p>For windows, mirrors and glass surfaces. It dries fast and leaves a clear, mirror-like finish.</p>
+                                <ul><li>Streak-free shine</li><li>Fast dry</li><li>Skin friendly</li><li>Plant-based &amp; safe</li></ul>
+                                <div class="wkg-where">
+                                    <b>SEE IT IN YOUR COUNTRY</b>
+                                    <a class="wkg-btn wkg-btn-pri" href="https://wayakit.sa"><img src="/wayakit_website_global/static/src/img/flag-ksa.webp" alt="" width="28" height="28"/>See it in Saudi Arabia · wayakit.sa</a>
+                                    <a class="wkg-btn wkg-btn-sec" href="https://wayakit.mx/products/hogar-limpiador-de-vidrios"><img src="/wayakit_website_global/static/src/img/flag-mx.webp" alt="" width="28" height="28"/>See it in México · wayakit.mx</a>
+                                    <small>Range and availability may vary by country.</small>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="wkg-pm" id="wkg-pm-floor-cleaner" aria-hidden="true">
+                        <div class="wkg-pm-box" role="dialog" aria-modal="true" aria-labelledby="wkg-pm-floor-cleaner-t">
+                            <button type="button" class="wkg-pm-x" data-wkg-close="" aria-label="Close">×</button>
+                            <div class="wkg-pic"><img src="/wayakit_website_global/static/src/img/product-floor-cleaner.webp" alt="Hand spraying WAYAKIT Floor Cleaner on a shiny wooden floor" width="1280" height="853" loading="lazy"/></div>
+                            <div class="wkg-txt">
+                                <span class="wkg-tag">FLOOR SHINE</span>
+                                <h3 id="wkg-pm-floor-cleaner-t">Floor Cleaner</h3>
+                                <p>For the floors of your home. It cleans, protects the floor and brings its shine back.</p>
+                                <ul><li>Floor shine</li><li>Protects floor</li><li>Restores shine</li></ul>
+                                <div class="wkg-where">
+                                    <b>SEE IT IN YOUR COUNTRY</b>
+                                    <a class="wkg-btn wkg-btn-pri" href="https://wayakit.sa"><img src="/wayakit_website_global/static/src/img/flag-ksa.webp" alt="" width="28" height="28"/>See it in Saudi Arabia · wayakit.sa</a>
+                                    <a class="wkg-btn wkg-btn-sec" href="https://wayakit.mx/products/hogar-multipisos"><img src="/wayakit_website_global/static/src/img/flag-mx.webp" alt="" width="28" height="28"/>See it in México · wayakit.mx</a>
+                                    <small>Range and availability may vary by country.</small>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="wkg-pm" id="wkg-pm-pet-dry-shampoo" aria-hidden="true">
+                        <div class="wkg-pm-box" role="dialog" aria-modal="true" aria-labelledby="wkg-pm-pet-dry-shampoo-t">
+                            <button type="button" class="wkg-pm-x" data-wkg-close="" aria-label="Close">×</button>
+                            <div class="wkg-pic"><img src="/wayakit_website_global/static/src/img/product-pet-dry-shampoo.webp" alt="Hand spraying WAYAKIT Pet Dry Shampoo toward a golden retriever" width="1280" height="853" loading="lazy"/></div>
+                            <div class="wkg-txt">
+                                <span class="wkg-tag">FRESH FUR FIX</span>
+                                <h3 id="wkg-pm-pet-dry-shampoo-t">Pet Dry Shampoo</h3>
+                                <p>A dry shampoo for your pet: spray it on and your dog or cat is fresh again, with no water needed.</p>
+                                <ul><li>Fresh fur fix</li><li>Rinse free</li><li>Non-toxic</li></ul>
+                                <div class="wkg-where">
+                                    <b>SEE IT IN YOUR COUNTRY</b>
+                                    <a class="wkg-btn wkg-btn-pri" href="https://wayakit.sa"><img src="/wayakit_website_global/static/src/img/flag-ksa.webp" alt="" width="28" height="28"/>See it in Saudi Arabia · wayakit.sa</a>
+                                    <a class="wkg-btn wkg-btn-sec" href="https://wayakit.mx/products/shampoo-de-lavado-en-seco-para-mascotas"><img src="/wayakit_website_global/static/src/img/flag-mx.webp" alt="" width="28" height="28"/>See it in México · wayakit.mx</a>
+                                    <small>Range and availability may vary by country.</small>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="wkg-pm" id="wkg-pm-kitchen-degreaser" aria-hidden="true">
+                        <div class="wkg-pm-box" role="dialog" aria-modal="true" aria-labelledby="wkg-pm-kitchen-degreaser-t">
+                            <button type="button" class="wkg-pm-x" data-wkg-close="" aria-label="Close">×</button>
+                            <div class="wkg-pic"><img src="/wayakit_website_global/static/src/img/product-kitchen-degreaser.webp" alt="Hand spraying WAYAKIT Kitchen Degreaser on a clean stovetop" width="1280" height="853" loading="lazy"/></div>
+                            <div class="wkg-txt">
+                                <span class="wkg-tag">GREASE-FREE CLEAN</span>
+                                <h3 id="wkg-pm-kitchen-degreaser-t">Kitchen Degreaser</h3>
+                                <p>For the greasy spots in the kitchen, like the stovetop and the counter around it. It degreases and cleans.</p>
+                                <ul><li>Grease-free clean</li><li>Degreases &amp; cleanses</li></ul>
+                                <div class="wkg-where">
+                                    <b>SEE IT IN YOUR COUNTRY</b>
+                                    <a class="wkg-btn wkg-btn-pri" href="https://wayakit.sa"><img src="/wayakit_website_global/static/src/img/flag-ksa.webp" alt="" width="28" height="28"/>See it in Saudi Arabia · wayakit.sa</a>
+                                    <a class="wkg-btn wkg-btn-sec" href="https://wayakit.mx/products/hogar-desengrasante"><img src="/wayakit_website_global/static/src/img/flag-mx.webp" alt="" width="28" height="28"/>See it in México · wayakit.mx</a>
+                                    <small>Range and availability may vary by country.</small>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="wkg-pm" id="wkg-pm-pet-safe-disinfectant" aria-hidden="true">
+                        <div class="wkg-pm-box" role="dialog" aria-modal="true" aria-labelledby="wkg-pm-pet-safe-disinfectant-t">
+                            <button type="button" class="wkg-pm-x" data-wkg-close="" aria-label="Close">×</button>
+                            <div class="wkg-pic"><img src="/wayakit_website_global/static/src/img/product-pet-safe-disinfectant.webp" alt="WAYAKIT Pet-Safe Disinfectant &amp; Cleaner on the floor next to a resting dog" width="1280" height="853" loading="lazy"/></div>
+                            <div class="wkg-txt">
+                                <span class="wkg-tag">GENTLE SKIN RELIEF</span>
+                                <h3 id="wkg-pm-pet-safe-disinfectant-t">Pet-Safe Disinfectant &amp; Cleaner</h3>
+                                <p>A disinfectant and cleaner designed for homes with pets, for floors and the places where they rest.</p>
+                                <ul><li>Kills 99.99% germs</li><li>Sanitizes quickly</li><li>Gentle skin relief</li></ul>
+                                <div class="wkg-where">
+                                    <b>SEE IT IN YOUR COUNTRY</b>
+                                    <a class="wkg-btn wkg-btn-pri" href="https://wayakit.sa"><img src="/wayakit_website_global/static/src/img/flag-ksa.webp" alt="" width="28" height="28"/>See it in Saudi Arabia · wayakit.sa</a>
+                                    <a class="wkg-btn wkg-btn-sec" href="https://wayakit.mx/products/wayakit-desinfectante-y-limpiador-para-mascotas"><img src="/wayakit_website_global/static/src/img/flag-mx.webp" alt="" width="28" height="28"/>See it in México · wayakit.mx</a>
+                                    <small>Range and availability may vary by country.</small>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    </div>
+                </div>
+            </t>
+        </template>
+        <record id="page_home_page" model="website.page">
+            <field name="url">/wayakit</field>
+            <field name="is_published" eval="True"/>
+            <field name="view_id" ref="page_home"/>
+            <field name="website_meta_title">WAYAKIT · Biotechnology in hygiene · Saudi Arabia and México</field>
+        </record>
+    </data>
+</odoo>

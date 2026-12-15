@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Loaded last and outside any noupdate block: runs on every install and upgrade.
+         Binds the module's page and views to the website named by the system parameter
+         wayakit_website_global.website_name (default "WAYAKIT Global"), then activates the
+         header/footer view. -->
+    <function model="website" name="_wkg_bind"/>
+</odoo>
