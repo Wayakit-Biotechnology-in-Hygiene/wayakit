@@ -5,7 +5,7 @@
                "Picking Operations, from one 'Shipping Labels' app. No PrintNode: the PDFs "
                "are printed from the browser.",
     "category": "Inventory/Delivery",
-    "version": "17.0.1.1.0",
+    "version": "17.0.1.1.1",
     "author": "Wayakit",
     "website": "https://wayakit.com",
     "license": "LGPL-3",

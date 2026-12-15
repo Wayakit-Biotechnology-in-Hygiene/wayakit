@@ -86,8 +86,9 @@ class StockPicking(models.Model):
     # ------------------------------------------------------------------ Picking Operations
     def _wk_show_variant_chips(self):
         self.ensure_one()
+        # get_param returns False (not None) when the parameter is missing: pass the default.
         allowed = logic.company_ids(self.env["ir.config_parameter"].sudo().get_param(
-            logic.CHIP_COMPANIES_PARAM))
+            logic.CHIP_COMPANIES_PARAM, logic.DEFAULT_CHIP_COMPANIES))
         return self.company_id.id in allowed
 
     def _wk_variant_chips(self, product):

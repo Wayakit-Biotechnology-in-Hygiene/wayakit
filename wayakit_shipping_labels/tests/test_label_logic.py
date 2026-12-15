@@ -175,6 +175,8 @@ def test_box_label_and_two_step_static():
     assert "_wk_ops_pickings()" in src("models/label_batch.py")
     letter = src("report/picking_letter.xml")
     assert "o._wk_variant_chips(ml.product_id)" in letter
+    # missing parameter: get_param gives False, the default must be passed explicitly
+    assert "CHIP_COMPANIES_PARAM, logic.DEFAULT_CHIP_COMPANIES)" in picking
     assert "ml.product_id.display_name" in letter
 
 
