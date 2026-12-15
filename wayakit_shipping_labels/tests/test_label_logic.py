@@ -43,10 +43,12 @@ def test_label_rows_cap_keeps_total():
     rows, more, total = logic.label_rows(lines)
     assert len(rows) == logic.MAX_LABEL_ROWS - 1 and more == 15 - len(rows), (len(rows), more)
     assert total == 30
-    rows, more, _t = logic.label_rows(lines[:9])
-    assert len(rows) == 9 and more == 0
-    rows, more, _t = logic.label_rows(lines[:9], logic.MAX_LABEL_ROWS_KAUST)
-    assert len(rows) == 6 and more == 3
+    n = logic.MAX_LABEL_ROWS
+    rows, more, _t = logic.label_rows(lines[:n])
+    assert len(rows) == n and more == 0
+    k = logic.MAX_LABEL_ROWS_KAUST
+    rows, more, _t = logic.label_rows(lines[:k + 2], k)
+    assert len(rows) == k - 1 and more == 3
     assert logic.label_rows([]) == ([], 0, 0)
     assert logic.label_rows([("A", "x", None), ("B", "y", "bad")])[2] == 0
 
@@ -141,6 +143,39 @@ def test_safety_static():
     assert rep.index('<div class="article">') < rep.index("<style>")   # only the article is kept
     assert 'dir="ltr"' in rep and "body.container" in rep and "page-break-before" in rep
     assert "post_init_hook" in src("__manifest__.py")
+
+
+def test_variant_chips():
+    chips = logic.variant_chips([("Type", "New"), ("Volumen", "500 mL"), ("Scent", "Lavender")])
+    assert chips == [("Volumen", "500 mL", False), ("Scent", "Lavender", False),
+                     ("Type", "New", False)], chips
+    # variant product without scent -> orange "not assigned", in place
+    chips = logic.variant_chips([("Volumen", "1 L"), ("Type", "Refill")])
+    assert chips[1] == ("Scent", logic.MISSING_CHIP_TEXT, True), chips
+    # no chip attribute (accessory) -> nothing, not even the missing scent
+    assert logic.variant_chips([("Size", "M")]) == []
+    assert logic.variant_chips([]) == [] and logic.variant_chips(None) == []
+    # other attributes ignored, empty values ignored
+    assert logic.variant_chips([("Pack", "x6"), ("Scent", ""), ("Volumen", "5 L")]) == [
+        ("Volumen", "5 L", False), ("Scent", logic.MISSING_CHIP_TEXT, True)]
+
+
+def test_company_ids():
+    assert logic.company_ids(None) == {1}
+    assert logic.company_ids("1, 3,x,") == {1, 3}
+    assert logic.company_ids("") == set()
+
+
+def test_box_label_and_two_step_static():
+    rep = src("report/order_label.xml")
+    assert "o._wk_validate_barcode_src()" in rep and "VALIDATE" in rep
+    assert logic.VALIDATE_COMMAND == "O-BTN.validate"
+    picking = src("models/stock_picking.py")
+    assert "move_orig_ids.picking_id" in picking and "move_dest_ids.picking_id" in picking
+    assert "_wk_ops_pickings()" in src("models/label_batch.py")
+    letter = src("report/picking_letter.xml")
+    assert "o._wk_variant_chips(ml.product_id)" in letter
+    assert "ml.product_id.display_name" in letter
 
 
 if __name__ == "__main__":

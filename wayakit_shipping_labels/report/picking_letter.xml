@@ -16,6 +16,22 @@
         </xpath>
     </template>
 
+    <!-- Variant chips (Volumen / Scent / Type) under each product, on Odoo's Picking
+         Operations and our Letter copy, only for the companies of the system parameter
+         wayakit_shipping_labels.variant_chip_company_ids (default KSA). Scent missing on a
+         variant product: orange dashed chip, to be completed on the product. -->
+    <template id="report_picking_variant_chips" inherit_id="stock.report_picking">
+        <xpath expr="//span[@t-field='ml.product_id.display_name']" position="after">
+            <t t-set="wk_chips" t-value="o._wk_variant_chips(ml.product_id)"/>
+            <div t-if="wk_chips" class="mt-1">
+                <t t-foreach="wk_chips" t-as="chip">
+                    <span t-if="not chip[2]" style="display:inline-block;margin:1px 4px 1px 0;padding:1px 7px;border:1px solid #9aa5b1;border-radius:9px;background:#f1f4f7;color:#1f2a37;font-size:10px;white-space:nowrap;"><t t-out="chip[0]"/>: <strong t-out="chip[1]"/></span>
+                    <span t-else="" style="display:inline-block;margin:1px 4px 1px 0;padding:1px 7px;border:1px dashed #d9730d;border-radius:9px;background:#fff4e6;color:#b45309;font-size:10px;white-space:nowrap;"><t t-out="chip[0]"/>: <strong t-out="chip[1]"/></span>
+                </t>
+            </div>
+        </xpath>
+    </template>
+
     <record id="action_report_picking_letter" model="ir.actions.report">
         <field name="name">Picking Operations (Letter)</field>
         <field name="model">stock.picking</field>

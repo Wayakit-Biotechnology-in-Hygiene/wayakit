@@ -85,7 +85,8 @@ class LabelBatch(models.Model):
 
     def action_print_picking_ops(self):
         self.ensure_one()
-        return self.env.ref(PICKING_LETTER_REPORT).report_action(self._wk_pickings())
+        return self.env.ref(PICKING_LETTER_REPORT).report_action(
+            self._wk_pickings()._wk_ops_pickings())
 
     # ------------------------------------------------------------------ PDF
     def _wk_render_labels_pdf(self):

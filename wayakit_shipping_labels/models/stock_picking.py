@@ -72,9 +72,52 @@ class StockPicking(models.Model):
         """Code128 of _wk_label_barcode as a data URI: rendered here, never fetched by
         wkhtmltopdf over HTTP."""
         self.ensure_one()
+        return self._wk_code128_src(self._wk_label_barcode())
+
+    def _wk_validate_barcode_src(self):
+        """Code 2 of the box label: the barcode app's Validate command."""
+        return self._wk_code128_src(logic.VALIDATE_COMMAND)
+
+    def _wk_code128_src(self, value):
         png = self.env["ir.actions.report"].barcode(
-            "Code128", self._wk_label_barcode(), width=600, height=110, quiet=0)
+            "Code128", value, width=600, height=110, quiet=0)
         return "data:image/png;base64,%s" % base64.b64encode(png).decode()
+
+    # ------------------------------------------------------------------ Picking Operations
+    def _wk_show_variant_chips(self):
+        self.ensure_one()
+        allowed = logic.company_ids(self.env["ir.config_parameter"].sudo().get_param(
+            logic.CHIP_COMPANIES_PARAM))
+        return self.company_id.id in allowed
+
+    def _wk_variant_chips(self, product):
+        """Chips (attribute, value, missing) under a product on Picking Operations, for
+        the companies of logic.CHIP_COMPANIES_PARAM only."""
+        self.ensure_one()
+        if not product or not self._wk_show_variant_chips():
+            return []
+        values = [(ptav.attribute_id.name, ptav.name) for ptav in
+                  product.sudo().with_context(lang="en_US").product_template_attribute_value_ids]
+        return logic.variant_chips(values)
+
+    def _wk_ops_pickings(self):
+        """What the batch's Picking Operations prints, in the batch order. With 2-step
+        delivery the rack locations are on the WH/PICK before each WH/OUT: that one is
+        printed. A delivery created in 1 step (no PICK) prints itself."""
+        out = self.browse()
+        for picking in self:
+            upstream = picking.move_ids.move_orig_ids.picking_id.filtered(
+                lambda p: p.state != "cancel" and p.picking_type_code != "outgoing")
+            out |= upstream.sorted("id") or picking
+        return out
+
+    def _wk_deliveries(self):
+        """Outgoing deliveries of these pickings: a WH/PICK maps to the WH/OUT it feeds."""
+        out = self.filtered(lambda p: p.picking_type_code == "outgoing")
+        for picking in self - out:
+            out |= picking.move_ids.move_dest_ids.picking_id.filtered(
+                lambda p: p.picking_type_code == "outgoing")
+        return out
 
     def _wk_label_lines(self):
         """(rows, more, total) for the order label: products of this delivery, English
@@ -95,8 +138,8 @@ class StockPicking(models.Model):
     def action_wk_print_shipping_labels(self):
         """Reprint from the delivery / the order: a one-off batch with these deliveries.
         Labels already printed stay printed; new ones are marked printed."""
-        pickings = self.filtered(lambda p: p.picking_type_code == "outgoing"
-                                 and p.state != "cancel" and p.sale_id.sudo().salla_order_id)
+        pickings = self._wk_deliveries().filtered(
+            lambda p: p.state != "cancel" and p.sale_id.sudo().salla_order_id)
         if not pickings:
             raise UserError(_("No Salla delivery to print here."))
         # Waiting for the waybill: blocked, unless Odoo gave up downloading it (then our
