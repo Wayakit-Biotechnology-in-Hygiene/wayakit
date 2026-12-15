@@ -72,9 +72,9 @@
 .wkg .wkg-ribbon{width:100%;overflow:hidden;-webkit-mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent);mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent)}
 .wkg .wkg-ribbon-move{display:flex;width:max-content;animation:wkg-ribbon 50s linear infinite}
 .wkg .wkg-ribbon:hover .wkg-ribbon-move{animation-play-state:paused}
-.wkg .wkg-ribbon-move img{height:56px;width:auto;max-width:none;padding-right:72px}
+.wkg .wkg-ribbon-move img{height:72px;width:auto;max-width:none;padding-right:88px}
 @keyframes wkg-ribbon{from{transform:translateX(0)}to{transform:translateX(-50%)}}
-@media (max-width:560px){.wkg .wkg-ribbon-move img{height:44px;padding-right:56px}}
+@media (max-width:560px){.wkg .wkg-ribbon-move img{height:56px;padding-right:64px}}
 
 /* ---------- products band + accordion */
 .wkg .wkg-products{background:var(--wkg-ice)}

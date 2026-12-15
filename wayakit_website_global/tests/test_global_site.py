@@ -92,7 +92,9 @@ class TestGlobalRender(HttpCase):
         html = res.text
         for needle in ('wkg-country', 'Choose your country', 'wkg-pm-glass-cleaner',
                        'clients.webp', 'https://mx.wayakit.com', 'https://sa.wayakit.com',
-                       'data-wkg-autoopen', 'Aviso de privacidad (MX)'):
+                       'data-wkg-autoopen', 'Aviso de privacidad (MX)',
+                       'https://wayakit.sa/en/streak-free-glass-cleaner-for-windows-mirrors-wayakit/p1247460437',
+                       'https://wayakit.mx/products/hogar-limpiador-de-vidrios'):
             self.assertIn(needle, html)
         self.assertEqual(html.count('class="wkg wkg-footer"'), 1)
         self.assertEqual(html.count('class="wkg wkg-header"'), 1)
