@@ -24,10 +24,24 @@
                     </tr>
                 </table>
                 <div class="wk-rule"/>
-                <div class="wk-barcode">
-                    <img t-att-src="o._wk_label_barcode_src()" alt="barcode"/>
-                    <div class="wk-barcode-text" t-out="barcode_value"/>
-                </div>
+                <!-- Box label for 2-step delivery: at dispatch, scan 1 (opens the WH/OUT in
+                     the barcode app) then 2 (Validate). -->
+                <table class="wk-codes">
+                    <tr>
+                        <td class="wk-num">1</td>
+                        <td class="wk-barcode">
+                            <img t-att-src="o._wk_label_barcode_src()" alt="barcode"/>
+                            <div class="wk-barcode-text" t-out="barcode_value"/>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td class="wk-num">2</td>
+                        <td class="wk-barcode wk-barcode-2">
+                            <img t-att-src="o._wk_validate_barcode_src()" alt="validate"/>
+                            <div class="wk-barcode-text">VALIDATE</div>
+                        </td>
+                    </tr>
+                </table>
                 <div class="wk-rule"/>
                 <table class="wk-items">
                     <thead><tr><th class="wk-sku">SKU</th><th>Product</th><th class="wk-qty">Qty</th></tr></thead>
@@ -46,8 +60,7 @@
             </div>
             <div class="wk-foot">
                 <div class="wk-rule-thin"/>
-                <t t-if="kaust">KAUST area · scan with the Odoo app when it leaves</t>
-                <t t-else="">Scan with the Odoo app at Aramex pickup</t>
+                <div>Dispatch: scan 1, then 2 (VALIDATE)<t t-if="kaust"> · KAUST area</t><t t-else=""> in the Odoo Barcode app</t></div>
                 <div class="wk-printed">Printed <t t-out="context_timestamp(datetime.datetime.now()).strftime('%d/%m/%Y %H:%M')"/></div>
             </div>
         </div>
@@ -86,9 +99,12 @@
                     .wk-small { font-size: 9.5pt; padding-top: 1mm; }
                     .wk-rule { border-top: 1.5px solid #000; margin: 2.5mm 0; }
                     .wk-rule-thin { border-top: 0.8px solid #000; margin-bottom: 1.5mm; }
-                    .wk-barcode { text-align: center; }
-                    .wk-barcode img { width: 80mm; height: 20mm; }
-                    .wk-barcode-text { font-size: 10pt; margin-top: 1mm; }
+                    .wk-codes { width: 100%; border-collapse: collapse; }
+                    .wk-num { width: 7mm; font-size: 16pt; font-weight: bold; vertical-align: middle; }
+                    .wk-barcode { text-align: center; padding-bottom: 1.5mm; }
+                    .wk-barcode img { width: 78mm; height: 16mm; }
+                    .wk-barcode-2 img { height: 13mm; }
+                    .wk-barcode-text { font-size: 10pt; margin-top: 0.8mm; font-weight: bold; }
                     .wk-items { width: 100%; border-collapse: collapse; font-size: 9pt; }
                     .wk-items th { text-align: left; border-bottom: 0.8px solid #000; padding: 1mm 0; }
                     .wk-items td { padding: 0.9mm 0; vertical-align: top; white-space: nowrap; overflow: hidden; }
@@ -98,7 +114,7 @@
                     .wk-label td.wk-more { font-style: italic; border-top: 0.8px solid #000; }
                     .wk-total { border-top: 0.8px solid #000; margin-top: 0.5mm; padding-top: 1.5mm;
                                 text-align: right; font-size: 11pt; font-weight: bold; }
-                    .wk-foot { position: absolute; left: 4mm; right: 4mm; bottom: 3mm; font-size: 8.5pt; }
+                    .wk-foot { position: absolute; left: 4mm; right: 4mm; bottom: 3mm; font-size: 8pt; }
                     .wk-printed { text-align: right; font-size: 7.5pt; color: #555; margin-top: 1mm; }
                 </style>
                 <t t-foreach="docs" t-as="o">

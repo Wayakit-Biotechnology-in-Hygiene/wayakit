@@ -2,9 +2,10 @@
 standalone)."""
 
 # The order label always fits ONE 4x6 page: the batch PDF pairs page i with picking i.
-# Measured with wkhtmltopdf: 9 one-line rows fit, 7 under the KAUST band.
-MAX_LABEL_ROWS = 9
-MAX_LABEL_ROWS_KAUST = 7
+# Measured with wkhtmltopdf: 9 one-line rows fit, 7 under the KAUST band; the second
+# barcode (VALIDATE, 2-step delivery, Andrea 2026-12-15) takes ~3 rows.
+MAX_LABEL_ROWS = 6
+MAX_LABEL_ROWS_KAUST = 4
 MAX_NAME_CHARS = 38
 # 4x6 inches in PDF points (72 pt per inch); Salla's Aramex waybill is 295 x 432.
 LABEL_W_PT, LABEL_H_PT = 288.0, 432.0
@@ -20,6 +21,18 @@ FROM_DATE_DAYS_BACK = 3
 # Values of the system parameter wayakit_shipping_labels.barcode_value.
 BARCODE_MODES = ("picking", "order", "tracking")
 DEFAULT_BARCODE_MODE = "picking"
+# Barcode app command (stock_barcode, Odoo 17): scanned on an open delivery it presses
+# Validate. Code 2 of the box label, scanned at dispatch after code 1 (the WH/OUT).
+VALIDATE_COMMAND = "O-BTN.validate"
+# Variant attributes shown under each product on Picking Operations (English names, in
+# this order). A product with some of them but no Scent gets an orange "not assigned".
+CHIP_ATTRIBUTES = ("Volumen", "Scent", "Type")
+REQUIRED_CHIP = "Scent"
+MISSING_CHIP_TEXT = "not assigned"
+# Companies whose Picking Operations show the chips (system parameter, comma-separated
+# ids; default KSA). Mexico's sheet is not changed.
+CHIP_COMPANIES_PARAM = "wayakit_shipping_labels.variant_chip_company_ids"
+DEFAULT_CHIP_COMPANIES = "1"
 
 
 def text(value):
@@ -109,3 +122,34 @@ def retry_minutes(tries):
     if tries >= MAX_DOWNLOAD_TRIES:
         return None
     return RETRY_MINUTES[min(max(tries, 1), len(RETRY_MINUTES)) - 1]
+
+
+def variant_chips(values):
+    """[(attribute, value)] of a variant -> [(attribute, value, missing)] in
+    CHIP_ATTRIBUTES order. Scent missing is flagged only when the product has another
+    chip attribute (a variant product): accessories without attributes show nothing."""
+    found = {}
+    for attribute, value in values or ():
+        attribute, value = text(attribute), text(value)
+        if attribute in CHIP_ATTRIBUTES and value and attribute not in found:
+            found[attribute] = value
+    if not found:
+        return []
+    chips = []
+    for attribute in CHIP_ATTRIBUTES:
+        if attribute in found:
+            chips.append((attribute, found[attribute], False))
+        elif attribute == REQUIRED_CHIP:
+            chips.append((attribute, MISSING_CHIP_TEXT, True))
+    return chips
+
+
+def company_ids(value, default=DEFAULT_CHIP_COMPANIES):
+    """"1, 3" -> {1, 3}; garbage is skipped; None -> the default."""
+    raw = default if value is None else value
+    out = set()
+    for part in text(raw).split(","):
+        part = part.strip()
+        if part.isdigit():
+            out.add(int(part))
+    return out
