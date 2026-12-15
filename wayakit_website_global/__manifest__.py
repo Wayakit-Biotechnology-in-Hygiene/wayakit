@@ -1,6 +1,6 @@
 {
     'name': 'Wayakit - Global Website (country selector)',
-    'version': '17.0.1.0.1',
+    'version': '17.0.1.0.2',
     'summary': 'WAYAKIT global landing page: country pop-up (Saudi Arabia / México), '
                'banner, client logos, 6 products with pop-ups, footer MX + KSA',
     'description': """

@@ -102,6 +102,8 @@
 .wkg .wkg-soc{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:4px 8px;border-radius:999px;font-weight:600;font-size:16px;color:var(--wkg-navy);transition:transform .15s,color .15s}
 .wkg .wkg-soc:hover{color:var(--wkg-blue);transform:translateY(-2px)}
 .wkg .wkg-soc img{width:40px;height:40px;object-fit:contain;display:block}
+/* Phones: 2 x 2 grid, icons aligned in two columns (flex-wrap left them staggered). */
+@media (max-width:560px){.wkg .wkg-socs{display:grid;grid-template-columns:repeat(2,max-content);justify-content:center;gap:16px 36px}.wkg .wkg-soc{justify-content:flex-start;padding-inline:0}}
 
 /* ---------- footer */
 .wkg.wkg-footer{background:var(--wkg-night);color:var(--wkg-mist);box-shadow:0 -1px 0 var(--wkg-night)}
