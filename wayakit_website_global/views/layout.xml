@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Top bar, header, footer, floating WhatsApp menu and country pop-up of the WAYAKIT
+         global website (design "WAYAKIT global, página completa").
+
+         Shipped inactive and without website_id: website._wkg_bind binds it to the configured
+         website and only then activates it, so it can never apply to another website.
+
+         Odoo's own header/footer are switched off with no_header / no_footer (as in
+         wayakit_website_mx_b2b). Everything here is hardcoded and o_not_editable: change it
+         in code, a module upgrade overwrites editor edits to this view.
+
+         Root class .wkg on each top-level block (the B2B sites use .wk and .wks); the JS widget
+         is attached to the country pop-up only (.wkg-country, exactly one per page). -->
+    <template id="layout_global" name="WAYAKIT Global: header, footer and country pop-up" inherit_id="website.layout" active="False">
+        <xpath expr="//head" position="inside">
+            <link rel="preconnect" href="https://fonts.googleapis.com"/>
+            <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin=""/>
+            <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;600;700;900&amp;display=swap"/>
+        </xpath>
+        <xpath expr="//div[@id='wrapwrap']" position="before">
+            <t t-set="no_header" t-value="True"/>
+            <t t-set="no_footer" t-value="True"/>
+        </xpath>
+        <xpath expr="//div[@id='wrapwrap']/main" position="before">
+            <!-- No id="top" on the header: Odoo's header widgets look for header#top. The
+                 wrappers keep header and footer from being direct children of #wrapwrap,
+                 where the editor binds its Header/Footer options. -->
+            <div class="wkg wkg-top o_not_editable"><div class="wkg-wrap">
+                <span>WAYAKIT around the world · Saudi Arabia · México</span>
+                <a href="mailto:contact@wayakit.com">contact@wayakit.com</a>
+            </div></div>
+            <div class="wkg-header-wrap o_not_editable">
+                <header class="wkg wkg-header">
+                    <nav aria-label="Main">
+                        <a href="/" aria-label="WAYAKIT home"><img src="/wayakit_website_global/static/src/img/logo-blue.webp" alt="WAYAKIT — Biotechnology in hygiene" width="178" height="44"/></a>
+                        <button type="button" class="wkg-btn wkg-btn-pri wkg-pick" data-wkg-open="">
+                            <span class="wkg-flags" aria-hidden="true"><img src="/wayakit_website_global/static/src/img/flag-ksa.webp" alt="" width="22" height="22"/><img src="/wayakit_website_global/static/src/img/flag-mx.webp" alt="" width="22" height="22"/></span>
+                            Choose your country
+                        </button>
+                    </nav>
+                </header>
+            </div>
+        </xpath>
+        <xpath expr="//div[@id='wrapwrap']/main" position="after">
+            <div class="wkg-footer-wrap o_not_editable">
+                <footer class="wkg wkg-footer">
+                    <div class="wkg-in">
+                        <div class="wkg-cols">
+                            <div class="wkg-col wkg-brand">
+                                <img src="/wayakit_website_global/static/src/img/logo-white.webp" alt="WAYAKIT — Biotechnology in hygiene" width="178" height="44"/>
+                                <p>The power of natural cleaning and science together.</p>
+                                <a href="mailto:contact@wayakit.com">contact@wayakit.com</a>
+                            </div>
+                            <div class="wkg-col">
+                                <div class="wkg-h">SAUDI ARABIA</div>
+                                <a href="https://wayakit.sa">Online store</a>
+                                <a href="https://sa.wayakit.com">For businesses</a>
+                                <span>WhatsApp +966 54 575 4908</span>
+                                <span class="wkg-addr">Advanced Cleaning Solutions Company, LLC<br/>4700 KAUST, 23955 Thuwal, Saudi Arabia</span>
+                            </div>
+                            <div class="wkg-col">
+                                <div class="wkg-h">MÉXICO</div>
+                                <a href="https://mx-shop.wayakit.com/">Tienda en línea</a>
+                                <a href="https://mx.wayakit.com">Empresas</a>
+                                <span>WhatsApp +52 55 1905 4912</span>
+                                <span class="wkg-addr">WAYAKIT SAPI de CV<br/>Montecito 38, Nápoles, 03810, Ciudad de México</span>
+                            </div>
+                        </div>
+                        <div class="wkg-legal">
+                            <span>© 2026 WAYAKIT. All rights reserved.</span>
+                            <span class="wkg-links">
+                                <button type="button" class="wkg-link" data-wkg-open="">Change country</button>
+                                <a href="https://wayakit.sa/en/privacy-policy/page-1969989750">Privacy policy (KSA)</a>
+                                <a href="https://wayakit.mx/pages/aviso-de-privacidad">Aviso de privacidad (MX)</a>
+                            </span>
+                        </div>
+                    </div>
+                </footer>
+            </div>
+            <div class="wkg wkg-wa o_not_editable">
+                <div class="wkg-wa-menu" id="wkg-wa-menu">
+                    <p>Chat with us on WhatsApp</p>
+                    <a href="https://wa.me/966545754908" target="_blank" rel="noopener"><img src="/wayakit_website_global/static/src/img/flag-ksa.webp" alt="" width="30" height="30"/><span>Saudi Arabia<small>+966 54 575 4908</small></span></a>
+                    <a href="https://wa.me/525519054912" target="_blank" rel="noopener"><img src="/wayakit_website_global/static/src/img/flag-mx.webp" alt="" width="30" height="30"/><span>México<small>+52 55 1905 4912</small></span></a>
+                </div>
+                <button type="button" class="wkg-wa-btn" aria-label="WhatsApp" aria-expanded="false" aria-controls="wkg-wa-menu">
+                    <svg viewBox="0 0 32 32" fill="currentColor" aria-hidden="true"><path d="M16 3C9 3 3.3 8.6 3.3 15.5c0 2.4.7 4.7 2 6.7L3.2 29l7-2c1.8 1 3.8 1.5 5.8 1.5 7 0 12.7-5.6 12.7-12.5S23 3 16 3zm0 22.8c-1.9 0-3.7-.5-5.3-1.5l-.4-.2-4.1 1.1 1.1-4-.3-.4c-1.1-1.7-1.7-3.6-1.7-5.6C5.3 9.9 10.1 5.2 16 5.2s10.7 4.7 10.7 10.3S21.9 25.8 16 25.8zm5.9-7.7c-.3-.2-1.9-.9-2.2-1-.3-.1-.5-.2-.7.2l-1 1.2c-.2.2-.4.2-.7.1-.3-.2-1.4-.5-2.6-1.6-1-.9-1.6-1.9-1.8-2.2-.2-.3 0-.5.1-.7l.5-.6c.2-.2.2-.4.3-.6.1-.2 0-.4 0-.6l-1-2.4c-.3-.6-.5-.5-.7-.5h-.6c-.2 0-.6.1-.9.4-.3.3-1.2 1.1-1.2 2.7s1.2 3.2 1.4 3.4c.2.2 2.4 3.6 5.8 5 2.8 1.1 3.4.9 4 .8.6-.1 1.9-.8 2.2-1.5.3-.7.3-1.4.2-1.5-.1-.2-.3-.3-.6-.4z"/></svg>
+                </button>
+            </div>
+            <!-- Country pop-up: opened by every [data-wkg-open] button and, on the home page
+                 only (#wrap[data-wkg-autoopen]), automatically after load as in the design. -->
+            <div class="wkg wkg-ov wkg-country o_not_editable" aria-hidden="true">
+                <div class="wkg-dlg" role="dialog" aria-modal="true" aria-labelledby="wkg-dlg-h">
+                    <button type="button" class="wkg-close" data-wkg-close="" aria-label="Close">×</button>
+                    <h2 id="wkg-dlg-h">Choose your country</h2>
+                    <div class="wkg-opts">
+                        <div class="wkg-opt">
+                            <div class="wkg-who"><img src="/wayakit_website_global/static/src/img/flag-ksa.webp" alt="" width="44" height="44"/><b>Saudi Arabia</b></div>
+                            <div class="wkg-go">
+                                <a class="wkg-btn wkg-btn-pri" href="https://wayakit.sa">Online store</a>
+                                <a class="wkg-btn wkg-btn-sec" href="https://sa.wayakit.com">For businesses</a>
+                            </div>
+                        </div>
+                        <div class="wkg-opt">
+                            <div class="wkg-who"><img src="/wayakit_website_global/static/src/img/flag-mx.webp" alt="" width="44" height="44"/><b>México</b></div>
+                            <div class="wkg-go">
+                                <a class="wkg-btn wkg-btn-pri" href="https://mx-shop.wayakit.com/">Tienda en línea</a>
+                                <a class="wkg-btn wkg-btn-sec" href="https://mx.wayakit.com">Empresas</a>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </xpath>
+    </template>
+</odoo>
