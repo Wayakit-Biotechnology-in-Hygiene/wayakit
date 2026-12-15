@@ -61,7 +61,6 @@
             <div class="wk-foot">
                 <div class="wk-rule-thin"/>
                 <div>Dispatch: scan 1, then 2 (VALIDATE)<t t-if="kaust"> · KAUST area</t><t t-else=""> in the Odoo Barcode app</t></div>
-                <div>Despacho: escanear 1 y luego 2 (VALIDAR) en la app Código de barras</div>
                 <div class="wk-printed">Printed <t t-out="context_timestamp(datetime.datetime.now()).strftime('%d/%m/%Y %H:%M')"/></div>
             </div>
         </div>
