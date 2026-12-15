@@ -45,6 +45,10 @@ class SallaOrderQueue(models.Model):
     tracking_number = fields.Char(string="Tracking Number (webhook)", readonly=True,
                                   copy=False)
     tracking_courier = fields.Char(string="Courier (webhook)", readonly=True, copy=False)
+    # v17.0.6.3.0: link to the waybill PDF (mapping.shipment_label_url). Opens the label
+    # with the customer's name and address: system-only, in no view, never logged.
+    label_url = fields.Char(string="Waybill PDF (webhook)", readonly=True, copy=False,
+                            groups="base.group_system")
 
     def action_retry(self):
         if not self.env.user.has_group("sales_team.group_sale_manager"):

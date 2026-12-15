@@ -849,9 +849,12 @@ class SallaBackend(models.Model):
             # of them since 2026-09-01.
             keys = mapping.webhook_shipment_keys(payload)
             if keys:
-                # Keys only: the shipment field names are from the docs, unconfirmed.
-                _logger.info("Salla backend %s: %s for order %s, shipment keys: %s",
-                             self.name, event, order_id, keys)
+                # Keys and the label's shape only (never values): `label` is in the
+                # real body (2026-12-15), its shape is not confirmed yet.
+                shapes = mapping.webhook_label_shapes(payload)
+                _logger.info("Salla backend %s: %s for order %s, label shape: %s, "
+                             "shipment keys: %s", self.name, event, order_id, shapes,
+                             keys)
             self._enqueue_order(order_id, event, ship_to=mapping.webhook_ship_to(payload),
                                 delivery_method=mapping.webhook_delivery_method(payload),
                                 tracking=mapping.webhook_shipment_tracking(payload))
@@ -914,13 +917,14 @@ class SallaBackend(models.Model):
         self.env.cr.execute("""
             INSERT INTO salla_order_queue
                 (backend_id, salla_order_id, event, state, attempts, ship_to_json,
-                 delivery_method, tracking_number, tracking_courier,
+                 delivery_method, tracking_number, tracking_courier, label_url,
                  create_uid, write_uid, create_date, write_date)
-            VALUES (%s, %s, %s, 'pending', 0, %s, %s, %s, %s, %s, %s,
+            VALUES (%s, %s, %s, 'pending', 0, %s, %s, %s, %s, %s, %s, %s,
                     now() at time zone 'UTC', now() at time zone 'UTC')
         """, (self.id, order_id, event or "manual", mapping.dump_ship_to(ship_to),
               delivery_method or None, tracking.get("tracking_number") or None,
-              tracking.get("courier") or None, self.env.uid, self.env.uid))
+              tracking.get("courier") or None, tracking.get("label_url") or None,
+              self.env.uid, self.env.uid))
         self.env.ref("salla_connector.ir_cron_salla_order_queue").sudo()._trigger()
         return True
 
@@ -1271,7 +1275,18 @@ class SallaBackend(models.Model):
         if not row:
             return None
         return {"tracking_number": row.tracking_number,
-                "courier": row.tracking_courier or ""}
+                "courier": row.tracking_courier or "",
+                "label_url": self._queued_label_url(order_id, row.tracking_number)}
+
+    def _queued_label_url(self, order_id, tracking_number):
+        """Waybill PDF link of the NEWEST queue row of this order with a link for the
+        same tracking number: a later webhook of the same waybill with `label: []`
+        must not hide the link an earlier one carried."""
+        row = self.env["salla.order.queue"].sudo().search(
+            [("backend_id", "=", self.id), ("salla_order_id", "=", order_id),
+             ("tracking_number", "=", tracking_number), ("label_url", "!=", False)],
+            order="id desc", limit=1)
+        return row.label_url or ""
 
     def _queue_carried(self, group):
         """Newest non-empty webhook values of `group` (not PII) to keep on the row that
@@ -1280,9 +1295,18 @@ class SallaBackend(models.Model):
         for fnames in QUEUE_CARRIED_FIELDS:
             # A tuple moves together, from the newest row whose first field is set (a
             # tracking number with its own courier, never another row's).
-            row = next((r for r in group.sorted("id", reverse=True) if r[fnames[0]]), None)
+            # sudo: label_url is system-only (the cron runs as OdooBot, a button as a
+            # sales manager).
+            row = next((r for r in group.sudo().sorted("id", reverse=True)
+                        if r[fnames[0]]), None)
             if row:
                 vals.update({f: row[f] or False for f in fnames})
+        # The waybill link moves only with its own tracking number (see _queued_label_url).
+        number = vals.get("tracking_number")
+        if number:
+            row = next((r for r in group.sudo().sorted("id", reverse=True)
+                        if r.label_url and r.tracking_number == number), None)
+            vals["label_url"] = row.label_url if row else False
         return vals
 
     def _queued_delivery_method(self, order_id):

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Picking Operations on US Letter for the batch (normal printer). Same template as
+         Odoo's; the standard report (A4, Mexico too) is not changed. -->
+    <template id="report_picking_letter">
+        <t t-set="wk_latin_name" t-value="True"/>
+        <t t-call="stock.report_picking"/>
+    </template>
+
+    <!-- The Latin-letter name shows only when called from report_picking_letter. -->
+    <template id="report_picking_latin_name" inherit_id="stock.report_picking">
+        <xpath expr="//div[@name='div_outgoing_address']" position="inside">
+            <div t-if="wk_latin_name and o.sale_id and o.sale_id.sudo().name_latin_print" class="mt-1">
+                <strong>Name (Latin):</strong> <span t-out="o.sale_id.sudo().name_latin_print"/>
+            </div>
+        </xpath>
+    </template>
+
+    <record id="action_report_picking_letter" model="ir.actions.report">
+        <field name="name">Picking Operations (Letter)</field>
+        <field name="model">stock.picking</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">wayakit_shipping_labels.report_picking_letter</field>
+        <field name="report_file">wayakit_shipping_labels.report_picking_letter</field>
+        <field name="print_report_name">'Picking Operations - %s' % object.name</field>
+        <field name="paperformat_id" ref="base.paperformat_us"/>
+    </record>
+</odoo>
