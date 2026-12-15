@@ -137,6 +137,7 @@ def test_safety_static():
     assert "if not reissued:" in so and 'context.get("salla_waybill_reissued")' in so
     assert "ORDER BY id FOR UPDATE" in batch
     rep = src("report/order_label.xml")
+    assert '<div class="article">' in rep              # charset: minimal_layout wraps it
     assert 'dir="ltr"' in rep and "body.container" in rep and "page-break-before" in rep
     assert "post_init_hook" in src("__manifest__.py")
 
