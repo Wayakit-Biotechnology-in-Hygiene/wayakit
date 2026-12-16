@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- Task form, Timesheets tab: Time Type on each line + the three totals. -->
+    <record id="view_task_form2_inherit_service_times" model="ir.ui.view">
+        <field name="name">project.task.form.wayakit.service.times</field>
+        <field name="model">project.task</field>
+        <field name="inherit_id" ref="hr_timesheet.view_task_form2_inherited"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='timesheet_ids']" position="before">
+                <field name="wk_track_service_times" invisible="1"/>
+                <group name="wk_service_times" string="Service Times" col="3"
+                       invisible="not wk_track_service_times">
+                    <group><field name="wk_travel_hours" widget="float_time"/></group>
+                    <group><field name="wk_work_hours" widget="float_time"/></group>
+                    <group><field name="wk_waiting_hours" widget="float_time"/></group>
+                </group>
+            </xpath>
+            <xpath expr="//field[@name='timesheet_ids']/tree/field[@name='name']" position="before">
+                <field name="wk_time_type" required="parent.wk_track_service_times"
+                       column_invisible="not parent.wk_track_service_times"
+                       readonly="readonly_timesheet"/>
+            </xpath>
+            <xpath expr="//field[@name='timesheet_ids']/kanban/field[@name='name']" position="before">
+                <field name="wk_time_type"/>
+            </xpath>
+            <xpath expr="//field[@name='timesheet_ids']/kanban//t[@t-esc='record.name.value']/.." position="before">
+                <span t-if="record.wk_time_type.raw_value" class="badge rounded-pill text-bg-info me-1">
+                    <t t-esc="record.wk_time_type.value"/>
+                </span>
+            </xpath>
+            <xpath expr="//field[@name='timesheet_ids']/form//field[@name='name']" position="before">
+                <field name="wk_time_type" required="parent.wk_track_service_times"
+                       invisible="not parent.wk_track_service_times"
+                       readonly="readonly_timesheet"/>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- FSM task list: optional columns with the totals (export to Excel). -->
+    <record id="project_task_view_list_fsm_inherit_service_times" model="ir.ui.view">
+        <field name="name">project.task.list.fsm.wayakit.service.times</field>
+        <field name="model">project.task</field>
+        <field name="inherit_id" ref="industry_fsm.project_task_view_list_fsm"/>
+        <field name="arch" type="xml">
+            <xpath expr="//tree" position="inside">
+                <field name="wk_travel_hours" widget="float_time" optional="hide" sum="Total"/>
+                <field name="wk_work_hours" widget="float_time" optional="hide" sum="Total"/>
+                <field name="wk_waiting_hours" widget="float_time" optional="hide" sum="Total"/>
+            </xpath>
+        </field>
+    </record>
+
+</odoo>

@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- Timesheet search: Time Type filters and group by. -->
+    <record id="hr_timesheet_line_search_inherit_service_times" model="ir.ui.view">
+        <field name="name">account.analytic.line.search.wayakit.service.times</field>
+        <field name="model">account.analytic.line</field>
+        <field name="inherit_id" ref="hr_timesheet.hr_timesheet_line_search"/>
+        <field name="arch" type="xml">
+            <xpath expr="//filter[@name='mine']" position="before">
+                <filter name="wk_travel" string="Travel" domain="[('wk_time_type', '=', 'travel')]"/>
+                <filter name="wk_work" string="Work" domain="[('wk_time_type', '=', 'work')]"/>
+                <filter name="wk_waiting" string="Waiting" domain="[('wk_time_type', '=', 'waiting')]"/>
+                <filter name="wk_no_type" string="No Time Type"
+                        domain="[('wk_track_service_times', '=', True), ('wk_time_type', '=', False)]"/>
+                <separator/>
+            </xpath>
+            <xpath expr="//group[@name='groupby']" position="inside">
+                <filter string="Time Type" name="groupby_wk_time_type" domain="[]"
+                        context="{'group_by': 'wk_time_type'}"/>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Timesheet list: Time Type column. -->
+    <record id="hr_timesheet_line_tree_inherit_service_times" model="ir.ui.view">
+        <field name="name">account.analytic.line.tree.wayakit.service.times</field>
+        <field name="model">account.analytic.line</field>
+        <field name="inherit_id" ref="hr_timesheet.hr_timesheet_line_tree"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='name']" position="before">
+                <field name="wk_time_type" optional="show"/>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Service Times report -->
+    <record id="wk_service_times_view_pivot" model="ir.ui.view">
+        <field name="name">account.analytic.line.pivot.wayakit.service.times</field>
+        <field name="model">account.analytic.line</field>
+        <field name="priority">100</field>
+        <field name="arch" type="xml">
+            <pivot string="Service Times" sample="1">
+                <field name="project_id" type="row"/>
+                <field name="wk_time_type" type="col"/>
+                <field name="unit_amount" type="measure" widget="float_time"/>
+            </pivot>
+        </field>
+    </record>
+
+    <record id="wk_service_times_view_graph" model="ir.ui.view">
+        <field name="name">account.analytic.line.graph.wayakit.service.times</field>
+        <field name="model">account.analytic.line</field>
+        <field name="priority">100</field>
+        <field name="arch" type="xml">
+            <graph string="Service Times" type="bar" stacked="1" sample="1">
+                <field name="project_id"/>
+                <field name="wk_time_type"/>
+                <field name="unit_amount" type="measure" widget="float_time"/>
+            </graph>
+        </field>
+    </record>
+
+    <record id="wk_service_times_action" model="ir.actions.act_window">
+        <field name="name">Service Times</field>
+        <field name="res_model">account.analytic.line</field>
+        <field name="view_mode">pivot,graph,tree</field>
+        <field name="domain">[('project_id.wk_track_service_times', '=', True)]</field>
+        <field name="context">{'search_default_month': 1, 'is_timesheet': 1}</field>
+        <field name="search_view_id" ref="hr_timesheet.hr_timesheet_line_search"/>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">No service time recorded yet</p>
+            <p>Log Travel, Work and Waiting time on the Timesheets tab of each service task.</p>
+        </field>
+    </record>
+
+    <record id="wk_service_times_action_view_pivot" model="ir.actions.act_window.view">
+        <field name="sequence">1</field>
+        <field name="view_mode">pivot</field>
+        <field name="view_id" ref="wk_service_times_view_pivot"/>
+        <field name="act_window_id" ref="wk_service_times_action"/>
+    </record>
+
+    <record id="wk_service_times_action_view_graph" model="ir.actions.act_window.view">
+        <field name="sequence">2</field>
+        <field name="view_mode">graph</field>
+        <field name="view_id" ref="wk_service_times_view_graph"/>
+        <field name="act_window_id" ref="wk_service_times_action"/>
+    </record>
+
+    <record id="wk_service_times_action_view_tree" model="ir.actions.act_window.view">
+        <field name="sequence">3</field>
+        <field name="view_mode">tree</field>
+        <field name="view_id" ref="hr_timesheet.hr_timesheet_line_tree"/>
+        <field name="act_window_id" ref="wk_service_times_action"/>
+    </record>
+
+    <menuitem id="wk_service_times_menu"
+              name="Service Times"
+              parent="industry_fsm.fsm_menu_reporting"
+              action="wk_service_times_action"
+              groups="hr_timesheet.group_hr_timesheet_user"
+              sequence="30"/>
+
+</odoo>
