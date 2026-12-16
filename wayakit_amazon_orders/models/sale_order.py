@@ -6,10 +6,12 @@ from odoo.exceptions import UserError
 _logger = logging.getLogger(__name__)
 
 TAG_XMLID = "wayakit_amazon_orders.tag_amazon_order"
-# "True" → Amazon orders are invoiced automatically on import (and by the hourly cron).
-# Anything else → no automatic invoice at all (only the manual server action invoices).
+# Decision 2026-12-16 (Ismail): Amazon orders are invoiced automatically on import, as simplified
+# (B2C) invoices, posted and reported to ZATCA. Both switches are ON unless the parameter is set to
+# "False" (emergency kill switch, by hand in Settings > Technical > System Parameters).
+# "False" → no automatic invoice at all (only the manual server action invoices).
 AUTO_INVOICE_PARAM = "wayakit_amazon_orders.auto_invoice"
-# "True" → invoices are posted (sent to ZATCA by the KSA journal). Anything else → left in draft.
+# "False" → invoices are created but left in draft (nothing reported to ZATCA).
 AUTO_POST_PARAM = "wayakit_amazon_orders.auto_post_invoices"
 # Set at install: the hourly safety net only invoices Amazon orders created after this moment.
 SINCE_PARAM = "wayakit_amazon_orders.auto_invoice_since"
@@ -71,16 +73,33 @@ class SaleOrder(models.Model):
         )
 
     def _wk_amazon_auto_invoice_enabled(self):
-        return self.env["ir.config_parameter"].sudo().get_param(AUTO_INVOICE_PARAM) == "True"
+        return self.env["ir.config_parameter"].sudo().get_param(AUTO_INVOICE_PARAM) != "False"
+
+    def _wk_amazon_auto_post_enabled(self):
+        return self.env["ir.config_parameter"].sudo().get_param(AUTO_POST_PARAM) != "False"
+
+    def _wk_zatca_prod_blocked(self, company):
+        """True on a neutralized copy of production (odoo.sh staging) whose company is still in
+        ZATCA Production mode: posting there would report to the real ZATCA. Odoo's own
+        neutralization switches the mode to Sandbox; this is the second lock in case it did not."""
+        if not self.env["ir.config_parameter"].sudo().get_param("database.is_neutralized"):
+            return False
+        return "l10n_sa_api_mode" in company._fields and company.l10n_sa_api_mode == "prod"
 
     def _wk_amazon_auto_invoice(self):
-        """Create (and, if AUTO_POST_PARAM is "True", post) one invoice per Amazon order.
+        """Create and post one invoice per Amazon order (left in draft if AUTO_POST_PARAM is
+        "False", or on a staging copy still in ZATCA Production mode).
+
+        Invoice = what the buyer paid (the connector's order lines: items, shipping, gift wrap,
+        promotions); Amazon's commission is not deducted and gets no line. Default sales journal
+        and receivable account, like any other customer invoice. Simplified (B2C) for ZATCA: see
+        account_move._l10n_sa_is_simplified.
 
         Never raises and never touches stock or Amazon. Each order has its own savepoint; a
         failure leaves a note on the order and the hourly cron retries it.
         Returns the created invoices.
         """
-        auto_post = self.env["ir.config_parameter"].sudo().get_param(AUTO_POST_PARAM) == "True"
+        auto_post = self._wk_amazon_auto_post_enabled()
         invoices = self.env["account.move"]
         for order in self._wk_amazon_invoiceable():
             try:
@@ -97,6 +116,14 @@ class SaleOrder(models.Model):
                 continue
             invoices |= invoice
             if not auto_post:
+                continue
+            if self._wk_zatca_prod_blocked(invoice.company_id):
+                _logger.warning("Amazon order %s (%s): invoice %s left in draft, staging database "
+                                "with ZATCA in Production mode", order.amazon_order_ref,
+                                order.name, invoice.id)
+                order._wk_note(_("Amazon: the invoice was left in draft because this is a copy of "
+                                 "production (staging) and ZATCA is still in Production mode. "
+                                 "Nothing was reported to ZATCA."))
                 continue
             try:
                 with self.env.cr.savepoint():
