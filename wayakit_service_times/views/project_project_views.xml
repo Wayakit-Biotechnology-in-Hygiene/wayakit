@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="project_view_form_inherit_service_times" model="ir.ui.view">
+        <field name="name">project.project.form.wayakit.service.times</field>
+        <field name="model">project.project</field>
+        <field name="inherit_id" ref="industry_fsm.project_view_form_inherit"/>
+        <field name="arch" type="xml">
+            <xpath expr="//group[@name='group_field_service']" position="after">
+                <group name="group_wk_service_times" string="Service Times" col="1"
+                       class="row mt16 o_settings_container col-lg-6"
+                       invisible="not is_fsm or not allow_timesheets">
+                    <div>
+                        <setting class="col-lg-12"
+                                 help="Each timesheet line on this project's tasks says whether it is travel, work or waiting time.">
+                            <field name="wk_track_service_times"/>
+                            <div class="mt8" invisible="not wk_track_service_times">
+                                <label for="wk_service_employee_id" class="o_light_label"/>
+                                <field name="wk_service_employee_id" options="{'no_create': True}"/>
+                            </div>
+                        </setting>
+                    </div>
+                </group>
+            </xpath>
+        </field>
+    </record>
+
+</odoo>

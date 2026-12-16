@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo>
+
+    <record id="project_task_create_timesheet_view_form_inherit" model="ir.ui.view">
+        <field name="name">project.task.create.timesheet.form.wayakit.service.times</field>
+        <field name="model">project.task.create.timesheet</field>
+        <field name="inherit_id" ref="timesheet_grid.project_task_create_timesheet_view_form"/>
+        <field name="arch" type="xml">
+            <field name="time_spent" position="before">
+                <field name="wk_track_service_times" invisible="1"/>
+                <field name="company_id" invisible="1"/>
+                <field name="wk_time_type" widget="radio" options="{'horizontal': true}"
+                       invisible="not wk_track_service_times"
+                       required="wk_track_service_times"/>
+                <field name="wk_employee_id" invisible="not wk_track_service_times"
+                       required="wk_track_service_times" options="{'no_create': True}"/>
+            </field>
+        </field>
+    </record>
+
+</odoo>
