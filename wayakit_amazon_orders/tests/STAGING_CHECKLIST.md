@@ -1,12 +1,74 @@
 # wayakit_amazon_orders — staging checklist (odoo.sh)
 
-Staging = mainTest code + a copy of the prod DB. Company: **KSA** (id 1).
-On 2026-12-14 prod had 13 Amazon orders (S02995–S03007), all FBA, all "To invoice", none invoiced.
+Staging = branch code + a copy of the prod DB. Company: **KSA** (id 1).
+On 2026-12-16 prod had 14 Amazon orders (S02995–S03007, S03073), all FBA, all "To invoice", none invoiced.
 
-> **ZATCA:** the staging DB is a copy of prod, so its ZATCA configuration is the PRODUCTION one.
-> Do NOT set `wayakit_amazon_orders.auto_post_invoices = True` in staging unless the company's
-> ZATCA mode has first been switched to sandbox (same rule as Salla checklist R).
-> Without that parameter invoices stay in **draft**: nothing is reported.
+## v17.0.1.3.0 — automatic invoice ON (decision 2026-12-16, Ismail)
+
+What changes:
+- An Amazon order creates its invoice automatically as soon as it is imported, **posted** and
+  reported to ZATCA as a **Simplified Tax Invoice (B2C)**, even if Amazon marks the buyer address
+  as "Commercial".
+- Amount = what the customer paid (products + shipping + gift wrap − promotions, as on the order).
+  Amazon's commission is NOT deducted and has no line of its own.
+- Journal = the normal **Customer Invoices** journal, normal receivable account (no Amazon journal).
+- Switches are now ON by default. Emergency stop: system parameter
+  `wayakit_amazon_orders.auto_invoice` = `False` (no invoices) or
+  `wayakit_amazon_orders.auto_post_invoices` = `False` (invoices stay in draft).
+- On upgrade, the old switch values are removed and `auto_invoice_since` is reset to the upgrade
+  time: orders imported before the upgrade are NOT invoiced automatically (only by hand, section D).
+
+> **ZATCA safety in staging (two locks):**
+> 1. odoo.sh neutralizes the staging DB: `database.is_neutralized` = True and Odoo's ZATCA module
+>    switches the company to **Sandbox** mode. All scheduled actions (Amazon sync, ZATCA sending,
+>    our safety net) are **inactive** in staging.
+> 2. New in this version: if the DB is neutralized but the company is still in ZATCA **Production**
+>    mode, the module does NOT post: the invoice stays in draft and the order gets a note
+>    "left in draft because this is a copy of production…".
+> Never switch staging to Production mode, and never press "Process now" on a ZATCA document
+> before checking 1.
+
+### G. Before anything (staging)
+1. Settings → Technical → System Parameters: `database.is_neutralized` = True.
+2. Accounting → Settings → ZATCA: API mode = **Sandbox** (NOT Production). If it says Production,
+   STOP and tell IT.
+3. Apps: **Wayakit Amazon Orders** version 17.0.1.3.0 (upgrade it if the build did not).
+4. System Parameters: `wayakit_amazon_orders.auto_invoice` and `…auto_post_invoices` do NOT exist;
+   `…auto_invoice_since` = upgrade time.
+
+### H. New Amazon order → posted simplified invoice
+Staging has no Amazon sync (inactive cron, and it must not be run from staging). Simulate the
+import like on 2026-12-14: temporary server action on Sales Order (code) that creates an FBA
+order the way the connector does, then calls `env['amazon.account'].browse(<account id>)._generate_stock_moves(order)`.
+Delete the temporary action afterwards.
+1. The order: tag "Amazon Order KSA", invoice status "Fully invoiced".
+2. Its invoice: state **Posted**, journal **Customer Invoices**, Reference = Amazon order number,
+   Source = S0xxxx, total = order total (no commission line, no extra line).
+3. Print the invoice: title **Simplified Tax Invoice**.
+4. Partner of the order switched to **Company** (simulates an Amazon "Commercial" address) → the
+   invoice is still Simplified (step 3) and the ZATCA document is "reporting", not "clearance".
+5. ZATCA tab of the invoice: document "To send" (nothing sent: the sending cron is inactive). Only
+   if G.2 = Sandbox you may press "Process now": it goes to the ZATCA **sandbox** (401 expected,
+   staging has no sandbox onboarding, same as 2026-12-14).
+
+### I. Lock 2 (staging only, optional)
+Do NOT change the company to Production (it cannot be undone). The lock is checked in code review:
+`sale_order._wk_zatca_prod_blocked`.
+
+### J. Kill switches
+1. Parameter `wayakit_amazon_orders.auto_post_invoices` = `False` → new simulated order: invoice in
+   **Draft**. Delete the parameter afterwards.
+2. Parameter `wayakit_amazon_orders.auto_invoice` = `False` → new simulated order: no invoice,
+   status "To invoice". Delete the parameter afterwards.
+
+### K. Orders imported before the upgrade
+1. The 14 existing Amazon orders are still "To invoice" after the upgrade (cron does not touch them).
+2. Server action "Amazon: invoice pending Amazon orders (all dates)" now **posts** the invoices.
+   In prod run it only after Ismail decides about the old orders (late ZATCA reporting).
+
+---
+
+## History (v17.0.1.2.x, switches OFF by default)
 
 ## 0. Switches (v17.0.1.2.0)
 - `wayakit_amazon_orders.auto_invoice` = `True` → automatic invoice on import + hourly cron. Missing/other → NO
