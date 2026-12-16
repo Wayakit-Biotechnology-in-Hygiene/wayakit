@@ -66,6 +66,30 @@ Do NOT change the company to Production (it cannot be undone). The lock is check
 2. Server action "Amazon: invoice pending Amazon orders (all dates)" now **posts** the invoices.
    In prod run it only after Ismail decides about the old orders (late ZATCA reporting).
 
+### Result 2026-12-16 (staging maintest-44027223, mainTest 3e816fa)
+The staging build was updated in place: the DB still holds the 2026-12-14 test data (the old Amazon
+orders are already invoiced there), so **K.1 cannot be checked on this DB**.
+- **G OK**: `database.is_neutralized` = true; ZATCA API mode **Sandbox** on all companies (KSA id 1
+  included); module 17.0.1.3.0 installed; `auto_invoice` / `auto_post_invoices` absent;
+  `auto_invoice_since` = 2026-12-16 13:31:42 UTC. Amazon sync and "EDI: Perform web services
+  operations" scheduled actions inactive; "Amazon: invoice new Amazon orders (safety net)" active.
+- **H OK** (simulated import with a temporary server action copying the lines of S03007, deleted after):
+  - TEST-WK-0004, person buyer → S03073 → **INV/2026/12/0260 Posted**.
+  - TEST-WK-0005, company buyer → S03074 → **INV/2026/12/0261 Posted**.
+  - Both: tag Amazon Order KSA, Fully invoiced, journal Customer Invoices, receivable 120010,
+    Reference = Amazon number, Source = S0xxxx, total 38.65 = order total. Lines = product +
+    Amazon shipping with 100% discount (free shipping, as on the real order); no commission line.
+  - PDF title **Simplified Tax Invoice** with QR for both (company buyer included).
+  - ZATCA document "To send", nothing sent ("Process now" not pressed).
+  - TEST-WK-0002 / 0003 (S03071 / S03072, INV/2026/12/0258 / 0259, 42.65) are a bad test copy (the
+    shipping discount was not copied): ignore them.
+- **I**: not run (by design).
+- **J OK**: `auto_post_invoices` = False → TEST-WK-0006 S03075, invoice **Draft** 38.65, no ZATCA
+  document. `auto_invoice` = False → TEST-WK-0007 S03076, no invoice, "To invoice" (the safety-net
+  cron invoices it on its next run once the switch is removed). Both parameters deleted afterwards.
+- Test partners left in staging: "TEST WK Amazon Person", "TEST WK Amazon Commercial".
+- Still unproven: acceptance by ZATCA (staging has no sandbox onboarding).
+
 ---
 
 ## History (v17.0.1.2.x, switches OFF by default)
