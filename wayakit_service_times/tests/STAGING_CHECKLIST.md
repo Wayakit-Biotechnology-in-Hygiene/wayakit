@@ -46,3 +46,17 @@ Shared login to test with: the one Fahim confirms ("Operations KSA", uid 6, is l
 ## Prod (by hand, Mafer, after staging OK)
 - Install the module; tick the option and set Service Employee = MD Fahim Hossen on projects 13, 20, 21.
 - If the shared login cannot pick another employee on a line, give it "Timesheets: All timesheets".
+
+## Result 2026-12-16 (staging maintest-44027223, build 92d3f3f, as admin uid 2)
+- A OK (installed, no errors). B OK (project 20 ticked, Service Employee = Fahim).
+- C OK as data: lines default to Fahim (login's own employee is 1), Time Type required (save blocked),
+  Travel 0:20 / Work 1:00 / Waiting 0:10 totals right, employee change kept. **Bug**: the "Service Times"
+  box was laid out badly (`col="3"` with plain fields) → fixed in 17.0.1.0.1 (three inner groups,
+  checked in staging by editing the view).
+- D OK: dialog asks Time Type (required) + Employee = Fahim; Travel line created, total updated.
+- E OK: pivot project × Travel/Waiting/Work/None (149 old lines under None), filters, group by,
+  optional totals columns in the FSM list.
+- F OK: unticked project → login's own employee, no Time Type, as before.
+- Not done: logging in as the shared login itself. Fahim uses "Production" = login
+  `production@wayakit.com` = user "Operations KSA" (uid 6, employee 3); it already has
+  "Timesheets / Approver", so it can log time for Fahim. Phone view not checked.

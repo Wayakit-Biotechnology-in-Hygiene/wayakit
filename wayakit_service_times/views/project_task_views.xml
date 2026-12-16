@@ -11,9 +11,9 @@
                 <field name="wk_track_service_times" invisible="1"/>
                 <group name="wk_service_times" string="Service Times" col="3"
                        invisible="not wk_track_service_times">
-                    <field name="wk_travel_hours" widget="float_time"/>
-                    <field name="wk_work_hours" widget="float_time"/>
-                    <field name="wk_waiting_hours" widget="float_time"/>
+                    <group><field name="wk_travel_hours" widget="float_time"/></group>
+                    <group><field name="wk_work_hours" widget="float_time"/></group>
+                    <group><field name="wk_waiting_hours" widget="float_time"/></group>
                 </group>
             </xpath>
             <xpath expr="//field[@name='timesheet_ids']/tree/field[@name='name']" position="before">

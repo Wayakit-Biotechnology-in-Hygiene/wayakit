@@ -5,7 +5,7 @@
                "Projects can set a Service Employee so time logged from a shared login "
                "goes to the right person.",
     "category": "Services/Field Service",
-    "version": "17.0.1.0.0",
+    "version": "17.0.1.0.1",
     "author": "Wayakit",
     "website": "https://wayakit.com",
     "license": "LGPL-3",
