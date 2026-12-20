@@ -3,6 +3,17 @@
 Staging = branch code + a copy of the prod DB. Company: **KSA** (id 1).
 On 2026-12-16 prod had 14 Amazon orders (S02995–S03007, S03073), all FBA, all "To invoice", none invoiced.
 
+## v17.0.1.4.0 — payment in "Amazon Payment Gateway" (decision 2026-12-20, Ismail)
+Tested together with wayakit_noon_orders: see `wayakit_noon_orders/tests/STAGING_CHECKLIST.md`
+(sections G, P, A, K.4, B.3, R).
+- Each new Amazon invoice, once posted, is paid in journal **AMZN** (code in parameter
+  `wayakit_amazon_orders.payment_journal_code`, default AMZN), memo = Amazon order number.
+- The hourly safety net also pays posted, unpaid Amazon invoices created after
+  `wayakit_amazon_orders.auto_pay_since` (set at upgrade). Older ones: server action
+  "Amazon: register payment on unpaid Amazon invoices (all dates)".
+- A failed payment leaves one note on the order and is not retried by the cron.
+- Stop: `wayakit_amazon_orders.auto_register_payment` = `False`.
+
 ## v17.0.1.3.0 — automatic invoice ON (decision 2026-12-16, Ismail)
 
 What changes:
@@ -66,7 +77,7 @@ Do NOT change the company to Production (it cannot be undone). The lock is check
 2. Server action "Amazon: invoice pending Amazon orders (all dates)" now **posts** the invoices.
    In prod run it only after Ismail decides about the old orders (late ZATCA reporting).
 
-### Result 2026-12-16 (staging maintest-44027223, mainTest 3e816fa / 92d3f3f)
+### Result 2026-12-16 (staging maintest-44027223, mainTest 3e816fa)
 The staging build was updated in place: the DB still holds the 2026-12-14 test data (the old Amazon
 orders are already invoiced there), so **K.1 cannot be checked on this DB**.
 - **G OK**: `database.is_neutralized` = true; ZATCA API mode **Sandbox** on all companies (KSA id 1
@@ -83,20 +94,10 @@ orders are already invoiced there), so **K.1 cannot be checked on this DB**.
   - ZATCA document "To send", nothing sent ("Process now" not pressed).
   - TEST-WK-0002 / 0003 (S03071 / S03072, INV/2026/12/0258 / 0259, 42.65) are a bad test copy (the
     shipping discount was not copied): ignore them.
-- **I OK** (no data changed): on this neutralized DB `_wk_zatca_prod_blocked` = False for the real
-  KSA company (Sandbox) and **True** for an in-memory company in Production mode → posting blocked.
+- **I**: not run (by design).
 - **J OK**: `auto_post_invoices` = False → TEST-WK-0006 S03075, invoice **Draft** 38.65, no ZATCA
   document. `auto_invoice` = False → TEST-WK-0007 S03076, no invoice, "To invoice" (the safety-net
   cron invoices it on its next run once the switch is removed). Both parameters deleted afterwards.
-- **K.1 OK**: TEST-WK-0008 (S03077) imported with `auto_invoice` = False and dated 2026-12-15 (before
-  `auto_invoice_since`); safety-net cron run → S03077 NOT invoiced, while S03076 (after the upgrade)
-  was invoiced and posted (INV/2026/12/0262, 38.65).
-- **K.2 OK**: server action "Amazon: invoice pending Amazon orders (all dates)" → "1 invoices created
-  out of 1" → S03077 **INV/2026/12/0263 Posted**, Customer Invoices, 38.65. Second run → "0 … out of 0".
-- **H.5 (Process now, Sandbox checked first)**: INV/2026/12/0260 not sent: Odoo stops before calling
-  ZATCA, "Cannot post invoice while chain head (INV/2026/12/0257) has not been posted" (0257 = the
-  2026-12-14 test, rejected with 401 because staging has no sandbox onboarding). Staging limitation,
-  not a module issue.
 - Test partners left in staging: "TEST WK Amazon Person", "TEST WK Amazon Commercial".
 - Still unproven: acceptance by ZATCA (staging has no sandbox onboarding).
 

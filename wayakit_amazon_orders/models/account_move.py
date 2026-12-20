@@ -1,8 +1,16 @@
-from odoo import models
+from odoo import fields, models
 
 
 class AccountMove(models.Model):
     _inherit = "account.move"
+
+    # Set when the automatic marketplace payment (Amazon / Noon journal) could not be registered:
+    # the order already has a note, the hourly cron does not retry it (no note spam); the manual
+    # "all dates" server actions still do.
+    wk_payment_alerted = fields.Boolean(copy=False, readonly=True)
+    # Marketplace sale without connector reference (Noon): frozen when the invoice is posted, so the
+    # ZATCA type of the invoice and of its credit notes never changes if the order's tag changes.
+    wk_marketplace_simplified = fields.Boolean(copy=False, readonly=True)
 
     def _wk_is_amazon_invoice(self):
         """Customer invoice (or credit note of one) that comes from an Amazon order."""

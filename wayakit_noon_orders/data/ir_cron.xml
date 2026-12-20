@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Woken up when a confirmed order gets the Noon tag; hourly as a safety net. -->
+    <record id="ir_cron_noon_invoices" model="ir.cron">
+        <field name="name">Noon: invoice and pay new Noon orders</field>
+        <field name="model_id" ref="sale.model_sale_order"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_wk_noon_invoices()</field>
+        <field name="interval_number">1</field>
+        <field name="interval_type">hours</field>
+        <field name="numbercall">-1</field>
+        <field name="active" eval="True"/>
+    </record>
+</odoo>
