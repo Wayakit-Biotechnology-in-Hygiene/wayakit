@@ -32,6 +32,57 @@
         </xpath>
     </template>
 
+    <!-- Products without the stock (Andrea, 2026-12-20). Odoo lists only reserved move
+         lines: a product without stock vanished from the sheet, and a delivery with no stock
+         at all printed no product. For the companies of the same system parameter (default
+         KSA), the sheet now also lists what is still missing, with "without the stock" next
+         to it, so Ops know what to make. A partly reserved product shows twice: the reserved
+         quantity with its rack, and the missing quantity with the legend. The rack-scan
+         rules of the Barcode app are not touched. -->
+    <template id="report_picking_without_stock" inherit_id="stock.report_picking">
+        <xpath expr="//table[@t-if='o.move_line_ids and o.move_ids_without_package']" position="before">
+            <t t-set="wk_without_stock" t-value="o._wk_without_stock_lines()"/>
+        </xpath>
+        <xpath expr="//table[@t-if='o.move_line_ids and o.move_ids_without_package']/tbody" position="inside">
+            <tr t-foreach="wk_without_stock" t-as="wk_line">
+                <td>
+                    <span t-out="wk_line[0].display_name"/>
+                    <span style="display:inline-block;margin-left:6px;padding:0 6px;border:1.5px solid #b91c1c;border-radius:3px;color:#b91c1c;font-weight:bold;font-size:11px;white-space:nowrap;">without the stock</span>
+                    <t t-set="wk_chips" t-value="o._wk_variant_chips(wk_line[0])"/>
+                    <div t-if="wk_chips" class="mt-1">
+                        <t t-foreach="wk_chips" t-as="chip">
+                            <span t-if="not chip[2]" style="display:inline-block;margin:1px 4px 1px 0;padding:1px 7px;border:1px solid #9aa5b1;border-radius:9px;background:#f1f4f7;color:#1f2a37;font-size:10px;white-space:nowrap;"><t t-out="chip[0]"/>: <strong t-out="chip[1]"/></span>
+                            <span t-else="" style="display:inline-block;margin:1px 4px 1px 0;padding:1px 7px;border:1px dashed #d9730d;border-radius:9px;background:#fff4e6;color:#b45309;font-size:10px;white-space:nowrap;"><t t-out="chip[0]"/>: <strong t-out="chip[1]"/></span>
+                        </t>
+                    </div>
+                </td>
+                <td>
+                    <span t-out="wk_line[1]" t-options="{'widget': 'float', 'precision': 2}"/>
+                    <span t-out="wk_line[2].name" groups="uom.group_uom"/>
+                </td>
+                <td t-if="o.picking_type_id.code != 'incoming'" groups="stock.group_stock_multi_locations">-</td>
+                <td t-if="o.picking_type_id.code != 'outgoing'" groups="stock.group_stock_multi_locations">-</td>
+                <td t-if="has_serial_number"/>
+                <td t-if="has_barcode"/>
+            </tr>
+        </xpath>
+        <!-- The table also shows when nothing is reserved but products are missing. -->
+        <xpath expr="//table[@t-if='o.move_line_ids and o.move_ids_without_package']" position="attributes">
+            <attribute name="t-if">(o.move_line_ids and o.move_ids_without_package) or wk_without_stock</attribute>
+        </xpath>
+        <!-- Odoo's "could not be reserved / Check Availability" line is replaced by a plain
+             one when our list shows the missing products. -->
+        <xpath expr="//p[contains(@t-if, 'no_reserved_product')]" position="attributes">
+            <attribute name="t-if">not wk_without_stock and (o.state in ['draft', 'waiting', 'confirmed'] or no_reserved_product)</attribute>
+        </xpath>
+        <!-- before, not after: Odoo's line is followed by its t-else. -->
+        <xpath expr="//p[contains(@t-if, 'no_reserved_product')]" position="before">
+            <p t-if="wk_without_stock" style="font-weight:bold;">
+                Products marked "without the stock" are not in stock yet: they must be made before this order can be packed.
+            </p>
+        </xpath>
+    </template>
+
     <record id="action_report_picking_letter" model="ir.actions.report">
         <field name="name">Picking Operations (Letter)</field>
         <field name="model">stock.picking</field>

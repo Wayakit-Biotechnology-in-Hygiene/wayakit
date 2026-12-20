@@ -84,12 +84,41 @@ class StockPicking(models.Model):
         return "data:image/png;base64,%s" % base64.b64encode(png).decode()
 
     # ------------------------------------------------------------------ Picking Operations
-    def _wk_show_variant_chips(self):
+    def _wk_sheet_extras(self):
+        """Our additions to Picking Operations (variant chips, products without the
+        stock) apply only to the companies of logic.CHIP_COMPANIES_PARAM (default KSA)."""
         self.ensure_one()
         # get_param returns False (not None) when the parameter is missing: pass the default.
         allowed = logic.company_ids(self.env["ir.config_parameter"].sudo().get_param(
             logic.CHIP_COMPANIES_PARAM, logic.DEFAULT_CHIP_COMPANIES))
         return self.company_id.id in allowed
+
+    def _wk_show_variant_chips(self):
+        return self._wk_sheet_extras()
+
+    def _wk_without_stock_lines(self):
+        """[(product, quantity, uom)] still without stock on this transfer, for Picking
+        Operations: Odoo's sheet lists only reserved move lines, so these were missing.
+        Only moves that take from stock: a WH/OUT fed by a WH/PICK is waiting for the
+        pick, not for stock (the PICK shows the shortage). Same product merged."""
+        self.ensure_one()
+        if self.state in ("done", "cancel") or not self._wk_sheet_extras():
+            return []
+        out = {}
+        for move in self.move_ids:
+            if move.state in ("done", "cancel") or move.move_orig_ids \
+                    or move.product_id.type != "product":
+                continue
+            qty = logic.missing_qty(move.product_uom_qty, move.quantity,
+                                    move.product_uom.rounding)
+            if not qty:
+                continue
+            key = (move.product_id.id, move.product_uom.id)
+            if key in out:
+                out[key][1] += qty
+            else:
+                out[key] = [move.product_id, qty, move.product_uom]
+        return [tuple(v) for v in out.values()]
 
     def _wk_variant_chips(self, product):
         """Chips (attribute, value, missing) under a product on Picking Operations, for

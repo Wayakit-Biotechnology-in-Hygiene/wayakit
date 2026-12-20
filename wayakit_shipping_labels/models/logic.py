@@ -153,3 +153,23 @@ def company_ids(value, default=DEFAULT_CHIP_COMPANIES):
         if part.isdigit():
             out.add(int(part))
     return out
+
+
+# Picking Operations (Andrea, 2026-12-20): Odoo prints only the reserved move lines, so a
+# product without stock vanished from the sheet (and a delivery with no stock printed no
+# product at all). The sheet now lists them too, with this legend, so Ops know what to make.
+WITHOUT_STOCK_TEXT = "without the stock"
+
+
+def missing_qty(demand, reserved, rounding=0.01):
+    """Quantity of a move still without stock: demand - reserved, 0 when covered.
+    Rounded to the unit of measure's rounding so 0.999999 reserved of 1 is not short."""
+    try:
+        demand, reserved = float(demand or 0), float(reserved or 0)
+        rounding = float(rounding or 0.01)
+    except (TypeError, ValueError):
+        return 0.0
+    short = demand - reserved
+    if short < rounding / 2.0:
+        return 0.0
+    return round(round(short / rounding) * rounding, 6)
