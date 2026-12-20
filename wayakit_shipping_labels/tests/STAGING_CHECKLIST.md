@@ -57,3 +57,31 @@ copied prod orders (it downloads only PDFs from cdn.salla.sa; harmless, but nois
 25. "Retry waybill download" on the order resets and downloads again (hidden on KAUST orders).
 26. After the 4 tries gave up: "Print shipping labels" on the delivery prints our label alone and
     leaves a chatter note; a delivery still downloading gives an error naming it.
+
+## G. Picking Operations: products without the stock (17.0.1.2.0, Andrea 2026-12-20)
+Company KSA. Before: Odoo's sheet listed only reserved lines, so a product without stock was
+left out and a delivery with no stock printed no product. Prepare 3 test Salla-like orders (or
+any KSA sale order) with a storable product, in the staging DB only:
+- Order 1: 2 products, both in stock.
+- Order 2: 2 products, one with 0 on hand (no stock at all).
+- Order 3: 1 product, demand 5, only 2 on hand (partly reserved).
+- Order 4: all products with 0 on hand.
+
+27. Order 1 → delivery → Print → Picking Operations: same as before, no "without the stock", no
+    extra note. Racks (From) as before.
+28. Order 2: the in-stock product shows with its rack; the other one is listed too, with a red
+    "without the stock" tag next to its name, its full quantity and "-" under From. Variant chips
+    (Volumen / Scent / Type) still under both.
+29. Order 3: the product shows twice: 2 with its rack, and 3 with "without the stock".
+30. Order 4: the sheet now lists every product, each with "without the stock" (before: no product).
+31. On orders 2-4, Odoo's line "All products could not be reserved. Click on Check Availability"
+    is replaced by: Products marked "without the stock" are not in stock yet: they must be made
+    before this order can be packed.
+32. Shipping Labels → "2. Print Picking Operations" (Letter) with orders 2-4 in the batch: same
+    result as 28-31 on Letter paper, "Name (Latin)" still there.
+33. Receive stock for the missing product, then Check Availability on the delivery: reprinting
+    the sheet no longer shows the tag for it.
+34. 2-step warehouse (if set in staging): the WH/PICK shows the tag; the WH/OUT waiting for the
+    PICK does NOT tag its products (they are waiting for the pick, not for stock).
+35. A Mexico delivery without stock: sheet exactly as Odoo's standard (no tag, standard line).
+36. Barcode app: rack scan still mandatory on Pick; nothing else changes.

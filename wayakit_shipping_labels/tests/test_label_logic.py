@@ -180,6 +180,31 @@ def test_box_label_and_two_step_static():
     assert "ml.product_id.display_name" in letter
 
 
+def test_missing_qty():
+    assert logic.missing_qty(5, 0) == 5.0           # nothing reserved
+    assert logic.missing_qty(5, 3) == 2.0           # partly reserved
+    assert logic.missing_qty(5, 5) == 0.0           # covered
+    assert logic.missing_qty(5, 7) == 0.0           # over-reserved never negative
+    assert logic.missing_qty(1, 0.999999) == 0.0    # float noise under the UoM rounding
+    assert logic.missing_qty(2.5, 1, 0.5) == 1.5
+    assert logic.missing_qty(None, None) == 0.0 and logic.missing_qty("x", 1) == 0.0
+
+
+def test_without_stock_static():
+    letter = src("report/picking_letter.xml")
+    assert ">without the stock<" in letter and logic.WITHOUT_STOCK_TEXT == "without the stock"
+    assert "o._wk_without_stock_lines()" in letter
+    # the table also renders when nothing is reserved
+    assert "(o.move_line_ids and o.move_ids_without_package) or wk_without_stock" in letter
+    # our note goes BEFORE Odoo's line: after it would split its t-if / t-else
+    i = letter.index("report_picking_without_stock")
+    assert "contains(@t-if, 'no_reserved_product')]\" position=\"before\"" in letter[i:]
+    assert "contains(@t-if, 'no_reserved_product')]\" position=\"after\"" not in letter[i:]
+    picking = src("models/stock_picking.py")
+    assert "move.move_orig_ids" in picking               # WH/OUT after a PICK: not a shortage
+    assert "_wk_sheet_extras()" in picking               # KSA only, Mexico unchanged
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for fn in tests:
