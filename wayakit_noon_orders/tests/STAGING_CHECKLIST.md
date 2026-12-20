@@ -100,5 +100,39 @@ hand outside Odoo's matching (it would be paid twice), and whether a lock date c
 3. The 3 invoices become **Paid**. Same test with an Amazon payout and "Amazon commission".
 4. Delete / reset the statement line afterwards.
 
-## Result
-(to fill after the staging run)
+## Result 2026-12-20 (staging maintest-44027223 updated in place, mainTest 9d312b7)
+The staging DB is still the 2026-12-15 copy: no "Noon Order KSA" tag and none of the 57 real Noon
+orders. The tag was created in staging (id 42) and the backlog was tested with test orders.
+- **G OK**: `database.is_neutralized` = true; ZATCA **Sandbox** on all 3 companies; Amazon 1.4.0
+  upgraded (`auto_pay_since` 15:33:15 UTC); Noon 1.0.0 installed by RPC (`auto_invoice_since`
+  15:38:34 UTC); cron "Noon: invoice and pay new Noon orders" (id 30617) active (new cron, so it is
+  active even in staging).
+- **P OK** (created in staging, not prod): accounts 100016 (id 1315) / 100017 (id 1316); journals
+  AMZN (id 54) / NOON (id 55), bank type, suspense 100003, incoming Manual → 100003; reconciliation
+  models "Amazon commission" (id 25) / "Noon commission" (id 26) → 604000, on Riyad Bank + Albilad.
+- **N1 OK**: TEST-NOON-0001 (person) S03080 → INV/2026/12/0264 posted, Customer Invoices, ref =
+  Noon number, 48.83, **Simplified Tax Invoice** + QR, ZATCA doc "to_send" (not sent), In Payment,
+  PNOON/2026/00001 memo TEST-NOON-0001, outstanding 100003.
+- **N2 OK**: company buyer TEST-NOON-0002 S03081 → INV 0265, still **Simplified Tax Invoice**.
+- **N3 OK**: tag, no reference (S03082) → no invoice, exactly 1 note after 2 cron runs; reference
+  filled → flag cleared → invoiced + paid (INV 0267). Untagged order S03083 untouched. "Noon
+  Marketplace" zero orders S02868 / S02586 / S02433 untouched. Tag removed from S03081, then credit
+  note RINV/2026/12/0003 posted: `wk_marketplace_simplified` = True (type frozen). The KSA PDF
+  titles every credit note "Credit Note" (prod ones too), so the type is checked on the field.
+- **N4 OK**: tag added after confirmation (S03084) → INV 0266 posted, paid.
+- **N5 OK**: `payment_journal_code` = XXXX → INV 0268 posted, Not Paid, 1 note "no bank journal with
+  code XXXX", `wk_payment_alerted` = True. Parameter deleted.
+- **A1 OK** (through the Amazon safety-net cron, not `_generate_stock_moves`): TEST-WK-0101 S03086,
+  tag Amazon Order KSA, INV 0269 posted 38.65, In Payment, PAMZN/2026/00001 memo TEST-WK-0101.
+  The 7 older unpaid Amazon test invoices were not paid by the cron (before `auto_pay_since`).
+- **K OK**: K1 Noon no pay → INV 0270 posted Not Paid; K2 no post → draft; K3 no invoice → "to
+  invoice"; K4 Amazon no pay → INV 0271 posted Not Paid. All parameters deleted afterwards.
+- **B OK**: old Noon test orders S03078 / S03079 (created before install) not touched by the cron;
+  Noon server action → "3 invoices created out of 3 pending Noon orders; 4 payments registered; 0
+  Noon invoices still unpaid"; second run 0/0. Amazon server action → "8 payments registered out of
+  8"; second run 0/0.
+- **R OK**: Riyad Bank line "NOON PAYOUT TEST" 141.49 = 3 × 48.83 − 5.00 → matched the 3 NOON
+  payments (full amounts), difference → **Noon commission** → 5.00 debit on 604000, validated
+  (BNK1/2026/12/0034); invoices 0266 / 0267 / 0268 **Paid**.
+- Test partners left in staging: "TEST WK Noon Person" (7156), "TEST WK Noon Company" (7157).
+- Not proven in staging: acceptance by ZATCA (no sandbox onboarding), the real 57 Noon orders.
