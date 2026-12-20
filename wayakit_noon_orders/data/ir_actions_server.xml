@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- By hand only (Settings > Technical > Server Actions > Run): Noon orders entered before
+         this module existed, and Noon invoices still unpaid. Not in the Action menu. -->
+    <record id="action_process_pending_noon_orders" model="ir.actions.server">
+        <field name="name">Noon: invoice, post and pay pending Noon orders (all dates)</field>
+        <field name="model_id" ref="sale.model_sale_order"/>
+        <field name="groups_id" eval="[(4, ref('base.group_system'))]"/>
+        <field name="state">code</field>
+        <field name="code">action = model._wk_noon_process_all_pending()</field>
+    </record>
+</odoo>

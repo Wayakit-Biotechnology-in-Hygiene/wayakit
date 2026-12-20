@@ -3,6 +3,17 @@
 Staging = branch code + a copy of the prod DB. Company: **KSA** (id 1).
 On 2026-12-16 prod had 14 Amazon orders (S02995–S03007, S03073), all FBA, all "To invoice", none invoiced.
 
+## v17.0.1.4.0 — payment in "Amazon Payment Gateway" (decision 2026-12-20, Ismail)
+Tested together with wayakit_noon_orders: see `wayakit_noon_orders/tests/STAGING_CHECKLIST.md`
+(sections G, P, A, K.4, B.3, R).
+- Each new Amazon invoice, once posted, is paid in journal **AMZN** (code in parameter
+  `wayakit_amazon_orders.payment_journal_code`, default AMZN), memo = Amazon order number.
+- The hourly safety net also pays posted, unpaid Amazon invoices created after
+  `wayakit_amazon_orders.auto_pay_since` (set at upgrade). Older ones: server action
+  "Amazon: register payment on unpaid Amazon invoices (all dates)".
+- A failed payment leaves one note on the order and is not retried by the cron.
+- Stop: `wayakit_amazon_orders.auto_register_payment` = `False`.
+
 ## v17.0.1.3.0 — automatic invoice ON (decision 2026-12-16, Ismail)
 
 What changes:

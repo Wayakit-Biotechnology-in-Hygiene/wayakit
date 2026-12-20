@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Filter by the Noon tag name (the tag itself is prod data, created by hand). -->
+    <record id="view_sales_order_filter_noon" model="ir.ui.view">
+        <field name="name">sale.order.search.wayakit.noon</field>
+        <field name="model">sale.order</field>
+        <field name="inherit_id" ref="sale.view_sales_order_filter"/>
+        <field name="arch" type="xml">
+            <filter name="my_sale_orders_filter" position="after">
+                <separator/>
+                <filter name="wk_noon_to_invoice" string="Noon orders to invoice"
+                        domain="[('tag_ids.name', '=', 'Noon Order KSA'), ('state', '=', 'sale'), ('invoice_status', '=', 'to invoice')]"/>
+            </filter>
+        </field>
+    </record>
+</odoo>
