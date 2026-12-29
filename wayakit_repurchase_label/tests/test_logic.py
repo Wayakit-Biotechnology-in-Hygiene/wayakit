@@ -522,6 +522,26 @@ def test_print_marks_keeps_every_character():
         assert logic.print_marks(printed) == printed, ascii(copy)
 
 
+def test_paper_name():
+    # Shapes found in 200 real orders (2026-12-29); the names here are made up.
+    for typed, paper in (("sara", "Sara"), ("SARA", "Sara"), ("Sara", "Sara"), ("MJ", "MJ"),
+                         ("McCoy", "McCoy"), ("al-test", "Al-Test"), ("Sara.", "Sara"),
+                         ("سارة", "سارة"), ("عبد الله", "عبد الله"), ("مُحمّد", "مُحمّد"),
+                         ("\u200fسارة", "سارة"), ("S", ""), ("س", ""), ("Sara2", ""), ("123", ""),
+                         ("Sara\U0001F338", ""), ("", ""), (False, "")):
+        assert logic.paper_name(typed) == paper, (typed, logic.paper_name(typed))
+
+
+def test_phrases_fit_the_label():
+    # The Sports phrase (35 letters) lost its last word in the first version.
+    for name, (ar, en) in PHRASES.items():
+        assert logic.phrase_problems(name, ar, en) == [], name
+    assert logic.phrase_problems("Pets", "ا" * 42, "a" * 42) == []
+    long_ar, long_en = logic.phrase_problems("Pets", "ا" * 43, "a" * 43)
+    assert "Pets" in long_ar and "Arabic" in long_ar and "English" in long_en
+    assert logic.phrase_problems("Pets", False, None) == []
+
+
 def test_label_names():
     # Only Arabic: the English line has no name.
     assert logic.label_names("سارة تجربة", False, True) == ("سارة تجربة", "")

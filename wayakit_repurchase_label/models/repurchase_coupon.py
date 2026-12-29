@@ -605,7 +605,7 @@ class RepurchaseCoupon(models.Model):
         if problem:
             raise UserError("%s: %s." % (coupon.order_id.name, problem))
         partner, category = coupon.partner_id, coupon.category_id
-        name_ar, name_en = [mapping.first_name(n) for n in logic.label_names(
+        name_ar, name_en = [logic.paper_name(mapping.first_name(n)) for n in logic.label_names(
             partner.name, partner.name_latin, has_arabic(partner.name),
             shared=partner == self._shared_guest())]
         copy = coupon.env["wk.repurchase.text"].search([], limit=1)

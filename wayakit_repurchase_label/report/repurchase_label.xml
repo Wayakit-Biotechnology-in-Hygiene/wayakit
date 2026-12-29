@@ -11,13 +11,15 @@
             <div class="wk-rp-hello-en">
                 <div t-att-class="'wk-rp-name-en' + (' wk-rp-xlong' if len(d['greeting_en']) &gt; 32 else ' wk-rp-long' if len(d['greeting_en']) &gt; 20 else '')"
                      t-out="d['greeting_en']"/>
-                <div class="wk-rp-phrase-en" t-out="d['phrase_en']"/>
+                <div t-att-class="'wk-rp-phrase-en' + (' wk-rp-long' if len(d['phrase_en']) &gt; 36 else '')"
+                     t-out="d['phrase_en']"/>
             </div>
             <div class="wk-rp-hello-ar" dir="rtl">
                 <div t-att-class="'wk-rp-name-ar' + (' wk-rp-xlong' if len(d['greeting_ar']) &gt; 24 else ' wk-rp-long' if len(d['greeting_ar']) &gt; 17 else '')"
                      t-out="d['greeting_ar']"/>
-                <div class="wk-rp-phrase-ar" t-out="d['phrase_ar']"/>
             </div>
+            <div t-att-class="'wk-rp-phrase-ar' + (' wk-rp-xlong' if len(d['phrase_ar']) &gt; 35 else ' wk-rp-long' if len(d['phrase_ar']) &gt; 28 else '')"
+                 dir="rtl" t-out="d['phrase_ar']"/>
             <img t-if="d['scene']" class="wk-rp-scene" t-att-src="d['scene']" alt=""/>
             <!-- One piece under each drawing, read right to left. -->
             <div class="wk-rp-story wk-rp-s1" dir="rtl" t-out="d['story_1_ar']"/>
@@ -97,15 +99,20 @@
                     .wk-rp-name-en { font-family: Cairo700, Arial, sans-serif; font-size: 13pt; white-space: nowrap; }
                     .wk-rp-name-en.wk-rp-long { font-size: 9pt; }
                     .wk-rp-name-en.wk-rp-xlong { font-size: 7pt; }
+                    /* Phrases: logic.PHRASE_MAX is what still fits at the smallest size. */
                     .wk-rp-phrase-en { white-space: nowrap; }
-                    .wk-rp-hello-ar { position: absolute; right: 6mm; top: 1.5mm; width: 59mm; height: 18mm; overflow: hidden;
+                    .wk-rp-phrase-en.wk-rp-long { font-size: 7pt; }
+                    .wk-rp-hello-ar { position: absolute; right: 6mm; top: 1.5mm; width: 59mm; height: 13mm; overflow: hidden;
                                       text-align: right; }
                     .wk-rp-name-ar { font-family: Cairo900, Arial, sans-serif; font-size: 24pt; line-height: 11mm;
                                      height: 11mm; white-space: nowrap; }
                     .wk-rp-name-ar.wk-rp-long { font-size: 16pt; }
                     .wk-rp-name-ar.wk-rp-xlong { font-size: 11pt; }
-                    .wk-rp-phrase-ar { font-family: Cairo600, Arial, sans-serif; font-size: 12pt; line-height: 1.1;
-                                       white-space: nowrap; }
+                    .wk-rp-phrase-ar { position: absolute; right: 6mm; top: 13.2mm; width: 66mm; height: 6.5mm; overflow: hidden;
+                                       font-family: Cairo600, Arial, sans-serif; font-size: 12pt; line-height: 1.1;
+                                       text-align: right; white-space: nowrap; }
+                    .wk-rp-phrase-ar.wk-rp-long { font-size: 10.5pt; }
+                    .wk-rp-phrase-ar.wk-rp-xlong { font-size: 9pt; }
                     .wk-rp-scene { position: absolute; left: 2mm; top: 20mm; width: 148mm; }
                     /* Each piece under its drawing; the widths keep the line breaks of the design. */
                     .wk-rp-story { position: absolute; top: 44.5mm; font-family: Cairo700, Arial, sans-serif;

@@ -27,6 +27,8 @@ class RepurchaseCategory(models.Model):
     @api.constrains("name", "active", "sku_prefixes", "phrase_ar", "phrase_en", "drawing")
     def _check_categories(self):
         problems = logic.prefix_problems([(c.name, c.sku_prefixes) for c in self.search([])])
+        for category in self:
+            problems += logic.phrase_problems(category.name, category.phrase_ar, category.phrase_en)
         if problems:
             raise ValidationError("\n".join(problems))
         self.env["salla.backend"]._rp_check_active()

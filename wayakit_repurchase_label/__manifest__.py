@@ -5,7 +5,7 @@
                "a scheduled action; printed from 'Shipping Labels' (button 3); a review "
                "extends it; report of the codes used and what they sold.",
     "category": "Inventory/Delivery",
-    "version": "17.0.1.0.0",
+    "version": "17.0.1.0.1",
     "author": "Wayakit",
     "website": "https://wayakit.com",
     "license": "LGPL-3",

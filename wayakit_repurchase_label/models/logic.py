@@ -2,6 +2,7 @@
 standalone)."""
 import re
 import secrets
+import unicodedata
 from datetime import timedelta
 
 # "WK-" + 5 characters. The review coupons are "WK" + 8 without a hyphen, so the two kinds
@@ -237,6 +238,18 @@ def print_marks(value):
     return re.sub("([\u064b-\u0650\u0652])\u0651", "\u0651\\1", value or "")
 
 
+# Letters that fit on the label at the smallest size of report/repurchase_label.xml.
+PHRASE_MAX = {"Arabic": 42, "English": 42}
+
+
+def phrase_problems(name, phrase_ar, phrase_en):
+    """Phrases of a category the label would cut in silence. -> [message]"""
+    return ["%s: the %s phrase has %s characters, the label fits %s." % (
+                name, language, len(value), PHRASE_MAX[language])
+            for language, value in (("Arabic", text(phrase_ar)), ("English", text(phrase_en)))
+            if len(value) > PHRASE_MAX[language]]
+
+
 def label_names(name, name_latin, is_arabic, shared=False):
     """(name for the Arabic greeting, name for the English one), "" where there is none.
     `shared` = the contact many guest buyers share: never its name."""
@@ -245,6 +258,16 @@ def label_names(name, name_latin, is_arabic, shared=False):
     if shared or name.lower().startswith("salla customer"):
         return "", ""
     return (name if is_arabic else ""), (name_latin or ("" if is_arabic else name))
+
+
+def paper_name(first):
+    """A first name as buyers type it -> as it goes on paper: "sara" -> "Sara". "" for what
+    is not a name (one letter, digits, emoji): "Thank you" alone reads better."""
+    name = "".join(c for c in text(first) if unicodedata.category(c) != "Cf").strip(" .,-_")
+    if len(name) < 2 or not all(c.isalpha() or unicodedata.combining(c) or c in " '\u2019-"
+                                for c in name):
+        return ""
+    return name.title() if name.islower() or (name.isupper() and len(name) > 2) else name
 
 
 def print_problem(state, expiry, order_cancelled, today):
