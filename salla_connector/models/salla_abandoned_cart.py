@@ -189,7 +189,7 @@ class SallaAbandonedCart(models.Model):
                                 ("id", "!=", guest.id if guest else 0),
                                 ("company_id", "in", [False, backend.company_id.id])],
                                order="active desc, id")
-        found -= self.env["sale.order"]._salla_internal_partners(found)
+        found -= self.env["sale.order"]._salla_not_buyers(backend, found)
         out = {}
         for partner in found:
             out.setdefault(partner.salla_customer_id, partner)

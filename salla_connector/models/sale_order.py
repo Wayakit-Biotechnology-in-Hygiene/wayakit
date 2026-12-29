@@ -285,15 +285,31 @@ class SaleOrder(models.Model):
             lambda p: p.commercial_partner_id in company_partners)
 
     @api.model
-    def _salla_pick(self, ids, ref, guest, what, notes, guest_ids=()):
+    def _salla_not_buyers(self, backend, partners):
+        """The subset of `partners` a Salla order must never use as its customer:
+        Wayakit's own contacts, except the ones an admin listed in the backend's
+        Team Members Who Buy (founders with an Odoo user and purchases of their own).
+        Only for choosing the customer: _salla_partner_shared keeps using
+        _salla_internal_partners, so a listed contact's address is never edited in
+        place."""
+        allowed = backend.sudo().with_context(active_test=False).internal_buyer_ids
+        return self._salla_internal_partners(partners) - allowed
+
+    @api.model
+    def _salla_pick(self, backend, ids, ref, guest, what, notes, guest_ids=()):
         """mapping.pick_partner over `ids` (the shared guest never counts; a contact
         holding one of `guest_ids` counts as not linked). Ambiguity -> note, without the
         phone/email itself."""
         Partner = self.env["res.partner"].with_context(active_test=False)
         partners = Partner.browse(ids).exists() - guest
-        internal = self._salla_internal_partners(partners)
+        internal = self._salla_not_buyers(backend, partners)
+        # A Team Member Who Buys is one known person: their phone/e-mail is enough, also
+        # when they check out as a guest (no id) or with another Salla account. For
+        # anybody else a contact holding another id stays not eligible.
+        listed = backend.sudo().with_context(active_test=False).internal_buyer_ids
         chosen, eligible = mapping.pick_partner([{
-            "id": p.id, "salla_customer_id": p.salla_customer_id, "active": p.active,
+            "id": p.id, "active": p.active,
+            "salla_customer_id": "" if p in listed else p.salla_customer_id,
             "type": p.type, "parent_id": p.parent_id.id, "internal": p in internal}
             for p in partners], ref, guest_ids)
         partner = Partner.browse(chosen) if chosen else Partner
@@ -367,7 +383,7 @@ class SaleOrder(models.Model):
                                    order="active desc, id")
             # Someone typing a Salla id on an employee/company contact must not make it
             # the buyer either.
-            found -= self._salla_internal_partners(found)
+            found -= self._salla_not_buyers(backend, found)
             same = found.filtered(lambda p: mapping.same_buyer(
                 {"phone": p.phone, "mobile": p.mobile, "email": p.email},
                 {"phone": phone, "email": email}))
@@ -389,11 +405,11 @@ class SaleOrder(models.Model):
                         "n": len(found), "ref": ref, "name": partner.display_name,
                         "id": partner.id}))
         if not partner and phone:
-            partner = self._salla_pick(self._salla_match_ids(backend, phone=phone), ref,
-                                       guest, _("mobile number"), notes, guest_ids)
+            partner = self._salla_pick(backend, self._salla_match_ids(backend, phone=phone),
+                                       ref, guest, _("mobile number"), notes, guest_ids)
         if not partner and email:
-            partner = self._salla_pick(self._salla_match_ids(backend, email=email), ref,
-                                       guest, _("email"), notes, guest_ids)
+            partner = self._salla_pick(backend, self._salla_match_ids(backend, email=email),
+                                       ref, guest, _("email"), notes, guest_ids)
         if not partner and not (ref or phone or email):
             # The shared guest has no phone/email to fall back on (and must never get one).
             return guest, self._salla_delivery(

@@ -97,6 +97,9 @@
                                      between guest buyers, never used to pick a contact. -->
                                 <field name="guest_customer_ids" groups="base.group_system"
                                        placeholder="187661634"/>
+                                <field name="internal_buyer_ids" widget="many2many_tags"
+                                       groups="base.group_system"
+                                       options="{'no_create': True}"/>
                             </group>
                             <group string="Order Lines">
                                 <!-- All three must carry the 15% sales tax, or the Odoo total

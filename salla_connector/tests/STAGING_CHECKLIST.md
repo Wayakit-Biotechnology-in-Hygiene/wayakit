@@ -3089,3 +3089,20 @@ on the demo store, plus the simulated tracking feed of 292. Fake tracking number
     - the two counts and order names of 333 (c).
 
     No real tracking numbers or customer data.
+
+## AE. Team members who buy on Salla (17.0.6.4.0)
+
+A contact linked to an internal Odoo user is never used as the customer of a Salla order. The new
+field **Team Members Who Buy** on the Salla backend (admin only) lists the exceptions: Luisa (3) and
+Sandra (207). It must be live and filled in production **before** their duplicate contacts are merged.
+
+Staging, on the demo store. In the Shell, `b` is the backend. The calls below create nothing in Salla;
+end with `env.cr.rollback()`.
+
+335. **Build.** Green, the app shows **17.0.6.4.0**, no ERROR for `salla_connector`. The backend form shows **Team Members Who Buy**, empty, next to Guest Customer IDs.
+336. **Empty list = as before.** `SO = env["sale.order"]; p = env["res.partner"].browse([3, 207, 214]); print(SO._salla_not_buyers(b, p).ids)` includes 3 and 214.
+337. **Listed contacts are allowed.** `b.internal_buyer_ids = [(6, 0, [3, 207])]`, then the same print: 3 and 207 are gone, **214 is still there** (it is linked to Sandra's user until the merge).
+338. **Matching (Luisa).** `n = []; print(SO._salla_pick(b, [3], "", env["res.partner"], "mobile number", n).id)` prints 3. With the list emptied it prints False.
+339. **After a trial merge.** On the staging copy, merge 309 into 3 (Administrator). Contact 3 must hold Salla Customer ID `94433639`, and the list must still contain 3. Then `print(SO._salla_partner(b, {"ref": "94433639", "phone": env["res.partner"].browse(3).mobile, "email": "", "name": "Test"})[0].id)` prints 3. The same call with `"ref": ""` (guest checkout) also prints 3.
+340. **Other team members.** Repeat 338 with the contact of another internal user who is not listed: it prints False.
+341. **Production.** After the deploy, fill the field by hand with 3 and 207. On the next real order from Luisa or Sandra, after the merge, the customer is 3 or 207 and no contact was created.

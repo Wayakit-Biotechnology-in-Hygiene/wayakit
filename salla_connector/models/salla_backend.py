@@ -309,6 +309,15 @@ class SallaBackend(models.Model):
              "with commas. Clearing it switches this off: a shared id would again "
              "pick the contact that holds it, with only the phone/e-mail check left "
              "to stop it.")
+    # A contact linked to an internal user is never a Salla customer
+    # (sale_order._salla_internal_partners), except the ones listed here.
+    internal_buyer_ids = fields.Many2many(
+        "res.partner", "salla_backend_internal_buyer_rel", "backend_id", "partner_id",
+        string="Team Members Who Buy", groups=SECRET_GROUP,
+        help="Contacts linked to an Odoo user whose own Salla orders must use that "
+             "contact (for example the founders). Orders are matched by Salla customer "
+             "id, mobile or e-mail as usual. Any other team member's contact is never "
+             "used as a Salla customer.")
     order_queue_count = fields.Integer(compute="_compute_order_queue_count")
     # --- Review rewards (salla_review.py): admin-only IN PYTHON, like the secrets: the
     # switch decides who gets a discount, the URL and templates reach every customer.
