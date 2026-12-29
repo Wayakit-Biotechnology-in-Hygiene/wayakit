@@ -1,0 +1,169 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- The label for inside the box. Everything printed comes from _label_data(); no customer
+         text lives here. Tables only and no flexbox (wkhtmltopdf's old WebKit). Always ONE
+         page per code: fixed height, whatever does not fit is cut. -->
+    <template id="report_repurchase_label_document">
+        <t t-set="d" t-value="o._label_data()"/>
+        <div class="wk-rp" dir="ltr" t-att-style="'' if o_first else 'page-break-before: always;'">
+            <div class="wk-rp-order" t-out="d['order_name']"/>
+            <img class="wk-rp-logo" t-att-src="assets['logo']" alt="WAYAKIT"/>
+            <div class="wk-rp-hello-en">
+                <div t-att-class="'wk-rp-name-en' + (' wk-rp-xlong' if len(d['greeting_en']) &gt; 32 else ' wk-rp-long' if len(d['greeting_en']) &gt; 20 else '')"
+                     t-out="d['greeting_en']"/>
+                <div class="wk-rp-phrase-en" t-out="d['phrase_en']"/>
+            </div>
+            <div class="wk-rp-hello-ar" dir="rtl">
+                <div t-att-class="'wk-rp-name-ar' + (' wk-rp-xlong' if len(d['greeting_ar']) &gt; 24 else ' wk-rp-long' if len(d['greeting_ar']) &gt; 17 else '')"
+                     t-out="d['greeting_ar']"/>
+                <div class="wk-rp-phrase-ar" t-out="d['phrase_ar']"/>
+            </div>
+            <img t-if="d['scene']" class="wk-rp-scene" t-att-src="d['scene']" alt=""/>
+            <!-- One piece under each drawing, read right to left. -->
+            <div class="wk-rp-story wk-rp-s1" dir="rtl" t-out="d['story_1_ar']"/>
+            <div class="wk-rp-story wk-rp-s2" dir="rtl" t-out="d['story_2_ar']"/>
+            <div class="wk-rp-story wk-rp-s3" dir="rtl" t-out="d['story_3_ar']"/>
+            <div class="wk-rp-story wk-rp-s4" dir="rtl" t-out="d['story_4_ar']"/>
+            <div class="wk-rp-story-en" t-out="d['story_en']"/>
+            <div class="wk-rp-sign">
+                <div class="wk-rp-sign-names" dir="rtl" t-out="d['signature_names_ar']"/>
+                <div class="wk-rp-sign-role" dir="rtl" t-out="d['signature_role_ar']"/>
+                <div class="wk-rp-sign-en"><t t-out="d['signature_names_en']"/> · <t t-out="d['signature_role_en']"/></div>
+            </div>
+            <div class="wk-rp-offer">
+                <!-- The two notches of the coupon. -->
+                <div class="wk-rp-notch" style="top: -2.4mm;"/>
+                <div class="wk-rp-notch" style="bottom: -2.4mm;"/>
+                <table dir="rtl">
+                    <tr>
+                        <td t-out="d['offer_before_ar']"/>
+                        <td t-att-class="'wk-rp-percent' + (' wk-rp-long' if len(d['percent']) &gt; 2 else '')"><bdi dir="ltr"><t t-out="d['percent']"/>%</bdi></td>
+                        <td t-out="d['offer_after_ar']"/>
+                    </tr>
+                </table>
+                <div class="wk-rp-offer-en" t-out="d['offer_en']"/>
+            </div>
+            <div class="wk-rp-coupon">
+                <img t-if="d['qr']" class="wk-rp-qr" t-att-src="d['qr']" alt="QR"/>
+                <div class="wk-rp-code-box">
+                    <div class="wk-rp-code-ar" dir="rtl" t-out="d['code_label_ar']"/>
+                    <div class="wk-rp-code-en" t-out="d['code_label_en']"/>
+                    <div class="wk-rp-code"><bdi dir="ltr" t-out="d['code']"/></div>
+                    <!-- The Arabic date follows the Arabic text (day first, then the month to its
+                         left): forced to dir="ltr" it would read backwards. -->
+                    <div><span class="wk-rp-exp-en" t-out="d['expiry_en']"/>
+                        <span class="wk-rp-exp-ar" dir="rtl" t-out="d['expiry_ar']"/></div>
+                </div>
+            </div>
+            <table class="wk-rp-foot" dir="rtl">
+                <tr>
+                    <td class="wk-rp-num">1</td>
+                    <td><div class="wk-rp-foot-ar" t-out="d['step_1_ar']"/>
+                        <div class="wk-rp-foot-en" dir="ltr" t-out="d['step_1_en']"/></td>
+                    <td class="wk-rp-num">2</td>
+                    <td><div class="wk-rp-foot-ar" t-out="d['step_2_ar']"/>
+                        <div class="wk-rp-foot-en" dir="ltr" t-out="d['step_2_en']"/></td>
+                    <td class="wk-rp-exclusion"><div t-out="d['exclusion_ar']"/>
+                        <div class="wk-rp-foot-en" dir="ltr" t-out="d['exclusion_en']"/></td>
+                </tr>
+            </table>
+        </div>
+    </template>
+
+    <template id="report_repurchase_label">
+        <t t-call="web.html_container">
+            <t t-set="assets" t-value="docs._label_assets()"/>
+            <!-- ONE div.article for all the labels: see report_order_label in
+                 wayakit_shipping_labels (charset and page breaks). -->
+            <div class="article">
+                <style>
+                    <!-- One family per weight, always with font-weight normal: _label_assets(). -->
+                    <t t-foreach="assets['fonts']" t-as="font">
+                        @font-face { font-family: <t t-out="font[0]"/>; src: url(<t t-out="font[1]"/>) format("truetype"); }
+                    </t>
+                    html, body, body.container, main { margin: 0 !important; padding: 0 !important;
+                        max-width: none !important; width: auto; }
+                    .wk-rp, .wk-rp * { box-sizing: content-box; font-weight: normal; }
+                    .wk-rp table, .wk-rp tr, .wk-rp td { border: 0 none !important; background: transparent;
+                        border-collapse: collapse; padding: 0; vertical-align: top; }
+                    /* The printer is thermal: pure black and white, no greys. */
+                    .wk-rp { position: relative; width: 152mm; height: 100mm; overflow: hidden; color: #000;
+                             font-family: Cairo400, Arial, sans-serif; font-size: 8pt; line-height: 1.25;
+                             text-align: left; }
+                    .wk-rp-order { position: absolute; left: 6mm; top: 2.5mm; font-size: 7pt; }
+                    .wk-rp-logo { position: absolute; left: 6mm; top: 7mm; width: 23mm; }
+                    /* The two greetings never touch: 34-85 mm and 87-146 mm. */
+                    .wk-rp-hello-en { position: absolute; left: 34mm; top: 5mm; width: 51mm; height: 14mm; overflow: hidden; }
+                    .wk-rp-name-en { font-family: Cairo700, Arial, sans-serif; font-size: 13pt; white-space: nowrap; }
+                    .wk-rp-name-en.wk-rp-long { font-size: 9pt; }
+                    .wk-rp-name-en.wk-rp-xlong { font-size: 7pt; }
+                    .wk-rp-phrase-en { white-space: nowrap; }
+                    .wk-rp-hello-ar { position: absolute; right: 6mm; top: 1.5mm; width: 59mm; height: 18mm; overflow: hidden;
+                                      text-align: right; }
+                    .wk-rp-name-ar { font-family: Cairo900, Arial, sans-serif; font-size: 24pt; line-height: 11mm;
+                                     height: 11mm; white-space: nowrap; }
+                    .wk-rp-name-ar.wk-rp-long { font-size: 16pt; }
+                    .wk-rp-name-ar.wk-rp-xlong { font-size: 11pt; }
+                    .wk-rp-phrase-ar { font-family: Cairo600, Arial, sans-serif; font-size: 12pt; line-height: 1.1;
+                                       white-space: nowrap; }
+                    .wk-rp-scene { position: absolute; left: 2mm; top: 20mm; width: 148mm; }
+                    /* Each piece under its drawing; the widths keep the line breaks of the design. */
+                    .wk-rp-story { position: absolute; top: 44.5mm; font-family: Cairo700, Arial, sans-serif;
+                                   font-size: 10.5pt; line-height: 1.2; text-align: right; }
+                    .wk-rp-s1 { right: 6mm; width: 33mm; }
+                    .wk-rp-s2 { right: 41.5mm; width: 37.5mm; }
+                    .wk-rp-s3 { right: 86mm; width: 22.5mm; }
+                    .wk-rp-s4 { right: 112mm; width: 24.2mm; }
+                    .wk-rp-story-en { position: absolute; right: 6mm; top: 56mm; width: 88mm; text-align: right; }
+                    .wk-rp-sign { position: absolute; left: 4mm; top: 54mm; width: 36.5mm; text-align: right; }
+                    .wk-rp-sign-names { font-family: Cairo900, Arial, sans-serif; font-size: 13pt; line-height: 1.15; }
+                    .wk-rp-sign-role { font-family: Cairo600, Arial, sans-serif; line-height: 1.1; }
+                    .wk-rp-sign-en { font-size: 7pt; line-height: 1.1; white-space: nowrap; }
+                    .wk-rp-offer { position: absolute; right: 6mm; top: 67mm; width: 55mm; height: 21mm; padding: 1mm 2.5mm;
+                                   background: #000; color: #fff; border-radius: 0 3mm 3mm 0; text-align: right; }
+                    .wk-rp-notch { position: absolute; left: -2.4mm; width: 4.8mm; height: 4.8mm; background: #fff;
+                                   border-radius: 2.4mm; }
+                    .wk-rp-offer table { width: 100%; }
+                    .wk-rp-offer td { font-family: Cairo700, Arial, sans-serif; font-size: 12pt; line-height: 1.2;
+                                      vertical-align: middle; text-align: right; color: #fff; }
+                    .wk-rp-offer td.wk-rp-percent { font-family: Cairo900, Arial, sans-serif; font-size: 32pt; line-height: 1.2;
+                                      text-align: center; padding: 0 1.5mm; }
+                    .wk-rp-offer td.wk-rp-percent.wk-rp-long { font-size: 22pt; line-height: 12mm; }
+                    .wk-rp-offer-en { font-family: Cairo600, Arial, sans-serif; }
+                    .wk-rp-coupon { position: absolute; left: 6mm; top: 67mm; width: 77mm; height: 21.6mm;
+                                    border: 0.7mm solid #000; border-right: 0 none; border-radius: 3mm 0 0 3mm; }
+                    .wk-rp-qr { position: absolute; left: 1mm; top: 1mm; width: 19.6mm; height: 19.6mm; }
+                    .wk-rp-code-box { position: absolute; right: 2mm; top: 0.5mm; width: 54mm; text-align: right; }
+                    .wk-rp-code-ar { font-family: Cairo600, Arial, sans-serif; line-height: 1.2; }
+                    .wk-rp-code-en { font-size: 7pt; line-height: 1; }
+                    .wk-rp-code { font-size: 24pt; line-height: 1.05; }
+                    .wk-rp-code bdi { font-family: Cairo900, Arial, sans-serif; }
+                    .wk-rp-exp-ar { font-family: Cairo700, Arial, sans-serif; font-size: 10pt; margin-left: 1.5mm; }
+                    .wk-rp-exp-en { font-family: Cairo600, Arial, sans-serif; }
+                    .wk-rp table.wk-rp-foot { position: absolute; left: 6mm; top: 91mm; width: 140mm; }
+                    .wk-rp-foot td { text-align: right; line-height: 1.15; }
+                    .wk-rp-foot td.wk-rp-num { font-family: Cairo900, Arial, sans-serif; font-size: 17pt; line-height: 1;
+                                      width: 6mm; }
+                    .wk-rp-foot-ar { font-family: Cairo700, Arial, sans-serif; }
+                    .wk-rp-foot-en { font-size: 7pt; text-align: right; }
+                    .wk-rp-exclusion { width: 40mm; }
+                </style>
+                <t t-foreach="docs" t-as="o">
+                    <t t-call="wayakit_repurchase_label.report_repurchase_label_document"/>
+                </t>
+            </div>
+        </t>
+    </template>
+
+    <!-- Not in the Print menu (no binding): the buttons check that each code can be printed.
+         The file name never holds a code. -->
+    <record id="action_report_repurchase_label" model="ir.actions.report">
+        <field name="name">Repurchase Labels (4x6)</field>
+        <field name="model">wk.repurchase.coupon</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">wayakit_repurchase_label.report_repurchase_label</field>
+        <field name="report_file">wayakit_repurchase_label.report_repurchase_label</field>
+        <field name="print_report_name">'Repurchase Labels'</field>
+        <field name="paperformat_id" ref="paperformat_repurchase_label"/>
+    </record>
+</odoo>

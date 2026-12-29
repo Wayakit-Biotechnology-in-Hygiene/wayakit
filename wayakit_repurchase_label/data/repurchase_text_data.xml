@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Approved customer copy (design by Luisa, Arabic by Dalal, 2026-12-29). noupdate: from
+         here on it is edited in Odoo (Shipping Labels > Configuration > Label Texts). -->
+    <data noupdate="1">
+        <record id="repurchase_text" model="wk.repurchase.text">
+            <field name="greeting_name_ar">شكرًا لك، {name}</field>
+            <field name="greeting_name_en">Thank you, {name}</field>
+            <field name="greeting_ar">شكرًا لك</field>
+            <field name="greeting_en">Thank you</field>
+            <field name="story_1_ar">نحن عالِمتان</field>
+            <field name="story_en">We are two scientists who believed that science deserves to reach every home. Today it reached yours. Thank you for being part of our story.</field>
+            <field name="story_2_ar">آمنّا بأن العلم يستحق أن يصل إلى كل بيت.</field>
+            <field name="story_3_ar">واليوم وصل إلى بيتك،</field>
+            <field name="story_4_ar">فشكرًا لأنك جزء من قصتنا.</field>
+            <field name="signature_names_ar">لويزا وساندرا</field>
+            <field name="signature_names_en">Luisa &amp; Sandra</field>
+            <field name="signature_role_ar">مؤسِّستا واياكيت</field>
+            <field name="signature_role_en">WAYAKIT founders</field>
+            <field name="offer_before_ar">خصم</field>
+            <field name="offer_en">{percent}% off your next order</field>
+            <field name="offer_after_ar">على طلبك القادم</field>
+            <field name="code_label_ar">رمز الخصم الخاص بك · يُستخدم مرة واحدة</field>
+            <field name="code_label_en">Your personal code · one use</field>
+            <field name="expiry_ar">صالح حتى {date}</field>
+            <field name="expiry_en">Expires {date}</field>
+            <field name="step_1_ar">مسح الرمز أو زيارة wayakit.sa</field>
+            <field name="step_1_en">Scan or visit wayakit.sa</field>
+            <field name="step_2_ar">إدخال رمز الخصم عند الدفع</field>
+            <field name="step_2_en">Enter your code at checkout</field>
+            <field name="exclusion_ar">لا يشمل باقات واياباس أو الأطقم</field>
+            <field name="exclusion_en">Not valid on WAYAPASS or kits</field>
+        </record>
+    </data>
+</odoo>

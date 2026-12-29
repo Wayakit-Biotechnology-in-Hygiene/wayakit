@@ -1,0 +1,7 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_wk_repurchase_coupon_stock,wk.repurchase.coupon stock user,model_wk_repurchase_coupon,stock.group_stock_user,1,0,0,0
+access_wk_repurchase_coupon_sales,wk.repurchase.coupon salesman,model_wk_repurchase_coupon,sales_team.group_sale_salesman,1,0,0,0
+access_wk_repurchase_category_stock,wk.repurchase.category stock user,model_wk_repurchase_category,stock.group_stock_user,1,0,0,0
+access_wk_repurchase_category_sales,wk.repurchase.category salesman,model_wk_repurchase_category,sales_team.group_sale_salesman,1,0,0,0
+access_wk_repurchase_category_admin,wk.repurchase.category admin,model_wk_repurchase_category,base.group_system,1,1,1,0
+access_wk_repurchase_text_admin,wk.repurchase.text admin,model_wk_repurchase_text,base.group_system,1,1,0,0

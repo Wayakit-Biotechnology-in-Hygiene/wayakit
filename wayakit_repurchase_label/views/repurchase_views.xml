@@ -1,0 +1,211 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- ===== Repurchase Codes (read only: the cron writes them) ===== -->
+    <record id="view_wk_repurchase_coupon_tree" model="ir.ui.view">
+        <field name="name">wk.repurchase.coupon.tree</field>
+        <field name="model">wk.repurchase.coupon</field>
+        <field name="arch" type="xml">
+            <tree create="false" edit="false" delete="false">
+                <field name="order_id"/>
+                <field name="partner_id"/>
+                <field name="category_id"/>
+                <field name="code" optional="show"/>
+                <field name="percent" optional="hide"/>
+                <field name="effective_expiry"/>
+                <field name="extended_expiry" string="Extended by a Review" optional="hide"/>
+                <field name="state" widget="badge" decoration-success="state == 'created'"
+                       decoration-danger="state == 'failed'" decoration-muted="state == 'cancelled'"/>
+                <button name="action_retry" type="object" string="Retry" icon="fa-refresh"
+                        invisible="state != 'failed'" groups="base.group_system"/>
+                <field name="printed_at" optional="show"/>
+                <field name="redeemed_order_id"/>
+                <field name="currency_id" column_invisible="1"/>
+                <field name="redeemed_amount" sum="Sales Brought"/>
+                <field name="redeemed_discount" sum="Discount Given"/>
+                <field name="days_to_repurchase" invisible="not redeemed_amount"/>
+                <field name="salla_uses" optional="hide"/>
+                <field name="salla_coupon_id" optional="hide"/>
+                <field name="last_error" optional="hide"/>
+                <field name="company_id" groups="base.group_multi_company" optional="hide"/>
+            </tree>
+        </field>
+    </record>
+
+    <record id="view_wk_repurchase_coupon_pivot" model="ir.ui.view">
+        <field name="name">wk.repurchase.coupon.pivot</field>
+        <field name="model">wk.repurchase.coupon</field>
+        <field name="arch" type="xml">
+            <pivot string="Repurchase Codes" sample="1">
+                <field name="category_id" type="row"/>
+                <field name="redeemed_amount" type="measure"/>
+                <field name="redeemed_discount" type="measure"/>
+                <field name="days_to_repurchase" type="measure"/>
+                <field name="percent" invisible="1"/>
+                <field name="attempts" invisible="1"/>
+            </pivot>
+        </field>
+    </record>
+
+    <record id="view_wk_repurchase_coupon_graph" model="ir.ui.view">
+        <field name="name">wk.repurchase.coupon.graph</field>
+        <field name="model">wk.repurchase.coupon</field>
+        <field name="arch" type="xml">
+            <graph string="Repurchase Codes" sample="1">
+                <field name="create_date" interval="week"/>
+                <field name="redeemed_amount" type="measure"/>
+                <field name="percent" invisible="1"/>
+                <field name="attempts" invisible="1"/>
+            </graph>
+        </field>
+    </record>
+
+    <record id="view_wk_repurchase_coupon_search" model="ir.ui.view">
+        <field name="name">wk.repurchase.coupon.search</field>
+        <field name="model">wk.repurchase.coupon</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="order_id"/>
+                <field name="partner_id"/>
+                <field name="code"/>
+                <filter name="printed" string="Printed" domain="[('printed_at', '!=', False)]"/>
+                <separator/>
+                <!-- redeemed_amount, not redeemed_order_id: a cancelled order is not a sale. -->
+                <filter name="used" string="Used"
+                        domain="['|', ('redeemed_amount', '&gt;', 0), ('salla_uses', '&gt;', 0)]"/>
+                <filter name="expired_unused" string="Expired Unused"
+                        domain="[('state', '=', 'created'), ('redeemed_amount', '=', 0), ('salla_uses', '=', 0), ('effective_expiry', '&lt;', context_today().strftime('%Y-%m-%d'))]"/>
+                <separator/>
+                <filter name="failed" string="Failed" domain="[('state', '=', 'failed')]"/>
+                <separator/>
+                <filter name="created_on" string="Created On" date="create_date"/>
+                <group expand="0" string="Group By">
+                    <filter name="group_category" string="Category" context="{'group_by': 'category_id'}"/>
+                    <filter name="group_week" string="Week" context="{'group_by': 'create_date:week'}"/>
+                    <filter name="group_state" string="Status" context="{'group_by': 'state'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_wk_repurchase_coupon" model="ir.actions.act_window">
+        <field name="name">Repurchase Codes</field>
+        <field name="res_model">wk.repurchase.coupon</field>
+        <field name="view_mode">tree,pivot,graph</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">No repurchase codes yet</p>
+            <p>Each Salla order gets one after it is confirmed, once Repurchase Labels is on in
+               the Salla backend.</p>
+        </field>
+    </record>
+
+    <!-- ===== Categories ===== -->
+    <record id="view_wk_repurchase_category_tree" model="ir.ui.view">
+        <field name="name">wk.repurchase.category.tree</field>
+        <field name="model">wk.repurchase.category</field>
+        <field name="arch" type="xml">
+            <tree>
+                <field name="sequence" widget="handle"/>
+                <field name="name"/>
+                <field name="sku_prefixes"/>
+                <field name="phrase_ar"/>
+                <field name="phrase_en"/>
+            </tree>
+        </field>
+    </record>
+
+    <record id="view_wk_repurchase_category_form" model="ir.ui.view">
+        <field name="name">wk.repurchase.category.form</field>
+        <field name="model">wk.repurchase.category</field>
+        <field name="arch" type="xml">
+            <form>
+                <sheet>
+                    <widget name="web_ribbon" title="Archived" bg_color="bg-danger" invisible="active"/>
+                    <group>
+                        <field name="active" invisible="1"/>
+                        <field name="name"/>
+                        <field name="sku_prefixes" placeholder="FP-HOM-035, FP-HOM-036"/>
+                        <field name="phrase_ar"/>
+                        <field name="phrase_en"/>
+                        <field name="drawing" widget="image"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_wk_repurchase_category" model="ir.actions.act_window">
+        <field name="name">Label Categories</field>
+        <field name="res_model">wk.repurchase.category</field>
+        <field name="view_mode">tree,form</field>
+    </record>
+
+    <!-- ===== Texts (one record) ===== -->
+    <record id="view_wk_repurchase_text_form" model="ir.ui.view">
+        <field name="name">wk.repurchase.text.form</field>
+        <field name="model">wk.repurchase.text</field>
+        <field name="arch" type="xml">
+            <form create="false" delete="false">
+                <sheet>
+                    <div class="oe_title"><h1><field name="name"/></h1></div>
+                    <div class="alert alert-info" role="status">
+                        Customers read these texts: an area lead reviews every change before it
+                        is printed. Odoo fills in {name}, {percent} and {date}.
+                    </div>
+                    <group>
+                        <group string="Arabic">
+                            <field name="greeting_name_ar"/>
+                            <field name="greeting_ar"/>
+                            <field name="story_1_ar"/>
+                            <field name="story_2_ar"/>
+                            <field name="story_3_ar"/>
+                            <field name="story_4_ar"/>
+                            <field name="signature_names_ar"/>
+                            <field name="signature_role_ar"/>
+                            <field name="offer_before_ar"/>
+                            <field name="offer_after_ar"/>
+                            <field name="code_label_ar"/>
+                            <field name="expiry_ar"/>
+                            <field name="step_1_ar"/>
+                            <field name="step_2_ar"/>
+                            <field name="exclusion_ar"/>
+                        </group>
+                        <group string="English">
+                            <field name="greeting_name_en"/>
+                            <field name="greeting_en"/>
+                            <field name="story_en"/>
+                            <field name="signature_names_en"/>
+                            <field name="signature_role_en"/>
+                            <field name="offer_en"/>
+                            <field name="code_label_en"/>
+                            <field name="expiry_en"/>
+                            <field name="step_1_en"/>
+                            <field name="step_2_en"/>
+                            <field name="exclusion_en"/>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_wk_repurchase_text" model="ir.actions.act_window">
+        <field name="name">Label Texts</field>
+        <field name="res_model">wk.repurchase.text</field>
+        <field name="view_mode">form</field>
+        <field name="res_id" ref="repurchase_text"/>
+    </record>
+
+    <!-- ===== Menus ===== -->
+    <menuitem id="menu_wk_repurchase_coupon" name="Repurchase Codes"
+              parent="wayakit_shipping_labels.menu_wk_shipping_labels_root"
+              action="action_wk_repurchase_coupon" sequence="3"/>
+    <menuitem id="menu_wk_repurchase_config" name="Configuration"
+              parent="wayakit_shipping_labels.menu_wk_shipping_labels_root"
+              groups="base.group_system" sequence="90"/>
+    <menuitem id="menu_wk_repurchase_category" name="Label Categories"
+              parent="menu_wk_repurchase_config" action="action_wk_repurchase_category" sequence="1"/>
+    <menuitem id="menu_wk_repurchase_text" name="Label Texts"
+              parent="menu_wk_repurchase_config" action="action_wk_repurchase_text" sequence="2"/>
+    <menuitem id="menu_wk_repurchase_coupon_sales" name="Repurchase Codes"
+              parent="sale.menu_sale_report" action="action_wk_repurchase_coupon" sequence="90"/>
+</odoo>

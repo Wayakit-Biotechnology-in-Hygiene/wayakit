@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- What the customer buys most picks the phrase and the drawing. Generic has no
+         prefixes: used when no product matches, with the Home phrase and drawing. -->
+    <data noupdate="1">
+        <record id="category_pets" model="wk.repurchase.category">
+            <field name="name">Pets</field>
+            <field name="sequence">10</field>
+            <field name="sku_prefixes">FP-PET</field>
+            <field name="phrase_ar">لك ولحيوانك الأليف</field>
+            <field name="phrase_en">For you and your furry friends</field>
+            <field name="drawing" type="base64"
+                   file="wayakit_repurchase_label/static/src/img/scene_pets.png"/>
+        </record>
+        <record id="category_cars" model="wk.repurchase.category">
+            <field name="name">Cars</field>
+            <field name="sequence">20</field>
+            <field name="sku_prefixes">FP-AUT</field>
+            <field name="phrase_ar">سيارتك منعشة في كل مشوار</field>
+            <field name="phrase_en">Your car, fresh for every drive</field>
+            <field name="drawing" type="base64"
+                   file="wayakit_repurchase_label/static/src/img/scene_cars.png"/>
+        </record>
+        <record id="category_sports" model="wk.repurchase.category">
+            <field name="name">Sports</field>
+            <field name="sequence">30</field>
+            <field name="sku_prefixes">FP-SPO</field>
+            <field name="phrase_ar">معدّاتك منعشة وجاهزة لتمرينك القادم</field>
+            <field name="phrase_en">Fresh gear, ready for your next game</field>
+            <field name="drawing" type="base64"
+                   file="wayakit_repurchase_label/static/src/img/scene_sports.png"/>
+        </record>
+        <record id="category_babies" model="wk.repurchase.category">
+            <field name="name">Babies</field>
+            <field name="sequence">40</field>
+            <field name="sku_prefixes">FP-HOM-035, FP-HOM-036, FP-HOM-04600</field>
+            <field name="phrase_ar">عناية بصغارك في البيت</field>
+            <field name="phrase_en">Care for the little ones at home</field>
+            <field name="drawing" type="base64"
+                   file="wayakit_repurchase_label/static/src/img/scene_babies.png"/>
+        </record>
+        <record id="category_pilgrims" model="wk.repurchase.category">
+            <field name="name">Pilgrims</field>
+            <field name="sequence">50</field>
+            <field name="sku_prefixes">FP-FAI, FP-HOM-04702, FP-HOM-051, FP-HOM-053, FP-HOM-054</field>
+            <field name="phrase_ar">رفيقك في رحلة الحج والعمرة</field>
+            <field name="phrase_en">Your companion on your Umrah journey</field>
+            <field name="drawing" type="base64"
+                   file="wayakit_repurchase_label/static/src/img/scene_pilgrims.png"/>
+        </record>
+        <record id="category_home" model="wk.repurchase.category">
+            <field name="name">Home</field>
+            <field name="sequence">60</field>
+            <field name="sku_prefixes">FP-HOM</field>
+            <field name="phrase_ar">لبيت نظيف ومنعش كل يوم</field>
+            <field name="phrase_en">For a fresh, clean home every day</field>
+            <field name="drawing" type="base64"
+                   file="wayakit_repurchase_label/static/src/img/scene_home.png"/>
+        </record>
+        <record id="category_generic" model="wk.repurchase.category">
+            <field name="name">Generic</field>
+            <field name="sequence">70</field>
+            <field name="phrase_ar">لبيت نظيف ومنعش كل يوم</field>
+            <field name="phrase_en">For a fresh, clean home every day</field>
+            <field name="drawing" type="base64"
+                   file="wayakit_repurchase_label/static/src/img/scene_home.png"/>
+        </record>
+    </data>
+</odoo>

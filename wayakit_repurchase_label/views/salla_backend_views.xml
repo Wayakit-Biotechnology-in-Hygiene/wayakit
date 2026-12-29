@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="salla_backend_form_repurchase" model="ir.ui.view">
+        <field name="name">salla.backend.form.repurchase</field>
+        <field name="model">salla.backend</field>
+        <field name="inherit_id" ref="salla_connector.salla_backend_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//page[@name='review_rewards']" position="after">
+                <page string="Repurchase Label" name="repurchase_label" groups="base.group_system">
+                    <group>
+                        <group string="Code">
+                            <field name="rp_active"/>
+                            <field name="rp_from" required="rp_active"/>
+                            <field name="rp_percent"/>
+                            <field name="rp_max_amount"/>
+                        </group>
+                        <group string="Validity">
+                            <field name="rp_date_base"/>
+                            <field name="rp_delivery_days" invisible="rp_date_base != 'delivery'"/>
+                            <field name="rp_valid_days"/>
+                            <field name="rp_review_extra_days"/>
+                        </group>
+                        <group string="Products">
+                            <field name="rp_apply_with_offers"/>
+                            <field name="rp_exclude_sale_products"/>
+                            <field name="rp_excluded_category_ids" required="rp_active"/>
+                        </group>
+                    </group>
+                </page>
+            </xpath>
+        </field>
+    </record>
+</odoo>

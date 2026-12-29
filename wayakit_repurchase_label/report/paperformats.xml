@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- The 4x6 label lying down. "Portrait" on purpose: width and height are already the
+         landscape ones. label_batch turns each page, so the PDF comes out as 4x6 portrait. -->
+    <record id="paperformat_repurchase_label" model="report.paperformat">
+        <field name="name">Repurchase Label 6x4</field>
+        <field name="default" eval="False"/>
+        <field name="format">custom</field>
+        <field name="page_width">152</field>
+        <field name="page_height">102</field>
+        <field name="orientation">Portrait</field>
+        <field name="margin_top">0</field>
+        <field name="margin_bottom">0</field>
+        <field name="margin_left">0</field>
+        <field name="margin_right">0</field>
+        <field name="header_line" eval="False"/>
+        <field name="header_spacing">0</field>
+        <field name="disable_shrinking" eval="True"/>
+        <field name="dpi">96</field>
+    </record>
+</odoo>

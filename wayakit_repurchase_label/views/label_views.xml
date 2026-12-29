@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Button 3, next to the two of wayakit_shipping_labels. -->
+    <record id="view_wk_label_print_form_repurchase" model="ir.ui.view">
+        <field name="name">wk.label.print.form.repurchase</field>
+        <field name="model">wk.label.print</field>
+        <field name="inherit_id" ref="wayakit_shipping_labels.view_wk_label_print_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//sheet/div/button[@name='action_print_picking_ops']" position="after">
+                <button name="action_print_repurchase_labels" type="object" class="btn-secondary btn-lg"
+                        string="3. Print repurchase labels (Phomemo 4x6)"/>
+            </xpath>
+            <xpath expr="//field[@name='recent_batch_ids']/tree/button[@name='action_print_picking_ops']" position="after">
+                <button name="action_print_repurchase_labels" type="object" string="Repurchase" icon="fa-gift"/>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_wk_label_batch_tree_repurchase" model="ir.ui.view">
+        <field name="name">wk.label.batch.tree.repurchase</field>
+        <field name="model">wk.label.batch</field>
+        <field name="inherit_id" ref="wayakit_shipping_labels.view_wk_label_batch_tree"/>
+        <field name="arch" type="xml">
+            <xpath expr="//button[@name='action_print_picking_ops']" position="after">
+                <button name="action_print_repurchase_labels" type="object"
+                        string="Repurchase labels" icon="fa-gift"/>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_wk_label_batch_form_repurchase" model="ir.ui.view">
+        <field name="name">wk.label.batch.form.repurchase</field>
+        <field name="model">wk.label.batch</field>
+        <field name="inherit_id" ref="wayakit_shipping_labels.view_wk_label_batch_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header/button[@name='action_print_picking_ops']" position="after">
+                <button name="action_print_repurchase_labels" type="object"
+                        string="Print repurchase labels (4x6)"/>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_picking_form_repurchase" model="ir.ui.view">
+        <field name="name">stock.picking.form.wk.repurchase</field>
+        <field name="model">stock.picking</field>
+        <field name="inherit_id" ref="wayakit_shipping_labels.view_picking_form_shipping_labels"/>
+        <field name="arch" type="xml">
+            <xpath expr="//button[@name='action_wk_print_shipping_labels']" position="after">
+                <button name="action_print_repurchase_labels" type="object"
+                        string="Print repurchase label" groups="stock.group_stock_user"
+                        invisible="not sale_id or picking_type_code not in ('outgoing', 'internal') or state == 'cancel'"/>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_order_form_repurchase" model="ir.ui.view">
+        <field name="name">sale.order.form.wk.repurchase</field>
+        <field name="model">sale.order</field>
+        <field name="inherit_id" ref="wayakit_shipping_labels.view_order_form_shipping_labels"/>
+        <field name="arch" type="xml">
+            <xpath expr="//button[@name='action_wk_print_shipping_labels']" position="after">
+                <button name="action_print_repurchase_labels" type="object"
+                        string="Print repurchase label" groups="stock.group_stock_user"
+                        invisible="not salla_order_id or state != 'sale'"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>
