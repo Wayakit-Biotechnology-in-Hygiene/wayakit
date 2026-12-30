@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <template id="low_stock_email" name="Low Stock Alert E-mail">
+        <t t-set="th" t-value="'padding:8px 10px;border-bottom:2px solid #005A88;color:#005A88;font-size:12px;'"/>
+        <t t-set="td" t-value="'padding:8px 10px;border-bottom:1px solid #D7EAF2;font-size:13px;color:#0A2540;vertical-align:top;'"/>
+        <div style="background-color:#ffffff;font-family:Cairo,Arial,Helvetica,sans-serif;color:#0A2540;max-width:760px;margin:0 auto;padding:24px;">
+            <div style="font-size:14px;font-weight:bold;color:#005A88;">WAYAKIT KSA</div>
+            <div style="font-size:22px;font-weight:bold;padding:4px 0;" t-out="title"/>
+            <div style="font-size:13px;color:#5D7183;" t-out="date"/>
+            <p style="font-size:14px;line-height:1.5;">These products are below their minimum and were sold in the last <t t-out="days"/> days. Best sellers come first.</p>
+            <table cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;">
+                <tr>
+                    <th align="left" t-att-style="th">Product</th>
+                    <th align="left" t-att-style="th">SKU</th>
+                    <th align="right" t-att-style="th">On hand</th>
+                    <th align="right" t-att-style="th">Minimum</th>
+                    <th align="right" t-att-style="th">Sold (<t t-out="days"/> days)</th>
+                    <th align="right" t-att-style="th">In open MOs</th>
+                </tr>
+                <tr t-foreach="lines" t-as="line">
+                    <td t-att-style="td"><t t-out="line.name"/><div t-if="line.negative" style="font-size:12px;color:#B42318;">Check the count</div></td>
+                    <td t-att-style="td + 'white-space:nowrap;'" t-out="line.sku"/>
+                    <td align="right" t-att-style="td + 'font-weight:bold;' + ('color:#B42318;' if line.on_hand &lt;= 0 else '')" t-out="fmt(line.on_hand)"/>
+                    <td align="right" t-att-style="td" t-out="fmt(line.minimum)"/>
+                    <td align="right" t-att-style="td" t-out="fmt(line.sold_qty)"/>
+                    <td align="right" t-att-style="td" t-out="fmt(line.open_mo_qty)"/>
+                </tr>
+            </table>
+            <p t-if="other_count" style="font-size:13px;color:#5D7183;line-height:1.5;"><t t-out="other_count"/> more below their minimum, with no sales in the last <t t-out="days"/> days. They are in the full list.</p>
+            <p style="padding:8px 0;"><a t-att-href="url" style="background-color:#005A88;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:4px;font-size:14px;display:inline-block;">Open the full list in Odoo</a></p>
+            <p style="font-size:12px;color:#5D7183;line-height:1.5;">On hand is the total in WH/Stock, all racks included. A negative number means that Odoo recorded more units out than in: please check the count. Open MOs are manufacturing orders not finished yet.</p>
+        </div>
+    </template>
+</odoo>
